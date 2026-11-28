@@ -135,6 +135,7 @@ import './queues/emailCampaignQueue';
 import { setupAgingCron } from './queues/agingQueue';
 import { setupFxRateCron } from './queues/fxRateQueue';
 import { setupMetaPullCron } from './queues/metaPullQueue';
+import { setupMetaCapiEventCron } from './queues/metaCapiEventQueue';
 import { setupFinancialReconciliationCron } from './queues/financialReconciliationQueue';
 import { setupLedgerCheckCron } from './queues/ledgerCheckQueue';
 import { setupStockCheckCron } from './queues/stockCheckQueue';
@@ -420,6 +421,9 @@ if (process.env.NODE_ENV !== 'test') {
 
     // Setup daily Meta Ads pull (M8-T06)
     await setupMetaPullCron();
+
+    // Setup Meta CAPI Confirmed / Delivered event sender, every 5 minutes (M8b-T07)
+    await setupMetaCapiEventCron();
 
     // Setup Financial Reconciliation Cron Job
     await setupFinancialReconciliationCron();
