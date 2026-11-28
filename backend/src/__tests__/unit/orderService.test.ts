@@ -628,6 +628,20 @@ describe('OrderService', () => {
       expect(result.skipped).toEqual([{ id: 1, reason: 'Cancel or return the order first.' }]);
       expect(prismaMock.$transaction).not.toHaveBeenCalled();
     });
+
+    it('should skip a delivered or returned order with the finished-order text', async () => {
+      (prismaMock.order.findMany as any).mockResolvedValue([
+        { ...mockOrders[0], id: 1, status: 'delivered' as OrderStatus },
+        { ...mockOrders[0], id: 2, status: 'returned' as OrderStatus },
+      ] as any);
+
+      const result = await orderService.bulkDeleteOrders([1, 2]);
+      expect(result.skipped).toEqual([
+        { id: 1, reason: 'Delivered and returned orders cannot be deleted.' },
+        { id: 2, reason: 'Delivered and returned orders cannot be deleted.' },
+      ]);
+      expect(prismaMock.$transaction).not.toHaveBeenCalled();
+    });
   });
 
   describe('getOrderStats', () => {

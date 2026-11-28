@@ -44,6 +44,24 @@ export const isMetaId = (v: string): boolean => META_ID.test(v);
 export const clampTracking = (v: unknown, max = MAX_LEN): string | null =>
   typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null;
 
+const MAX_COOKIE_LEN = 500;
+/** Meta click cookie `fb.<subdomain index>.<ms>.<fbclid>` and browser cookie `fb.<index>.<ms>.<random number>`. */
+// Meta's Parameter Builder may append a short `.<token>` after the last part, so dots are allowed there.
+const FBC = /^fb\.\d\.\d+\.[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*$/;
+const FBP = /^fb\.\d\.\d+\.\d+(\.[A-Za-z0-9_-]+)*$/;
+
+/** The fbc cookie value when it has Meta's shape and fits 500 chars, else null (it then counts as missing). */
+export const cleanFbc = (v: unknown): string | null => {
+  const s = clampTracking(v, MAX_COOKIE_LEN + 1);
+  return s && s.length <= MAX_COOKIE_LEN && FBC.test(s) ? s : null;
+};
+
+/** The fbp cookie value when it has Meta's shape and fits 500 chars, else null. */
+export const cleanFbp = (v: unknown): string | null => {
+  const s = clampTracking(v, MAX_COOKIE_LEN + 1);
+  return s && s.length <= MAX_COOKIE_LEN && FBP.test(s) ? s : null;
+};
+
 const httpUrl = (v: unknown): string | null => {
   const s = clampTracking(v, MAX_URL_LEN);
   if (!s) return null;
@@ -70,9 +88,9 @@ export function buildAttribution(
   input: AttributionInput,
   opts: { now: Date; hasPhone: boolean },
 ): OrderAttribution {
-  const fbp = clampTracking(input.fbp);
+  const fbp = cleanFbp(input.fbp);
   const fbclid = clampTracking(input.fbclid);
-  const fbc = clampTracking(input.fbc) ?? (fbclid ? `fb.1.${opts.now.getTime()}.${fbclid}` : null);
+  const fbc = cleanFbc(input.fbc) ?? (fbclid ? cleanFbc(`fb.1.${opts.now.getTime()}.${fbclid}`) : null);
   const utmCampaign = clampTracking(input.utmCampaign);
   const utmTerm = clampTracking(input.utmTerm);
   const utmContent = clampTracking(input.utmContent);

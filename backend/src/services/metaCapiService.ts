@@ -7,6 +7,7 @@ import * as Money from '../utils/money';
 import { ADS_GRAPH_API_VERSION } from './metaOAuthService';
 import { redactSecrets } from '../utils/safeError';
 import { CONFIG_FORM_SELECT, META_CONFIG_ORDER_SELECT } from './metaConfigSelect';
+import { isPixelId } from '../utils/checkoutFormRules';
 
 // Meta Conversion API (server-side Purchase events). Restores conversion signal
 // that iOS / in-app-browser blockers eat from the client-side Pixel. Events
@@ -80,6 +81,20 @@ function compact<T extends Record<string, unknown>>(obj: T): Partial<T> {
   return Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined)) as Partial<T>;
 }
 
+/**
+ * The buyer's IP and user agent for an event: the order's own columns first (set at intake), else the latest checkout
+ * form submission. One rule for Purchase and the outbox sender.
+ */
+export function orderClientData(
+  order: { clientIp?: string | null; clientUserAgent?: string | null },
+  submission?: { ipAddress?: string | null; userAgent?: string | null } | null,
+): { clientIp: string | null | undefined; clientUserAgent: string | null | undefined } {
+  return {
+    clientIp: order.clientIp ?? submission?.ipAddress,
+    clientUserAgent: order.clientUserAgent ?? submission?.userAgent,
+  };
+}
+
 export interface UserDataCustomer {
   email?: string | null;
   phoneNumber?: string | null;
@@ -148,6 +163,10 @@ export function metaConfigFromOrder(order: OrderForMetaConfig): MetaConfig | nul
   const pixelId = (form.pixelConfig as { facebookPixelId?: string } | null)?.facebookPixelId;
   const accessToken = decryptString(form.metaCapiAccessToken);
   if (!pixelId || !accessToken) return null;
+  if (!isPixelId(pixelId)) {
+    logger.warn('Meta CAPI skipped: the pixel id is not digits only', { formId: form.id });
+    return null;
+  }
 
   return {
     formId: form.id,
@@ -275,6 +294,8 @@ async function fireCapiPurchaseEvent(orderId: number): Promise<void> {
         capiEventFired: true,
         fbp: true,
         fbc: true,
+        clientIp: true,
+        clientUserAgent: true,
         customer: {
           select: { email: true, phoneNumber: true, firstName: true, lastName: true, state: true, area: true },
         },
@@ -299,9 +320,8 @@ async function fireCapiPurchaseEvent(orderId: number): Promise<void> {
       customer: order.customer,
       fbp: order.fbp,
       fbc: order.fbc,
-      // IP/UA come from the checkout submission that created the order.
-      clientIp: submission?.ipAddress,
-      clientUserAgent: submission?.userAgent,
+      // IP/UA: the order's own columns first, then the checkout submission that created it.
+      ...orderClientData(order, submission),
       country: config.country,
       externalId: order.customerId,
     });
@@ -370,6 +390,10 @@ async function fireCapiInitiateCheckoutEvent(params: {
     const accessToken = decryptString(form.metaCapiAccessToken);
     // CAPI not configured for this form — nothing to do.
     if (!pixelId || !accessToken) return;
+    if (!isPixelId(pixelId)) {
+      logger.warn('Meta CAPI skipped: the pixel id is not digits only', { slug: params.slug });
+      return;
+    }
 
     // No customer yet, so no phone to normalize; the form's country is left out on purpose (no PII at this step).
     const userData = buildUserData({
@@ -427,6 +451,9 @@ async function sendTestEvent(params: {
     user_data: compact({ em: hash('test@example.com'), ph: hashPhone('233200000000', 'Ghana') }),
     custom_data: { value: 1, currency: params.currency || 'GHS', content_ids: [params.productId], content_type: 'product' },
   };
+  if (!isPixelId(params.pixelId)) {
+    return { ok: false, status: 0, metaResponse: { error: { message: 'The Facebook Pixel ID must be digits only.' } } };
+  }
   try {
     const { ok, status, body } = await postCapiEvent('test', params.pixelId, params.accessToken, event, params.testEventCode, { productId: params.productId }, 10_000);
     return { ok, status, metaResponse: body };
