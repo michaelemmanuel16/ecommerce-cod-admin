@@ -146,6 +146,7 @@ export function listAccounts() {
     select: {
       id: true, accountId: true, name: true, currency: true, timezone: true, enabled: true,
       status: true, statusReason: true, tokenType: true, tokenExpiresAt: true, lastPulledAt: true, lastPullError: true,
+      confirmedConversionId: true, deliveredConversionId: true,
     },
   });
 }
@@ -160,6 +161,21 @@ export async function setEnabled(id: number, enabled: boolean) {
   await findAccount(id);
   await prisma.metaAdAccount.update({ where: { id }, data: { enabled } });
   return { id, enabled };
+}
+
+/** A Meta custom conversion ID: null or empty clears it; otherwise 6-20 digits. Returns undefined when invalid. */
+export function parseConversionId(v: unknown): string | null | undefined {
+  if (v === null || v === undefined) return null;
+  if (typeof v !== 'string') return undefined;
+  const t = v.trim();
+  if (t === '') return null;
+  return /^\d{6,20}$/.test(t) ? t : undefined;
+}
+
+export async function setConversionIds(id: number, confirmedConversionId: string | null, deliveredConversionId: string | null) {
+  await findAccount(id);
+  await prisma.metaAdAccount.update({ where: { id }, data: { confirmedConversionId, deliveredConversionId } });
+  return { id, confirmedConversionId, deliveredConversionId };
 }
 
 export async function deleteAccount(id: number) {

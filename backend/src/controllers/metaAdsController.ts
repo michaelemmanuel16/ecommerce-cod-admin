@@ -14,6 +14,8 @@ import {
   savePick,
   listAccounts,
   setEnabled,
+  setConversionIds,
+  parseConversionId,
   deleteAccount,
 } from '../services/metaAdsConnectionService';
 
@@ -88,6 +90,21 @@ export async function toggle(req: AuthRequest, res: Response): Promise<void> {
     res.json(await setEnabled(accountId(req), req.body.enabled));
   } catch (err: any) {
     fail(res, err, 'update the ad account');
+  }
+}
+
+/** PATCH /api/meta-ads/accounts/:id/conversions  { confirmedConversionId, deliveredConversionId }  (null or empty clears; else 6-20 digits) */
+export async function setConversions(req: AuthRequest, res: Response): Promise<void> {
+  try {
+    const confirmed = parseConversionId(req.body?.confirmedConversionId);
+    const delivered = parseConversionId(req.body?.deliveredConversionId);
+    if (confirmed === undefined || delivered === undefined) {
+      res.status(400).json({ error: 'A custom conversion ID is 6 to 20 digits. Leave it empty to clear it.' });
+      return;
+    }
+    res.json(await setConversionIds(accountId(req), confirmed, delivered));
+  } catch (err: any) {
+    fail(res, err, 'save the custom conversion IDs');
   }
 }
 
