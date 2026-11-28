@@ -58,7 +58,7 @@ export const metaAdsService = {
   },
 
   async setConversionIds(id: number, confirmedConversionId: string, deliveredConversionId: string): Promise<{ confirmedConversionId: string | null; deliveredConversionId: string | null }> {
-    const response = await apiClient.patch(`/api/meta-ads/accounts/${id}/conversions`, { confirmedConversionId, deliveredConversionId });
+    const response = await apiClient.patch(`/api/meta-ads/accounts/${id}/conversions`, { confirmedConversionId, deliveredConversionId }, { quiet: true });
     return response.data;
   },
 
