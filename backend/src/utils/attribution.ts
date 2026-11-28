@@ -107,6 +107,7 @@ export function buildAttribution(
     utmCampaign,
     utmTerm,
     utmContent,
+    // Meta URL parameters: utm_campaign={{campaign.id}}, utm_term={{adset.id}}, utm_content={{ad.id}}
     metaCampaignId: metaId(utmCampaign),
     metaAdsetId: metaId(utmTerm),
     metaAdId: metaId(utmContent),

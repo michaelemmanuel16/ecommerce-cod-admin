@@ -26,8 +26,10 @@ export const META_CAPI_EVENT_REPEAT = { cron: '*/5 * * * *' };
 
 // M8b-T07 (COD-202): once per tenant, send the due OrderConfirmed / OrderDelivered rows to Meta.
 export const processMetaCapiEvents = async () => {
+    // One clock for the whole run, so every tenant gets the same "too old" and "retry due" cutoff
+    const now = new Date();
     await forEachTenant('Meta CAPI event sender', async (tenantId) => {
-        await sendPendingCapiEvents(tenantId);
+        await sendPendingCapiEvents(tenantId, now);
     });
 };
 metaCapiEventQueue.process('send-meta-capi-events', processMetaCapiEvents);
@@ -44,7 +46,8 @@ metaCapiEventQueue.process('purge-meta-capi-events', processMetaCapiPurge);
 export const setupMetaCapiEventCron = async () => {
     if (process.env.NODE_ENV === 'test') return;
 
-    // Remove existing repeatable jobs to avoid duplicates on restart
+    // Remove existing repeatable jobs to avoid duplicates on restart (the usual Bull pattern).
+    // If the process stops between remove and add, the next start adds the jobs again.
     const repeatableJobs = await metaCapiEventQueue.getRepeatableJobs();
     for (const job of repeatableJobs) {
         await metaCapiEventQueue.removeRepeatableByKey(job.key);

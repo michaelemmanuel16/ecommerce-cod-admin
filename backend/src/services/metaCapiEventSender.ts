@@ -133,7 +133,9 @@ export async function sendPendingCapiEvents(tenantId: string, now: Date = new Da
     summary.skipped += ids.length;
   }
 
-  // 2. Send each pixel's rows in batches of up to 1000 events
+  // 2. Send each pixel's rows in batches of up to 1000 events (Meta's limit per request).
+  // The read above also takes at most MAX_BATCH rows, so today each pixel needs one request.
+  // Keep this loop: it keeps every request inside Meta's limit if that read limit grows.
   let tokenWarned = false;
   for (const { config, items } of groups.values()) {
     for (let i = 0; i < items.length; i += MAX_BATCH) {
