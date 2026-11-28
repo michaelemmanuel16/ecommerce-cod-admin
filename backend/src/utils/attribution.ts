@@ -37,6 +37,8 @@ const MAX_LEN = 255;
 const MAX_URL_LEN = 2048;
 /** A Meta campaign, ad set or ad id: digits only. */
 const META_ID = /^\d{6,20}$/;
+/** True for a Meta campaign, ad set, ad or custom conversion id (6-20 digits). */
+export const isMetaId = (v: string): boolean => META_ID.test(v);
 
 /** Keep only a non-empty string, trimmed and capped before it touches the DB or the CAPI payload. */
 export const clampTracking = (v: unknown, max = MAX_LEN): string | null =>
@@ -53,7 +55,11 @@ const httpUrl = (v: unknown): string | null => {
   }
 };
 
-const metaId = (v: string | null): string | null => (v && META_ID.test(v) ? v : null);
+const metaId = (v: string | null): string | null => (v && isMetaId(v) ? v : null);
+
+/** `full` with an fbc or fbp, else `phone_only` with a phone, else `none`. */
+export const attributionQuality = (p: { fbc?: string | null; fbp?: string | null; hasPhone: boolean }): OrderAttribution['attributionQuality'] =>
+  p.fbc || p.fbp ? 'full' : p.hasPhone ? 'phone_only' : 'none';
 
 /**
  * Turn raw ad data into the Order columns. fbc is built from fbclid (`fb.1.<ms>.<fbclid>`) only when no fbc came in.
@@ -86,6 +92,6 @@ export function buildAttribution(
     metaCampaignId: metaId(utmCampaign),
     metaAdsetId: metaId(utmTerm),
     metaAdId: metaId(utmContent),
-    attributionQuality: fbc || fbp ? 'full' : opts.hasPhone ? 'phone_only' : 'none',
+    attributionQuality: attributionQuality({ fbc, fbp, hasPhone: opts.hasPhone }),
   };
 }

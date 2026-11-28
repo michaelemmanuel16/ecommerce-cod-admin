@@ -16,7 +16,7 @@ interface Props {
   /** From T10: orders with no ad ID and the spend no ad row holds. */
   unattributed?: UnattributedRow;
   /** 'meta' when no order in the range carries an ad ID, so Status uses the Meta CPA. */
-  statusSource?: 'orders' | 'meta';
+  statusSource: 'orders' | 'meta';
   /** Set for a user with marketing:update: opens the mapping dialog for a campaign. */
   onMap?: (row: CampaignRow) => void;
 }
@@ -59,7 +59,7 @@ export function CampaignsCard({ rows, totals, rangeText, unattributed, statusSou
     const ck = `${c.adAccountId}:${c.campaignId}`;
     lines.push({ kind: 'campaign', key: ck, row: c });
     if (!open.has(ck)) continue;
-    for (const s of c.adsets ?? []) {
+    for (const s of c.adsets) {
       const sk = `${ck}:${s.adsetId}`;
       lines.push({ kind: 'adset', key: sk, row: s });
       if (!open.has(sk)) continue;
@@ -84,7 +84,7 @@ export function CampaignsCard({ rows, totals, rangeText, unattributed, statusSou
 
   const nameCell = (l: Line) => {
     if (l.kind === 'campaign') {
-      const has = (l.row.adsets?.length ?? 0) > 0 || hasUnheld(l.row);
+      const has = l.row.adsets.length > 0 || hasUnheld(l.row);
       return <>{has ? chevron(l.key, `Ad sets in ${l.row.campaignName}`) : <span className="spacer" />}<b>{l.row.campaignName}</b></>;
     }
     if (l.kind === 'adset') {

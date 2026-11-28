@@ -13,6 +13,7 @@ import {
   fetchAdAccounts,
 } from './metaOAuthService';
 import { safeErrorMessage } from '../utils/safeError';
+import { isMetaId } from '../utils/attribution';
 
 interface AdsStatePayload { kind: 'ads'; userId: number; tenantId: string }
 interface PickPayload {
@@ -169,7 +170,7 @@ export function parseConversionId(v: unknown): string | null | undefined {
   if (typeof v !== 'string') return undefined;
   const t = v.trim();
   if (t === '') return null;
-  return /^\d{6,20}$/.test(t) ? t : undefined;
+  return isMetaId(t) ? t : undefined;
 }
 
 export async function setConversionIds(id: number, confirmedConversionId: string | null, deliveredConversionId: string | null) {

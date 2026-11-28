@@ -122,14 +122,14 @@ export interface CampaignRow {
   maxCpa: MaxCpa | null;
   status: CampaignStatus | null;
   lowData: boolean;
-  orders?: number;
-  delivered?: number;
+  orders: number;
+  delivered: number;
   costPerDelivered?: MoneyView | null;
   /** Campaign-level spend that no ad row holds. */
   unattributedSpend?: MoneyView;
   /** 'meta' when no order carries one of this campaign's ad IDs, so Status is the Meta CPA rule. */
-  statusSource?: 'orders' | 'meta';
-  adsets?: AdsetRow[];
+  statusSource: 'orders' | 'meta';
+  adsets: AdsetRow[];
 }
 
 export interface CampaignTotals {
@@ -141,8 +141,8 @@ export interface CampaignTotals {
   purchases: number;
   cpa: MoneyView | null;
   projectedDelivered: number;
-  orders?: number;
-  delivered?: number;
+  orders: number;
+  delivered: number;
   costPerDelivered?: MoneyView | null;
 }
 
@@ -180,7 +180,7 @@ export const marketingService = {
   daily: (r: DayRange) => get<Daily>('daily', r),
   funnel: (r: DayRange, productId: number | null) => get<Funnel>('funnel', { ...r, ...(productId !== null && { productId }) }),
   products: async (r: DayRange) => (await get<{ products: ProductRow[] }>('products', r)).products,
-  campaigns: (r: DayRange) => get<{ campaigns: CampaignRow[]; totals: CampaignTotals; unattributed?: UnattributedRow; statusSource?: 'orders' | 'meta' }>('campaigns/performance', r),
+  campaigns: (r: DayRange) => get<{ campaigns: CampaignRow[]; totals: CampaignTotals; unattributed?: UnattributedRow; statusSource: 'orders' | 'meta' }>('campaigns/performance', r),
   unmapped: (r: DayRange) => get<Unmapped>('campaigns/unmapped', r),
 
   /** A one-off pick for one campaign. `productId` null removes the pick. */

@@ -80,6 +80,7 @@ const RATE_LIMIT_CODES = new Set([4, 17, 613, 80000]);
 const USAGE_LIMIT = 90;
 const BACKOFF_MS = [2000, 8000, 30000];
 const STATUS_BATCH = 50;
+const UPSERT_CHUNK = 200;
 const AD_FIELDS = 'account_currency,campaign_id,campaign_name,adset_id,adset_name,ad_id,ad_name,date_start,spend,impressions,inline_link_clicks,actions';
 // Every ad status Meta knows, so archived and deleted ads keep their spend rows.
 export const AD_EFFECTIVE_STATUSES = [
@@ -185,6 +186,18 @@ async function lookupStatuses(get: (url: string) => Promise<any>, ids: string[],
   return statuses;
 }
 
+/** Every row of an insights query, following the paging links. */
+async function fetchAllPages<T>(get: (url: string) => Promise<any>, firstUrl: string, parse: (raw: any) => T): Promise<T[]> {
+  const rows: T[] = [];
+  let url: string | undefined = firstUrl;
+  while (url) {
+    const body = await get(url);
+    for (const raw of body.data || []) rows.push(parse(raw));
+    url = body.paging?.next || undefined;
+  }
+  return rows;
+}
+
 /** Campaign-level daily insights for since..until (YYYY-MM-DD, account zone), following the paging links. */
 export async function fetchCampaignInsights(
   token: string,
@@ -201,13 +214,7 @@ export async function fetchCampaignInsights(
     fields: FIELDS,
     limit: '500',
   });
-  const rows: InsightRow[] = [];
-  let url: string | undefined = `${ADS_GRAPH_API_BASE}/act_${accountId.replace(/^act_/, '')}/insights?${params.toString()}`;
-  while (url) {
-    const body = await get(url);
-    for (const raw of body.data || []) rows.push(parseInsightRow(raw));
-    url = body.paging?.next || undefined;
-  }
+  const rows = await fetchAllPages(get, `${ADS_GRAPH_API_BASE}/act_${accountId.replace(/^act_/, '')}/insights?${params.toString()}`, (raw) => parseInsightRow(raw));
 
   const statuses = await lookupStatuses(get, [...new Set(rows.map((r) => r.campaignId))], 'campaign');
   return rows.map((r) => ({ ...r, campaignStatus: statuses.get(r.campaignId) ?? null }));
@@ -217,7 +224,7 @@ const customConversion = (actions: any, id?: string | null): number =>
   id ? actionCount(actions, `offsite_conversion.custom.${id}`) : 0;
 
 /** One Meta ad-level insights row to one AdInsightRow. Custom conversions are 0 when their ID is not set. */
-export function parseAdInsightRow(raw: any, ids: ConversionIds = {}, fallbackCurrency = ''): AdInsightRow {
+export function parseAdInsightRow(raw: any, ids: ConversionIds = {}): Omit<AdInsightRow, 'adStatus'> {
   return {
     campaignId: String(raw.campaign_id),
     campaignName: String(raw.campaign_name ?? ''),
@@ -225,9 +232,8 @@ export function parseAdInsightRow(raw: any, ids: ConversionIds = {}, fallbackCur
     adsetName: String(raw.adset_name ?? ''),
     adId: String(raw.ad_id),
     adName: String(raw.ad_name ?? ''),
-    adStatus: null,
     date: String(raw.date_start),
-    currency: raw.account_currency || fallbackCurrency,
+    currency: raw.account_currency || '',
     spend: Money.parse(raw.spend ?? '0').toFixed(4),
     impressions: count(raw.impressions),
     linkClicks: count(raw.inline_link_clicks),
@@ -259,13 +265,7 @@ export async function fetchAdInsights(
     filtering: JSON.stringify([{ field: 'ad.effective_status', operator: 'IN', value: AD_EFFECTIVE_STATUSES }]),
     limit: '500',
   });
-  const rows: AdInsightRow[] = [];
-  let url: string | undefined = `${ADS_GRAPH_API_BASE}/act_${accountId.replace(/^act_/, '')}/insights?${params.toString()}`;
-  while (url) {
-    const body = await get(url);
-    for (const raw of body.data || []) rows.push(parseAdInsightRow(raw, ids));
-    url = body.paging?.next || undefined;
-  }
+  const rows = await fetchAllPages(get, `${ADS_GRAPH_API_BASE}/act_${accountId.replace(/^act_/, '')}/insights?${params.toString()}`, (raw) => parseAdInsightRow(raw, ids));
   const statuses = await lookupStatuses(get, [...new Set(rows.map((r) => r.adId))], 'ad');
   return rows.map((r) => ({ ...r, adStatus: statuses.get(r.adId) ?? null }));
 }
@@ -371,7 +371,7 @@ export async function pullAccountAds(adAccountId: number, dates: string[], opts:
       opts,
     );
     const pulledAt = new Date();
-    for (const r of rows) {
+    const upserts = rows.map((r) => {
       const data = {
         campaignId: r.campaignId,
         campaignName: r.campaignName,
@@ -389,12 +389,14 @@ export async function pullAccountAds(adAccountId: number, dates: string[], opts:
         pulledAt,
       };
       const date = utcDateOfYmd(r.date);
-      await prisma.metaAdSpendDay.upsert({
+      return prisma.metaAdSpendDay.upsert({
         where: { adAccountId_adId_date: { adAccountId, adId: r.adId, date } },
         create: { adAccountId, adId: r.adId, date, tenantId: account.tenantId, ...data },
         update: data,
       });
-    }
+    });
+    // One transaction per chunk instead of one round trip per row.
+    for (let i = 0; i < upserts.length; i += UPSERT_CHUNK) await prisma.$transaction(upserts.slice(i, i + UPSERT_CHUNK));
   } catch (err) {
     logger.warn('Meta ad-level pull failed', { adAccountId, error: safeErrorMessage(err) });
     if ((err as MetaApiError)?.code === 190) {

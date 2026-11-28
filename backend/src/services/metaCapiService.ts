@@ -1,10 +1,12 @@
 import { createHash } from 'crypto';
+import { Prisma } from '@prisma/client';
 import prisma from '../utils/prisma';
 import logger from '../utils/logger';
 import { decryptString } from '../utils/providerCrypto';
 import * as Money from '../utils/money';
 import { ADS_GRAPH_API_VERSION } from './metaOAuthService';
 import { redactSecrets } from '../utils/safeError';
+import { CONFIG_FORM_SELECT, META_CONFIG_ORDER_SELECT } from './metaConfigSelect';
 
 // Meta Conversion API (server-side Purchase events). Restores conversion signal
 // that iOS / in-app-browser blockers eat from the client-side Pixel. Events
@@ -13,9 +15,6 @@ import { redactSecrets } from '../utils/safeError';
 // Best-effort by contract: a CAPI failure NEVER breaks the order flow. The
 // caller fires this and ignores the result; everything here is wrapped so it
 // can't throw into the order path.
-
-// Same Graph version as the M8 ads/insights calls (defined once in metaOAuthService).
-const GRAPH_API_VERSION = ADS_GRAPH_API_VERSION;
 
 // Minimal full-name → ISO-3166 alpha-2 map for the markets CodAdmin serves.
 // Meta wants a lowercased 2-letter country code; unknown names are omitted
@@ -27,8 +26,9 @@ const COUNTRY_ISO: Record<string, string> = {
   'south africa': 'za',
 };
 
+// Same Graph version as the M8 ads/insights calls (defined once in metaOAuthService).
 const GRAPH_URL = (pixelId: string, accessToken: string): string =>
-  `https://graph.facebook.com/${GRAPH_API_VERSION}/${pixelId}/events?access_token=${encodeURIComponent(accessToken)}`;
+  `https://graph.facebook.com/${ADS_GRAPH_API_VERSION}/${pixelId}/events?access_token=${encodeURIComponent(accessToken)}`;
 
 const sha256 = (value: string): string => createHash('sha256').update(value).digest('hex');
 
@@ -130,37 +130,19 @@ export interface MetaConfig {
   productId: number;
 }
 
-const CONFIG_FORM_SELECT = {
-  id: true,
-  productId: true,
-  currency: true,
-  country: true,
-  pixelConfig: true,
-  metaCapiAccessToken: true,
-  metaCapiTestEventCode: true,
-} as const;
+type ConfigForm = Prisma.CheckoutFormGetPayload<{ select: typeof CONFIG_FORM_SELECT }>;
+export type OrderForMetaConfig = Prisma.OrderGetPayload<{ select: typeof META_CONFIG_ORDER_SELECT }>;
+
+/** D2 lookup order: the form of the order's latest FormSubmission; else the webhook config's tracking form; else none. */
+export const metaConfigFormOf = (order: OrderForMetaConfig): ConfigForm | null =>
+  order.formSubmissions[0]?.form ?? order.webhookConfig?.trackingForm ?? null;
 
 /**
- * The one place that answers "which Meta pixel and token does this order use?" (D2).
- * Order: the form of the order's latest FormSubmission; else the order's webhook config's
- * tracking form; else null. A form with no pixel ID or no decryptable token is no config (null).
- * Reads through the tenant-scoped prisma; the token is never logged.
+ * Pure half of `resolveMetaConfig`: the Meta config of an order that is already loaded with META_CONFIG_ORDER_SELECT.
+ * A form with no pixel ID or no decryptable token is no config (null). The token is never logged.
  */
-export async function resolveMetaConfig(orderId: number): Promise<MetaConfig | null> {
-  const order = await prisma.order.findUnique({
-    where: { id: orderId },
-    select: {
-      formSubmissions: {
-        orderBy: { createdAt: 'desc' },
-        take: 1,
-        select: { form: { select: CONFIG_FORM_SELECT } },
-      },
-      webhookConfig: { select: { trackingForm: { select: CONFIG_FORM_SELECT } } },
-    },
-  });
-  if (!order) return null;
-
-  const form = order.formSubmissions[0]?.form ?? order.webhookConfig?.trackingForm;
+export function metaConfigFromOrder(order: OrderForMetaConfig): MetaConfig | null {
+  const form = metaConfigFormOf(order);
   if (!form) return null;
 
   const pixelId = (form.pixelConfig as { facebookPixelId?: string } | null)?.facebookPixelId;
@@ -176,6 +158,15 @@ export async function resolveMetaConfig(orderId: number): Promise<MetaConfig | n
     currency: form.currency,
     productId: form.productId,
   };
+}
+
+/**
+ * The one place that answers "which Meta pixel and token does this order use?" (D2): loads the order, then
+ * `metaConfigFromOrder`. Reads through the tenant-scoped prisma.
+ */
+export async function resolveMetaConfig(orderId: number): Promise<MetaConfig | null> {
+  const order = await prisma.order.findUnique({ where: { id: orderId }, select: META_CONFIG_ORDER_SELECT });
+  return order ? metaConfigFromOrder(order) : null;
 }
 
 // Shared send-path for every CAPI event type: wrap the event in Meta's envelope,
@@ -273,7 +264,7 @@ export async function postCapiEvents(
 async function fireCapiPurchaseEvent(orderId: number): Promise<void> {
   try {
     // The order, its customer and the checkout submission (IP/UA). The Meta config
-    // (pixel, token, form settings) comes from resolveMetaConfig.
+    // (pixel, token, form settings) comes from metaConfigFromOrder, off the same read.
     const order = await prisma.order.findUnique({
       where: { id: orderId },
       select: {
@@ -287,10 +278,10 @@ async function fireCapiPurchaseEvent(orderId: number): Promise<void> {
         customer: {
           select: { email: true, phoneNumber: true, firstName: true, lastName: true, state: true, area: true },
         },
+        ...META_CONFIG_ORDER_SELECT,
         formSubmissions: {
-          orderBy: { createdAt: 'desc' },
-          take: 1,
-          select: { ipAddress: true, userAgent: true },
+          ...META_CONFIG_ORDER_SELECT.formSubmissions,
+          select: { ipAddress: true, userAgent: true, ...META_CONFIG_ORDER_SELECT.formSubmissions.select },
         },
       },
     });
@@ -300,7 +291,7 @@ async function fireCapiPurchaseEvent(orderId: number): Promise<void> {
     if (order.capiEventFired) return;
 
     // CAPI not configured for this order — nothing to do.
-    const config = await resolveMetaConfig(orderId);
+    const config = metaConfigFromOrder(order);
     if (!config) return;
 
     const submission = order.formSubmissions[0];
