@@ -64,7 +64,7 @@ export function WebhookDialog({ open, webhook, onClose, onSaved }: Props) {
     setRows(webhook ? Object.entries(webhook.fieldMapping ?? {}).map(([internal, external]) => ({ external: String(external), internal })) : DEFAULT_ROWS);
     setError(null);
     productsService.getProducts().then(setProducts).catch(() => setProducts([]));
-    checkoutFormsService.getCheckoutForms({ limit: 200 }).then(setForms).catch(() => setForms([]));
+    checkoutFormsService.getCheckoutForms({ limit: 100 }).then(setForms).catch(() => setForms([]));
   }, [open, webhook]);
 
   const orderedForms = orderTrackingForms(forms, productId ? Number(productId) : null);

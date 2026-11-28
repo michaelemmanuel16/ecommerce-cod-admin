@@ -201,6 +201,15 @@ describe('Webhook tracking from checkout form (COD-200)', () => {
     expect(screen.getByText('This form has no Meta pixel set.')).toBeInTheDocument();
   });
 
+  // Regression: ISSUE-001 — tracking form list empty (limit 200 > API max 100)
+  // Found by /qa on 2026-11-28
+  it('asks for at most 100 forms (the API refuses a bigger limit)', async () => {
+    const select = await openEdit();
+    await waitFor(() => expect(within(select).getAllByRole('option')).toHaveLength(5));
+    expect(cf.getCheckoutForms).toHaveBeenCalled();
+    for (const [params] of cf.getCheckoutForms.mock.calls) expect(params.limit).toBeLessThanOrEqual(100);
+  });
+
   it('saves trackingFormId, and null when None is picked', async () => {
     const select = await openEdit();
     await waitFor(() => expect(within(select).getAllByRole('option')).toHaveLength(5));
