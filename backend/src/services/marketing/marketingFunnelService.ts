@@ -6,11 +6,14 @@
  * orders that hold it. Overall: every campaign (unmapped ones too) and every order.
  *
  * Campaign, ad set and ad status (M8b-T10): from real orders by `Order.metaAdId`, see `orderStatus`. Spend per ad set and ad is
- * from MetaAdSpendDay; spend the ad rows do not hold, and orders with no ad, go in the Unattributed row (see marketingAdRows.ts).
+ * from MetaAdSpendDay. Orders with no ad go in the Unattributed row (orders and delivered only, see marketingAdRows.ts); the spend no
+ * ad row holds is `unattributedSpend` on its campaign. Campaign spend stays campaign-level, so Total spend = the sum of campaigns.
  * `campaignStatus` keeps the 85% / 100% lines (Winning / On track / Over max CPA); the line is the profit per delivered order.
- * When no order in the range carries an ad ID (`tracked` false: old orders, ads without the utm_content tag), the campaign Status and
- * lowData fall back to the Meta-CPA rule (`campaignStatus` against the product max CPA), ad set and ad Status is null, and
- * `statusSource` is 'meta'. Otherwise `statusSource` is 'orders'.
+ * Per campaign: it is tracked when at least one order in the range carries the ID of one of ITS ads. A tracked campaign uses the order
+ * rule on the campaign, its ad sets and ads; its cost per delivered and Status use the sum of its ad sets' spend, not the campaign-level
+ * spend. An untracked campaign (old orders, ads without the utm_content tag) keeps the Meta-CPA rule and the product cohort lowData
+ * on the campaign row, ad set and ad Status is null, and its `statusSource` is 'meta'. The top-level `statusSource` is 'orders'
+ * when any campaign is tracked, else 'meta'.
  * Meta CPA = spend / Meta purchases, in the store currency (a column only). Call inside the tenant context.
  */
 import prisma from '../../utils/prisma';
@@ -98,7 +101,7 @@ export async function funnel(input: { from: string; to: string; productId?: numb
 // Campaigns
 // ---------------------------------------------------------------------------------------------
 
-/** Where Status comes from: real orders by ad ID, or (no order has an ad ID in the range) the Meta CPA. */
+/** Where Status comes from: real orders by ad ID, or (no order carries an ad ID of the campaign) the Meta CPA. */
 export type StatusSource = 'orders' | 'meta';
 
 /** Fields every level (campaign, ad set, ad) shows. Spend and the Meta numbers are in the table's own level. */
@@ -146,23 +149,26 @@ export interface CampaignPerformanceRow extends PerformanceRowBase {
   product: { id: number; name: string; archived: boolean; via: 'campaign' | 'prefix' } | null;
   landingPageViews: number;
   checkoutsStarted: number;
-  /** The part of `spend` that no ad row holds (campaign-level spend minus ad-level spend, per day, never below 0). It is in the Unattributed row. */
+  /** The part of `spend` that no ad row holds (campaign-level spend minus ad-level spend, per day, never below 0). */
   unattributedSpend: MoneyView;
+  /** 'orders' when an order in the range carries the ID of one of this campaign's ads, else 'meta' (Status is the Meta CPA rule). */
+  statusSource: StatusSource;
   adsets: AdsetRow[];
 }
 
-/** Orders from Meta with no ad ID, and the spend no ad row holds. */
+/** Orders from Meta with no ad ID. It holds no spend: the spend no ad row holds is on each campaign (`unattributedSpend`). */
 export interface UnattributedRow {
+  /** Always zero. */
   spend: MoneyView;
   orders: number;
   delivered: number;
-  /** Spend / delivered (actual; the row has no product, so no expected delivered). Null with no delivered order. */
+  /** Always null (no spend). */
   costPerDelivered: MoneyView | null;
   lowData: boolean;
 }
 
 export interface CampaignTotals {
-  /** Every campaign, ad-level or not (the same as before). The campaign spend that no ad row holds is also in the Unattributed row, so sum the ad sets plus Unattributed to get this. */
+  /** Every campaign, ad-level or not: the sum of the campaign rows. */
   spend: MoneyView;
   impressions: number;
   linkClicks: number;
@@ -275,9 +281,12 @@ async function campaignData(input: { from: string; to: string }) {
   const levelFields = (
     meta: { storeSpend: Money.Money; original: Money.Money; currency: string; impressions: number; linkClicks: number; purchases: number },
     counts: OrderCounts, max: MaxCpaRaw | null, hasProduct: boolean, paused: boolean,
+    /** Spend for cost per delivered and Status when it is not the level's own spend (a tracked campaign: its ad sets' spend). */
+    ruleSpend?: { storeSpend: Money.Money; original: Money.Money },
   ): PerformanceRowBase => {
     const cpaStore = meta.purchases > 0 ? Money.div(meta.storeSpend, meta.purchases) : null;
-    const r = orderStatus({ paused, hasProduct, profit: max?.profit ?? null, productYieldPct: max?.yieldPct ?? null, spend: meta.storeSpend, counts });
+    const rs = ruleSpend ?? meta;
+    const r = orderStatus({ paused, hasProduct, profit: max?.profit ?? null, productYieldPct: max?.yieldPct ?? null, spend: rs.storeSpend, counts });
     return {
       spend: view(meta.storeSpend, meta.original, meta.currency, store),
       impressions: meta.impressions, linkClicks: meta.linkClicks, purchases: meta.purchases,
@@ -286,7 +295,7 @@ async function campaignData(input: { from: string; to: string }) {
       projectedDeliveredLabel: META_PURCHASES_LABEL,
       maxCpa: max ? maxCpaView(max, ctx) : null,
       orders: counts.orders, delivered: counts.delivered,
-      costPerDelivered: r.costPerDelivered && r.expectedDelivered ? view(r.costPerDelivered, Money.div(meta.original, r.expectedDelivered), meta.currency, store) : null,
+      costPerDelivered: r.costPerDelivered && r.expectedDelivered ? view(r.costPerDelivered, Money.div(rs.original, r.expectedDelivered), meta.currency, store) : null,
       status: r.status,
       lowData: r.lowData,
     };
@@ -302,6 +311,9 @@ async function campaignData(input: { from: string; to: string }) {
     const campaignPaused = isPaused(a.metaStatus);
     const metaCpa = a.purchases > 0 ? Money.div(a.storeSpend, a.purchases) : null;
     const hasProduct = c.product !== null;
+    const campaignAds = adsByCampaign.get(key) ?? [];
+    // Tracked: an order in the range carries the ID of one of this campaign's ads
+    const tracked = sumCounts(campaignAds).orders > 0;
 
     // Ad sets and ads. A row is Paused when the campaign is, or (ad) its own status is not ACTIVE, or (ad set) none of its ads with a status is ACTIVE.
     const byAdset = new Map<string, AdAcc[]>();
@@ -310,7 +322,7 @@ async function campaignData(input: { from: string; to: string }) {
       const adRows: AdRow[] = ads.map((ad) => ({
         adId: ad.adId, adName: ad.adName, adStatus: ad.adStatus,
         ...levelFields({ ...ad, storeSpend: ad.storeSpend }, adLevel.counts.get(ad.adId) ?? noOrders(), max, hasProduct, campaignPaused || isPaused(ad.adStatus)),
-        ...(adLevel.tracked ? {} : { status: null }),
+        ...(tracked ? {} : { status: null }),
       })).sort(byAmount);
       const known = ads.filter((ad) => ad.adStatus !== null);
       const adsetPaused = campaignPaused || (known.length > 0 && known.every((ad) => isPaused(ad.adStatus)));
@@ -321,7 +333,7 @@ async function campaignData(input: { from: string; to: string }) {
           storeSpend: Money.sum(ads.map((ad) => ad.storeSpend)), original: Money.sum(ads.map((ad) => ad.original)), currency: ads[0].currency,
           impressions: sumOf((ad) => ad.impressions), linkClicks: sumOf((ad) => ad.linkClicks), purchases: sumOf((ad) => ad.purchases),
         }, sumCounts(ads), max, hasProduct, adsetPaused),
-        ...(adLevel.tracked ? {} : { status: null }),
+        ...(tracked ? {} : { status: null }),
         ads: adRows,
       };
     }).sort(byAmount);
@@ -330,13 +342,19 @@ async function campaignData(input: { from: string; to: string }) {
       adAccountId: c.adAccountId, campaignId: c.campaignId, campaignName: c.campaignName,
       product: c.product ? { id: c.product.productId, name: c.product.productName, archived: c.product.archived, via: c.product.via } : null,
       landingPageViews: a.landingPageViews, checkoutsStarted: a.checkoutsStarted,
-      ...levelFields({ storeSpend: a.storeSpend, original: Money.parse(c.spend), currency: c.currency, impressions: a.impressions, linkClicks: a.linkClicks, purchases: a.purchases }, sumCounts(adsByCampaign.get(key) ?? []), max, hasProduct, campaignPaused),
-      // No order carries an ad ID: the Meta-CPA rule and the product cohort size, as before M8b-T10
-      ...(adLevel.tracked ? {} : {
+      ...levelFields(
+        { storeSpend: a.storeSpend, original: Money.parse(c.spend), currency: c.currency, impressions: a.impressions, linkClicks: a.linkClicks, purchases: a.purchases },
+        sumCounts(campaignAds), max, hasProduct, campaignPaused,
+        // Tracked: cost per delivered and Status use the ad-level spend (the sum of the ad sets), not the campaign-level spend
+        tracked ? { storeSpend: Money.sum(campaignAds.map((ad) => ad.storeSpend)), original: Money.sum(campaignAds.map((ad) => ad.original)) } : undefined,
+      ),
+      // No order carries an ad ID of this campaign: the Meta-CPA rule and the product cohort size, as before M8b-T10
+      ...(tracked ? {} : {
         status: campaignStatus({ paused: campaignPaused, hasProduct, max: max?.max ?? null, cpa: metaCpa, spend: a.storeSpend }),
         lowData: max ? max.closedOrders < LOW_DATA_CLOSED_ORDERS : false,
       }),
       unattributedSpend: view(a.leftStore, a.leftOriginal, c.currency, store),
+      statusSource: (tracked ? 'orders' : 'meta') as StatusSource,
       adsets,
     };
   });
@@ -361,16 +379,14 @@ async function campaignData(input: { from: string; to: string }) {
     costPerDelivered: allDelivered > 0 ? view(Money.div(storeSpend, allDelivered), Money.div(originalSum, allDelivered), oneCurrency, store) : null,
   };
 
-  const leftStore = Money.sum([...acc.values()].map((a) => a.leftStore));
-  const leftOriginal = Money.sum([...acc.values()].map((a) => a.leftOriginal));
   const u = adLevel.unattributed;
   const unattributed: UnattributedRow = {
-    spend: view(leftStore, leftOriginal, oneCurrency, store),
+    spend: view(Money.ZERO, Money.ZERO, oneCurrency, store),
     orders: u.orders, delivered: u.delivered,
-    costPerDelivered: u.delivered > 0 ? view(Money.div(leftStore, u.delivered), Money.div(leftOriginal, u.delivered), oneCurrency, store) : null,
+    costPerDelivered: null,
     lowData: u.finished < LOW_DATA_FINISHED_ORDERS,
   };
-  return { rows, totals, unattributed, statusSource: (adLevel.tracked ? 'orders' : 'meta') as StatusSource, maxByProduct, ctx };
+  return { rows, totals, unattributed, statusSource: (rows.some((r) => r.statusSource === 'orders') ? 'orders' : 'meta') as StatusSource, maxByProduct, ctx };
 }
 
 export async function campaigns(input: { from: string; to: string }): Promise<{ campaigns: CampaignPerformanceRow[]; totals: CampaignTotals; unattributed: UnattributedRow; statusSource: StatusSource }> {

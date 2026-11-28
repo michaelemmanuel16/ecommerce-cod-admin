@@ -116,9 +116,9 @@ describe('campaign rows with ad sets, ads and real orders', () => {
   const find = (rows: any[], key: string, value: string) => rows.find((r) => r[key] === value);
   const get = async () => inA(() => campaigns(R));
 
-  it('ads sum to ad sets, ad sets plus the Unattributed spend sum to campaigns, and campaigns plus Unattributed equal the total', async () => {
+  it('ads sum to ad sets, ad sets plus the campaign\'s no-ad-level spend sum to the campaign, campaigns sum to the total spend, and campaigns plus Unattributed equal the total orders', async () => {
     const { campaigns: rows, totals, unattributed } = await get();
-    let adsetSpendTotal = 0;
+    let campaignSpendTotal = 0;
     let orderTotal = 0;
     let deliveredTotal = 0;
     for (const c of rows) {
@@ -132,9 +132,10 @@ describe('campaign rows with ad sets, ads and real orders', () => {
       expect(adsetSpend + num(c.unattributedSpend)).toBeCloseTo(num(c.spend), 2); // the campaign-level spend = what its ads hold + what no ad holds
       expect(c.orders).toBe(c.adsets.reduce((n: number, s: any) => n + s.orders, 0));
       expect(c.delivered).toBe(c.adsets.reduce((n: number, s: any) => n + s.delivered, 0));
-      adsetSpendTotal += adsetSpend; orderTotal += c.orders; deliveredTotal += c.delivered;
+      campaignSpendTotal += num(c.spend); orderTotal += c.orders; deliveredTotal += c.delivered;
     }
-    expect(adsetSpendTotal + num(unattributed.spend)).toBeCloseTo(num(totals.spend), 2);
+    expect(campaignSpendTotal).toBeCloseTo(num(totals.spend), 2); // Total spend = the sum of the campaign rows
+    expect(num(unattributed.spend)).toBe(0); // the Unattributed row holds no spend
     expect(num(totals.spend)).toBe(4400 + 1000 + 600 + 800);
     expect(orderTotal + unattributed.orders).toBe(totals.orders);
     expect(deliveredTotal + unattributed.delivered).toBe(totals.delivered);
@@ -143,11 +144,11 @@ describe('campaign rows with ad sets, ads and real orders', () => {
     expect(totals.orders).toBe(inScope);
   });
 
-  it('the Unattributed row: Meta orders with no ad ID or an unknown one, and the spend no ad holds', async () => {
-    const { unattributed } = await get();
-    expect(unattributed).toMatchObject({ orders: 4, delivered: 2, lowData: true });
-    expect(unattributed.spend.store).toBe('100.00');
-    expect(unattributed.costPerDelivered?.store).toBe('50.00'); // 100 / 2 delivered
+  it('the Unattributed row: Meta orders with no ad ID or an unknown one, no spend; the spend no ad holds is on its campaign', async () => {
+    const { unattributed, campaigns: rows } = await get();
+    expect(unattributed).toMatchObject({ orders: 4, delivered: 2, lowData: true, costPerDelivered: null });
+    expect(unattributed.spend.store).toBe('0.00');
+    expect(find(rows, 'campaignName', 'MG_A').unattributedSpend.store).toBe('100.00');
   });
 
   it('never counts deleted, digital, out-of-range or other-tenant orders, and never shows tenant B rows', async () => {
@@ -177,9 +178,10 @@ describe('campaign rows with ad sets, ads and real orders', () => {
     // S1: 22 delivered / 33 finished, 9 open -> expected 28; 3700 / 28 = 132.14
     expect(find(mgA.adsets, 'adsetId', 'S1')).toMatchObject({ status: 'Winning', lowData: false });
     expect(find(mgA.adsets, 'adsetId', 'S1').costPerDelivered.store).toBe('132.14');
-    // Campaign: 23 delivered / 34 finished, 9 open -> 23 + 9 x 23/34 = 29.09; 4400 / 29.0882 = 151.26
-    expect(mgA).toMatchObject({ status: 'Winning', lowData: false });
-    expect(mgA.costPerDelivered.store).toBe('151.26');
+    // Campaign (tracked): 23 delivered / 34 finished, 9 open -> 23 + 9 x 23/34 = 29.09; the ad sets hold 4300 (not the campaign-level 4400): 4300 / 29.0882 = 147.83
+    expect(mgA).toMatchObject({ status: 'Winning', lowData: false, statusSource: 'orders' });
+    expect(mgA.costPerDelivered.store).toBe('147.83');
+    expect(num(mgA.spend)).toBe(4400); // the spend column stays campaign-level
   });
 
   it('On track with low data: 3 finished orders use the product yield 33.3% for the 6 open orders', async () => {
@@ -267,6 +269,7 @@ describe('status source: Meta CPA while no order carries an ad ID', () => {
     const res = await inA(() => campaigns(R2));
     expect(res.statusSource).toBe('meta');
     const c = mine(res.campaigns);
+    expect(c.statusSource).toBe('meta');
     expect(c.status).toBe('Winning'); // Meta CPA 30 <= 85% of the max CPA 61.61
     expect(c.lowData).toBe(false); // product cohort has 73 closed orders
     expect(c.adsets[0].status).toBeNull();
@@ -281,6 +284,7 @@ describe('status source: Meta CPA while no order carries an ad ID', () => {
     const res = await inA(() => campaigns(R2));
     expect(res.statusSource).toBe('orders');
     const c = mine(res.campaigns);
+    expect(c.statusSource).toBe('orders');
     expect(c.status).toBe('Over max CPA'); // 300 / 1 expected delivered > 185
     expect(c.lowData).toBe(true);
     expect(c.adsets[0].status).toBe('Over max CPA');
@@ -290,5 +294,56 @@ describe('status source: Meta CPA while no order carries an ad ID', () => {
   it('the API carries statusSource', async () => {
     const res = await request(app).get('/api/marketing/campaigns/performance?from=2026-11-01&to=2026-11-10').set(bearer(ownerA.token));
     expect(res.body.statusSource).toBe('orders');
+  });
+});
+
+describe('per-campaign status source: a tracked and an untracked campaign in one range', () => {
+  // Range with two campaigns. MG_T: an order carries the ID of its ad. MG_N: no order does, so it keeps the Meta CPA (400 / 10 = 40, Winning).
+  const R3 = { from: '2026-11-26', to: '2026-11-30' };
+  const day = utcDateOfYmd('2026-11-27');
+  const metaDay = (campaign: string, spend: number, purchases: number) => prismaBase.metaSpendDay.create({
+    data: { tenantId: a, adAccountId: acctA, campaignId: campaign, campaignName: campaign, date: day, currency: 'GHS', spend, impressions: 1000, linkClicks: 100, purchases, campaignStatus: 'ACTIVE', pulledAt: new Date() },
+  });
+
+  beforeAll(async () => {
+    await metaDay('MG_T', 500, 5);
+    await adRow(a, acctA, 'MG_T', { id: '7001', adset: 'ST', spend: 200, date: '2026-11-27' }); // ads hold 200 of the 500
+    await orders(a, custA, '7001', 'delivered', 1, { createdAt: at('2026-11-27') });
+    await metaDay('MG_N', 400, 10);
+    await adRow(a, acctA, 'MG_N', { id: '7101', adset: 'SN', spend: 400, purchases: 10, date: '2026-11-27' });
+    await orders(a, custA, null, 'delivered', 1, { fbc: 'fb.1.1.zzz', createdAt: at('2026-11-28') }); // Unattributed
+  });
+
+  it('each campaign gets its own rule and statusSource; the top-level one is orders when any campaign is tracked', async () => {
+    const res = await inA(() => campaigns(R3));
+    const t = res.campaigns.find((c) => c.campaignName === 'MG_T')!;
+    const n = res.campaigns.find((c) => c.campaignName === 'MG_N')!;
+    expect(res.statusSource).toBe('orders');
+    expect(t.statusSource).toBe('orders');
+    expect(n.statusSource).toBe('meta');
+    // MG_N: Meta CPA 40 <= 52.36 Winning, even though no order is tied to its ads; ad set and ad Status null
+    expect(n.status).toBe('Winning');
+    expect(n.lowData).toBe(false);
+    expect(n.adsets[0].status).toBeNull();
+    expect(n.adsets[0].ads[0].status).toBeNull();
+    expect(n).toMatchObject({ orders: 0 });
+    // MG_T: order rule, 1 delivered; ad-level spend 200 (not the campaign-level 500) / 1 expected delivered = 200 > 185
+    expect(t.status).toBe('Over max CPA');
+    expect(t.costPerDelivered?.store).toBe('200.00');
+    expect(t.adsets[0].status).toBe('Over max CPA');
+    expect(num(t.spend)).toBe(500);
+    expect(num(t.unattributedSpend)).toBe(300);
+  });
+
+  it('Total spend is the sum of the campaigns, Total orders is campaigns plus Unattributed, cost per delivered is total spend / total delivered', async () => {
+    const res = await inA(() => campaigns(R3));
+    expect(num(res.totals.spend)).toBe(900);
+    expect(res.campaigns.reduce((n, c) => n + num(c.spend), 0)).toBe(900);
+    expect(res.unattributed).toMatchObject({ orders: 1, delivered: 1, costPerDelivered: null });
+    expect(num(res.unattributed.spend)).toBe(0);
+    expect(res.totals.orders).toBe(res.campaigns.reduce((n, c) => n + c.orders, 0) + res.unattributed.orders);
+    expect(res.totals.orders).toBe(2);
+    expect(res.totals.delivered).toBe(2);
+    expect(res.totals.costPerDelivered?.store).toBe('450.00'); // 900 / 2
   });
 });
