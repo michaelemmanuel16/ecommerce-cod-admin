@@ -1,10 +1,11 @@
-import { MetaCapiEventName } from '@prisma/client';
+import { MetaCapiEventName, Prisma } from '@prisma/client';
 import prisma from '../utils/prisma';
 import logger from '../utils/logger';
 import * as Money from '../utils/money';
 import { withSoftDeleted } from '../utils/prismaExtensions';
 import { redactSecrets } from '../utils/safeError';
-import { buildUserData, postCapiEvents, resolveMetaConfig, MetaConfig, UserDataCustomer } from './metaCapiService';
+import { buildUserData, postCapiEvents, metaConfigFromOrder, metaConfigFormOf, MetaConfig } from './metaCapiService';
+import { META_CONFIG_ORDER_SELECT } from './metaConfigSelect';
 
 /**
  * M8b (COD-202): the sender behind the OrderConfirmed / OrderDelivered outbox (COD-201). Runs once per tenant
@@ -13,10 +14,10 @@ import { buildUserData, postCapiEvents, resolveMetaConfig, MetaConfig, UserDataC
  * Tokens never reach a log line or `lastError`.
  */
 
-export const MAX_BATCH = 1000;
-export const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000; // Meta refuses events older than 7 days
-export const MAX_ATTEMPTS = 5;
-export const TOKEN_INVALID_CODE = 190;
+const MAX_BATCH = 1000;
+const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000; // Meta refuses events older than 7 days
+const MAX_ATTEMPTS = 5;
+const TOKEN_INVALID_CODE = 190;
 
 /** Wait before the next try after the n-th failed try (n = 1..4): 1, 2, 4, 8 minutes. */
 export const backoffMs = (failedTries: number): number => 2 ** (failedTries - 1) * 60_000;
@@ -32,15 +33,15 @@ const ORDER_SELECT = {
   clientUserAgent: true,
   eventSourceUrl: true,
   customer: { select: { email: true, phoneNumber: true, firstName: true, lastName: true, state: true, area: true } },
-  formSubmissions: { orderBy: { createdAt: 'desc' as const }, take: 1, select: { ipAddress: true, userAgent: true } },
+  // Same relations as the config lookup, so the config is built from this read with no second query per row.
+  ...META_CONFIG_ORDER_SELECT,
+  formSubmissions: {
+    ...META_CONFIG_ORDER_SELECT.formSubmissions,
+    select: { ipAddress: true, userAgent: true, ...META_CONFIG_ORDER_SELECT.formSubmissions.select },
+  },
 } as const;
 
-type SendOrder = {
-  id: number; customerId: number; totalAmount: unknown; fbp: string | null; fbc: string | null;
-  clientIp: string | null; clientUserAgent: string | null; eventSourceUrl: string | null;
-  customer: UserDataCustomer | null;
-  formSubmissions: { ipAddress: string | null; userAgent: string | null }[];
-};
+type SendOrder = Prisma.OrderGetPayload<{ select: typeof ORDER_SELECT }>;
 
 type Pending = { id: number; orderId: number; eventName: MetaCapiEventName; eventId: string; eventTime: Date; attempts: number };
 
@@ -65,7 +66,7 @@ function buildEvent(row: Pending, order: SendOrder, config: MetaConfig): Record<
     }),
     custom_data: {
       // Meta needs a JSON number (a Decimal serializes as a string): external boundary, display value only
-      value: Money.parse(order.totalAmount as Money.MoneyInput).toNumber(),
+      value: Money.parse(order.totalAmount).toNumber(),
       currency: config.currency || 'GHS',
       content_ids: [config.productId],
       content_type: 'product',
@@ -92,34 +93,43 @@ export async function sendPendingCapiEvents(tenantId: string, now: Date = new Da
   };
 
   // A soft-deleted order is hidden from a plain query, so it is read with the filter off and judged on deletedAt.
-  const orders = new Map<number, SendOrder & { deletedAt: Date | null }>(
+  const orders = new Map<number, SendOrder>(
     (await withSoftDeleted(() => prisma.order.findMany({
       where: { id: { in: [...new Set(rows.map((r) => r.orderId))] } },
       select: ORDER_SELECT,
-    })) as any[]).map((o) => [o.id, o]),
+    }))).map((o) => [o.id, o]),
   );
+
+  // The config of a form is built (and its token decrypted) once per run, however many rows use that form.
+  const configByForm = new Map<number, MetaConfig | null>();
+  const configOf = (order: SendOrder): MetaConfig | null => {
+    const formId = metaConfigFormOf(order)?.id;
+    if (formId === undefined) return null;
+    if (!configByForm.has(formId)) configByForm.set(formId, metaConfigFromOrder(order));
+    return configByForm.get(formId) ?? null;
+  };
 
   // 1. Rows that can never send, before any batching
   const groups = new Map<string, { config: MetaConfig; items: { row: Pending; order: SendOrder }[] }>();
-  const tooOld: number[] = [];
-  const deleted: number[] = [];
-  const noConfig: number[] = [];
+  const skipped: Record<'skipped_too_old' | 'skipped_deleted' | 'skipped_no_config', number[]> = {
+    skipped_too_old: [], skipped_deleted: [], skipped_no_config: [],
+  };
   for (const row of rows) {
     const order = orders.get(row.orderId);
-    if (now.getTime() - row.eventTime.getTime() > MAX_AGE_MS) { tooOld.push(row.id); continue; }
-    if (!order || order.deletedAt) { deleted.push(row.id); continue; }
-    const config = await resolveMetaConfig(row.orderId);
-    if (!config) { noConfig.push(row.id); continue; }
+    if (now.getTime() - row.eventTime.getTime() > MAX_AGE_MS) { skipped.skipped_too_old.push(row.id); continue; }
+    if (!order || order.deletedAt) { skipped.skipped_deleted.push(row.id); continue; }
+    const config = configOf(order);
+    if (!config) { skipped.skipped_no_config.push(row.id); continue; }
     // One request per pixel and token (and test code, which belongs to the request, not the event)
     const key = JSON.stringify([config.pixelId, config.accessToken, config.testEventCode]);
     const group = groups.get(key) ?? { config, items: [] };
     group.items.push({ row, order });
     groups.set(key, group);
   }
-  await mark(tooOld, { status: 'skipped_too_old' });
-  await mark(deleted, { status: 'skipped_deleted' });
-  await mark(noConfig, { status: 'skipped_no_config' });
-  summary.skipped = tooOld.length + deleted.length + noConfig.length;
+  for (const [status, ids] of Object.entries(skipped)) {
+    await mark(ids, { status });
+    summary.skipped += ids.length;
+  }
 
   // 2. Send each pixel's rows in batches of up to 1000 events
   let tokenWarned = false;

@@ -14,16 +14,6 @@ import type { AttributionInput } from '../utils/attribution';
 
 export const MIN_WEBHOOK_SECRET_LENGTH = 16;
 
-/** Internal field names a mapping may fill. A mapped value for any other name goes to the order notes. */
-const KNOWN_FIELDS = new Set([
-  'customerPhone', 'alternativePhone', 'customerFirstName', 'customerLastName', 'customerEmail',
-  'deliveryAddress', 'deliveryState', 'deliveryArea', 'notes', 'quantity', 'package', 'price',
-  'subtotal', 'shippingCost', 'deliveryFee', 'totalAmount', 'productName',
-  // M8b ad data: stored on the order's attribution columns, not in the notes.
-  'fbc', 'fbp', 'fbclid', 'utmSource', 'utmMedium', 'utmCampaign', 'utmTerm', 'utmContent',
-  'clientIp', 'clientUserAgent', 'eventSourceUrl',
-]);
-
 /** Internal attribution name -> the key a sender's payload uses when the field mapping does not supply it. */
 const ATTRIBUTION_RAW_KEYS = {
   fbc: 'fbc', fbp: 'fbp', fbclid: 'fbclid',
@@ -31,36 +21,48 @@ const ATTRIBUTION_RAW_KEYS = {
   clientIp: 'client_ip', clientUserAgent: 'client_user_agent', eventSourceUrl: 'event_source_url',
 } as const;
 
+/** Internal field names a mapping may fill. A mapped value for any other name goes to the order notes. */
+const KNOWN_FIELDS = new Set([
+  'customerPhone', 'alternativePhone', 'customerFirstName', 'customerLastName', 'customerEmail',
+  'deliveryAddress', 'deliveryState', 'deliveryArea', 'notes', 'quantity', 'package', 'price',
+  'subtotal', 'shippingCost', 'deliveryFee', 'totalAmount', 'productName',
+  // M8b ad data: stored on the order's attribution columns, not in the notes.
+  ...Object.keys(ATTRIBUTION_RAW_KEYS),
+]);
+
 /** A secret or header value for the API: only the last 4 characters show. */
 export const maskValue = (value: string): string => `${'*'.repeat(8)}${value.slice(-4)}`;
 
 const maskHeaders = (headers: unknown): Record<string, string> =>
   Object.fromEntries(Object.entries((headers as Record<string, unknown>) || {}).map(([k, v]) => [k, maskValue(String(v))]));
 
-/** A config as the API shows it: the secret and every header value masked. */
-const toApi = <T extends { secret?: string | null; headers?: unknown }>(config: T): T => ({
-  ...config,
-  secret: config.secret ? maskValue(config.secret) : config.secret,
-  headers: maskHeaders(config.headers),
-});
-
 /** Read shape of the linked tracking form: id, name and pixel id only. The CAPI token is never selected. */
 const TRACKING_FORM_SELECT = { select: { id: true, name: true, pixelConfig: true } } as const;
 
-/** The linked form as the API shows it: pixel id read from pixelConfig, no token. */
-const withTrackingForm = <T extends { trackingForm?: { id: number; name: string; pixelConfig: unknown } | null }>(config: T) => {
-  const { trackingForm, ...rest } = config;
-  return {
-    ...rest,
-    trackingForm: trackingForm
-      ? {
-          id: trackingForm.id,
-          name: trackingForm.name,
-          facebookPixelId: (trackingForm.pixelConfig as { facebookPixelId?: string } | null)?.facebookPixelId ?? null,
-        }
-      : null,
-  };
-};
+/** The relations a webhook config is read with for the API: its product (id, name, SKU) and its tracking form. */
+const API_INCLUDE = {
+  product: { select: { id: true, name: true, sku: true } },
+  trackingForm: TRACKING_FORM_SELECT,
+} as const;
+
+type WithTrackingForm = { secret?: string | null; headers?: unknown; trackingForm?: { id: number; name: string; pixelConfig: unknown } | null };
+
+/**
+ * A config as the API shows it: the secret and every header value masked, and the linked tracking form reduced to
+ * id, name and the pixel id read from pixelConfig (no token).
+ */
+const toApi = <T extends WithTrackingForm>({ trackingForm, ...config }: T) => ({
+  ...config,
+  secret: config.secret ? maskValue(config.secret) : config.secret,
+  headers: maskHeaders(config.headers),
+  trackingForm: trackingForm
+    ? {
+        id: trackingForm.id,
+        name: trackingForm.name,
+        facebookPixelId: (trackingForm.pixelConfig as { facebookPixelId?: string } | null)?.facebookPixelId ?? null,
+      }
+    : null,
+});
 
 /** A tracking form id must be a whole number or null, and the form must exist in the current tenant. */
 async function checkTrackingForm(trackingFormId: unknown): Promise<number | null> {
@@ -221,19 +223,10 @@ export class WebhookService {
     const webhooks = await prisma.webhookConfig.findMany({
       where: {},
       orderBy: { createdAt: 'desc' },
-      include: {
-        product: {
-          select: {
-            id: true,
-            name: true,
-            sku: true
-          }
-        },
-        trackingForm: TRACKING_FORM_SELECT
-      }
+      include: API_INCLUDE
     });
 
-    return webhooks.map((w) => toApi(withTrackingForm(w)));
+    return webhooks.map((w) => toApi(w));
   }
 
   /**
@@ -268,7 +261,7 @@ export class WebhookService {
       productId: webhook.productId
     });
 
-    return toApi(withTrackingForm(webhook));
+    return toApi(webhook);
   }
 
   /**
@@ -279,14 +272,7 @@ export class WebhookService {
     const webhook = await prisma.webhookConfig.findUnique({
       where: { id: webhookId },
       include: {
-        product: {
-          select: {
-            id: true,
-            name: true,
-            sku: true
-          }
-        },
-        trackingForm: TRACKING_FORM_SELECT,
+        ...API_INCLUDE,
         logs: {
           orderBy: { processedAt: 'desc' },
           take: 10
@@ -298,7 +284,7 @@ export class WebhookService {
       throw new AppError('Webhook not found', 404);
     }
 
-    return toApi(withTrackingForm(webhook));
+    return toApi(webhook);
   }
 
   /**
@@ -329,20 +315,11 @@ export class WebhookService {
     const updated = await prisma.webhookConfig.update({
       where: { id: webhookId },
       data,
-      include: {
-        product: {
-          select: {
-            id: true,
-            name: true,
-            sku: true
-          }
-        },
-        trackingForm: TRACKING_FORM_SELECT
-      }
+      include: API_INCLUDE
     });
 
     logger.info('Webhook configuration updated', { webhookId });
-    return toApi(withTrackingForm(updated));
+    return toApi(updated);
   }
 
   /**

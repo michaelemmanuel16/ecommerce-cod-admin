@@ -41,9 +41,10 @@ export const campaignRow = (name: string, status: CampaignRow['status'], over: P
   adAccountId: 1, campaignId: `id-${name}`, campaignName: name,
   product: status === 'Not mapped' ? null : { id: 7, name: 'Magic Groove', archived: false, via: 'campaign' as const },
   spend: mv(100000), impressions: 1000, linkClicks: 100, landingPageViews: 80, checkoutsStarted: 20, purchases: 20, cpa: mv(5000),
-  projectedDelivered: 6.7, projectedDeliveredLabel: 'Meta purchases', maxCpa: status === 'Not mapped' ? null : maxCpa(), status, lowData: false, ...over,
+  projectedDelivered: 6.7, projectedDeliveredLabel: 'Meta purchases', maxCpa: status === 'Not mapped' ? null : maxCpa(), status, lowData: false,
+  orders: 0, delivered: 0, statusSource: 'orders', adsets: [], ...over,
 });
 
 export const totals = (): CampaignTotals => ({
-  spend: mv(900000), impressions: 9000, linkClicks: 900, landingPageViews: 700, checkoutsStarted: 180, purchases: 60, cpa: mv(15000), projectedDelivered: 20.1,
+  spend: mv(900000), impressions: 9000, linkClicks: 900, landingPageViews: 700, checkoutsStarted: 180, purchases: 60, cpa: mv(15000), projectedDelivered: 20.1, orders: 0, delivered: 0,
 });

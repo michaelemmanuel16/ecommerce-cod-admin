@@ -9,16 +9,16 @@
  *   metaAdId is set but matches no MetaAdSpendDay row of the tenant
  * Call inside the tenant context.
  */
-import type { OrderStatus } from '@prisma/client';
+import type { MetaAdSpendDay, OrderStatus } from '@prisma/client';
 import prisma from '../../utils/prisma';
 import * as Money from '../../utils/money';
 import { resolveTenantId } from '../../utils/tenantContext';
-import { DIGITAL, OPEN } from '../kpi/rates';
+import { CLOSED, DIGITAL, OPEN } from '../kpi/rates';
 import { getStoreTimeZone, shiftYmd, startOfDay, utcDateOfYmd } from '../kpi/dates';
 import { dayRates, rateKey } from './marketingKpiService';
 
 /** An order with an outcome: delivered, failed delivery, returned or cancelled. */
-const FINISHED: OrderStatus[] = ['delivered', 'failed_delivery', 'returned', 'cancelled'];
+const FINISHED: OrderStatus[] = [...CLOSED, 'cancelled'];
 /** utm_source values that mean the order came from Meta (case-insensitive). */
 export const META_UTM_SOURCES = ['facebook', 'fb', 'ig', 'instagram', 'meta'];
 
@@ -75,6 +75,13 @@ export interface AdLevel {
   adSpendByCampaignDay: Map<string, Money.Money>;
 }
 
+/** A zero-spend ad accumulator from one MetaAdSpendDay row (its ad set, campaign and latest names and status). */
+const adAccOf = (d: MetaAdSpendDay): AdAcc => ({
+  adAccountId: d.adAccountId, campaignId: d.campaignId, campaignName: d.campaignName, adsetId: d.adsetId, adsetName: d.adsetName,
+  adId: d.adId, adName: d.adName, adStatus: d.adStatus, currency: d.currency, original: Money.ZERO, storeSpend: Money.ZERO,
+  impressions: 0, linkClicks: 0, purchases: 0,
+});
+
 export const campaignDayKey = (campaignKey: string, date: Date): string => `${campaignKey}|${date.toISOString().slice(0, 10)}`;
 
 export async function loadAdLevel(range: { from: string; to: string }, store: string): Promise<AdLevel> {
@@ -108,11 +115,7 @@ export async function loadAdLevel(range: { from: string; to: string }, store: st
   const ads = new Map<string, AdAcc>();
   const adSpendByCampaignDay = new Map<string, Money.Money>();
   for (const d of days) {
-    const a = ads.get(d.adId) ?? {
-      adAccountId: d.adAccountId, campaignId: d.campaignId, campaignName: d.campaignName, adsetId: d.adsetId, adsetName: d.adsetName,
-      adId: d.adId, adName: d.adName, adStatus: null, currency: d.currency, original: Money.ZERO, storeSpend: Money.ZERO,
-      impressions: 0, linkClicks: 0, purchases: 0,
-    };
+    const a = ads.get(d.adId) ?? adAccOf(d);
     a.adStatus ??= d.adStatus;
     a.original = Money.add(a.original, d.spend);
     const rate = rates.get(rateKey(d.currency, d.date));
@@ -127,13 +130,7 @@ export async function loadAdLevel(range: { from: string; to: string }, store: st
   const missing = [...new Set(byAd.map((g) => g.metaAdId!))].filter((id) => !ads.has(id));
   if (missing.length > 0) {
     const others = await prisma.metaAdSpendDay.findMany({ where: { adId: { in: missing } }, orderBy: { date: 'desc' }, distinct: ['adId'] });
-    for (const d of others) {
-      ads.set(d.adId, {
-        adAccountId: d.adAccountId, campaignId: d.campaignId, campaignName: d.campaignName, adsetId: d.adsetId, adsetName: d.adsetName,
-        adId: d.adId, adName: d.adName, adStatus: d.adStatus, currency: d.currency, original: Money.ZERO, storeSpend: Money.ZERO,
-        impressions: 0, linkClicks: 0, purchases: 0,
-      });
-    }
+    for (const d of others) ads.set(d.adId, adAccOf(d));
   }
 
   const counts = new Map<string, OrderCounts>();

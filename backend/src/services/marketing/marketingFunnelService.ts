@@ -233,7 +233,9 @@ async function campaignData(input: { from: string; to: string }) {
   const adsByCampaign = new Map<string, AdAcc[]>();
   for (const ad of adLevel.ads.values()) {
     const key = campaignKey(ad.adAccountId, ad.campaignId);
-    adsByCampaign.set(key, [...(adsByCampaign.get(key) ?? []), ad]);
+    const inCampaign = adsByCampaign.get(key);
+    if (inCampaign) inCampaign.push(ad);
+    else adsByCampaign.set(key, [ad]);
   }
   const listed = new Set(baseList.map((c) => campaignKey(c.adAccountId, c.campaignId)));
   const extra = [...adsByCampaign].filter(([key, ads]) => !listed.has(key) && ads.some((a) => (adLevel.counts.get(a.adId)?.orders ?? 0) > 0)).map(([, ads]) => ads[0]);
@@ -283,6 +285,8 @@ async function campaignData(input: { from: string; to: string }) {
     counts: OrderCounts, max: MaxCpaRaw | null, hasProduct: boolean, paused: boolean,
     /** Spend for cost per delivered and Status when it is not the level's own spend (a tracked campaign: its ad sets' spend). */
     ruleSpend?: { storeSpend: Money.Money; original: Money.Money },
+    /** False for an ad or ad set of an untracked campaign: its Status is null. */
+    tracked = true,
   ): PerformanceRowBase => {
     const cpaStore = meta.purchases > 0 ? Money.div(meta.storeSpend, meta.purchases) : null;
     const rs = ruleSpend ?? meta;
@@ -296,7 +300,7 @@ async function campaignData(input: { from: string; to: string }) {
       maxCpa: max ? maxCpaView(max, ctx) : null,
       orders: counts.orders, delivered: counts.delivered,
       costPerDelivered: r.costPerDelivered && r.expectedDelivered ? view(r.costPerDelivered, Money.div(rs.original, r.expectedDelivered), meta.currency, store) : null,
-      status: r.status,
+      status: tracked ? r.status : null,
       lowData: r.lowData,
     };
   };
@@ -317,12 +321,15 @@ async function campaignData(input: { from: string; to: string }) {
 
     // Ad sets and ads. A row is Paused when the campaign is, or (ad) its own status is not ACTIVE, or (ad set) none of its ads with a status is ACTIVE.
     const byAdset = new Map<string, AdAcc[]>();
-    for (const ad of adsByCampaign.get(key) ?? []) byAdset.set(ad.adsetId, [...(byAdset.get(ad.adsetId) ?? []), ad]);
+    for (const ad of campaignAds) {
+      const inAdset = byAdset.get(ad.adsetId);
+      if (inAdset) inAdset.push(ad);
+      else byAdset.set(ad.adsetId, [ad]);
+    }
     const adsets: AdsetRow[] = [...byAdset.values()].map((ads) => {
       const adRows: AdRow[] = ads.map((ad) => ({
         adId: ad.adId, adName: ad.adName, adStatus: ad.adStatus,
-        ...levelFields({ ...ad, storeSpend: ad.storeSpend }, adLevel.counts.get(ad.adId) ?? noOrders(), max, hasProduct, campaignPaused || isPaused(ad.adStatus)),
-        ...(tracked ? {} : { status: null }),
+        ...levelFields(ad, adLevel.counts.get(ad.adId) ?? noOrders(), max, hasProduct, campaignPaused || isPaused(ad.adStatus), undefined, tracked),
       })).sort(byAmount);
       const known = ads.filter((ad) => ad.adStatus !== null);
       const adsetPaused = campaignPaused || (known.length > 0 && known.every((ad) => isPaused(ad.adStatus)));
@@ -332,8 +339,7 @@ async function campaignData(input: { from: string; to: string }) {
         ...levelFields({
           storeSpend: Money.sum(ads.map((ad) => ad.storeSpend)), original: Money.sum(ads.map((ad) => ad.original)), currency: ads[0].currency,
           impressions: sumOf((ad) => ad.impressions), linkClicks: sumOf((ad) => ad.linkClicks), purchases: sumOf((ad) => ad.purchases),
-        }, sumCounts(ads), max, hasProduct, adsetPaused),
-        ...(tracked ? {} : { status: null }),
+        }, sumCounts(ads), max, hasProduct, adsetPaused, undefined, tracked),
         ads: adRows,
       };
     }).sort(byAmount);
