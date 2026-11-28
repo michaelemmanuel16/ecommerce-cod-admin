@@ -71,6 +71,40 @@ export interface Funnel {
 
 export type CampaignStatus = 'Paused' | 'Not mapped' | 'Winning' | 'On track' | 'Over max CPA';
 
+/** The columns every level (campaign, ad set, ad) shares; the order fields are new in M8b-T10. */
+export interface AdRow {
+  adId: string;
+  adName: string;
+  adStatus: string | null;
+  spend: MoneyView;
+  impressions: number;
+  linkClicks: number;
+  purchases: number;
+  cpa: MoneyView | null;
+  projectedDelivered: number | null;
+  maxCpa: MaxCpa | null;
+  orders: number;
+  delivered: number;
+  costPerDelivered: MoneyView | null;
+  status: CampaignStatus | null;
+  lowData: boolean;
+}
+
+export interface AdsetRow extends Omit<AdRow, 'adId' | 'adName' | 'adStatus'> {
+  adsetId: string;
+  adsetName: string;
+  ads: AdRow[];
+}
+
+/** Orders from Meta with no ad ID, and the spend no ad row holds. */
+export interface UnattributedRow {
+  spend: MoneyView;
+  orders: number;
+  delivered: number;
+  costPerDelivered: MoneyView | null;
+  lowData: boolean;
+}
+
 export interface CampaignRow {
   adAccountId: number;
   campaignId: string;
@@ -88,6 +122,11 @@ export interface CampaignRow {
   maxCpa: MaxCpa | null;
   status: CampaignStatus | null;
   lowData: boolean;
+  orders?: number;
+  delivered?: number;
+  costPerDelivered?: MoneyView | null;
+  unattributedSpend?: MoneyView;
+  adsets?: AdsetRow[];
 }
 
 export interface CampaignTotals {
@@ -99,6 +138,9 @@ export interface CampaignTotals {
   purchases: number;
   cpa: MoneyView | null;
   projectedDelivered: number;
+  orders?: number;
+  delivered?: number;
+  costPerDelivered?: MoneyView | null;
 }
 
 export interface ProductRow {
@@ -135,7 +177,7 @@ export const marketingService = {
   daily: (r: DayRange) => get<Daily>('daily', r),
   funnel: (r: DayRange, productId: number | null) => get<Funnel>('funnel', { ...r, ...(productId !== null && { productId }) }),
   products: async (r: DayRange) => (await get<{ products: ProductRow[] }>('products', r)).products,
-  campaigns: (r: DayRange) => get<{ campaigns: CampaignRow[]; totals: CampaignTotals }>('campaigns/performance', r),
+  campaigns: (r: DayRange) => get<{ campaigns: CampaignRow[]; totals: CampaignTotals; unattributed?: UnattributedRow; statusSource?: 'orders' | 'meta' }>('campaigns/performance', r),
   unmapped: (r: DayRange) => get<Unmapped>('campaigns/unmapped', r),
 
   /** A one-off pick for one campaign. `productId` null removes the pick. */

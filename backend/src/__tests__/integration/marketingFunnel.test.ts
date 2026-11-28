@@ -113,6 +113,7 @@ describe('campaigns', () => {
   it('status, CPA in both currencies, projected delivered and max CPA per campaign', async () => {
     const { campaigns: rows } = await inA(() => campaigns(R));
     const win = byName(rows, 'MG_win');
+    // No order carries an ad ID in these fixtures, so the Meta-CPA status and the cohort lowData apply (marketingAdRows.test.ts covers the order-based rule)
     expect(win).toMatchObject({ status: 'Winning', purchases: 20, projectedDelivered: 6.7, projectedDeliveredLabel: 'Meta purchases', lowData: false });
     expect(win.spend).toMatchObject({ store: '892.86', account: '100000.00', accountCurrency: 'NGN' });
     expect(win.cpa).toMatchObject({ store: '44.64', account: '5000.00' });
