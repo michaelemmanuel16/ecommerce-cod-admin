@@ -177,7 +177,7 @@ export const marketingService = {
   daily: (r: DayRange) => get<Daily>('daily', r),
   funnel: (r: DayRange, productId: number | null) => get<Funnel>('funnel', { ...r, ...(productId !== null && { productId }) }),
   products: async (r: DayRange) => (await get<{ products: ProductRow[] }>('products', r)).products,
-  campaigns: (r: DayRange) => get<{ campaigns: CampaignRow[]; totals: CampaignTotals; unattributed?: UnattributedRow }>('campaigns/performance', r),
+  campaigns: (r: DayRange) => get<{ campaigns: CampaignRow[]; totals: CampaignTotals; unattributed?: UnattributedRow; statusSource?: 'orders' | 'meta' }>('campaigns/performance', r),
   unmapped: (r: DayRange) => get<Unmapped>('campaigns/unmapped', r),
 
   /** A one-off pick for one campaign. `productId` null removes the pick. */

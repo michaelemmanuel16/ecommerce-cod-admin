@@ -247,3 +247,48 @@ describe('campaign rows with ad sets, ads and real orders', () => {
     expect(res.unattributed.orders).toBe(2);
   });
 });
+
+describe('status source: Meta CPA while no order carries an ad ID', () => {
+  // A range with spend but no order with a metaAdId. Spend 300 over 10 Meta purchases: Meta CPA 30 (Winning, <= 85% of max CPA 61.61); by orders it is Over max CPA.
+  const R2 = { from: '2026-11-20', to: '2026-11-25' };
+  const mine = (rows: any[]) => rows.find((r) => r.campaignName === 'MG_U');
+
+  beforeAll(async () => {
+    await prismaBase.metaSpendDay.create({
+      data: { tenantId: a, adAccountId: acctA, campaignId: 'MG_U', campaignName: 'MG_U', date: utcDateOfYmd('2026-11-22'), currency: 'GHS', spend: 300, impressions: 1000, linkClicks: 100, purchases: 10, campaignStatus: 'ACTIVE', pulledAt: new Date() },
+    });
+    await adRow(a, acctA, 'MG_U', { id: '6001', adset: 'SU', spend: 300, purchases: 10, date: '2026-11-22' });
+  });
+  afterAll(async () => {
+    await prismaBase.order.deleteMany({ where: { tenantId: a, metaAdId: '6001' } });
+  });
+
+  it('untracked range: campaign Status and lowData from the Meta CPA, ad set and ad Status null, statusSource meta', async () => {
+    const res = await inA(() => campaigns(R2));
+    expect(res.statusSource).toBe('meta');
+    const c = mine(res.campaigns);
+    expect(c.status).toBe('Winning'); // Meta CPA 30 <= 85% of the max CPA 61.61
+    expect(c.lowData).toBe(false); // product cohort has 73 closed orders
+    expect(c.adsets[0].status).toBeNull();
+    expect(c.adsets[0].ads[0].status).toBeNull();
+    expect(num(c.adsets[0].spend)).toBe(300); // the numbers stay
+    expect(c.adsets[0].ads[0].purchases).toBe(10);
+    expect(res.unattributed.orders).toBe(0);
+  });
+
+  it('one order with an ad ID in the range switches to statusSource orders and the order-based rule', async () => {
+    await orders(a, custA, '6001', 'delivered', 1, { createdAt: at('2026-11-22') });
+    const res = await inA(() => campaigns(R2));
+    expect(res.statusSource).toBe('orders');
+    const c = mine(res.campaigns);
+    expect(c.status).toBe('Over max CPA'); // 300 / 1 expected delivered > 185
+    expect(c.lowData).toBe(true);
+    expect(c.adsets[0].status).toBe('Over max CPA');
+    expect(c.adsets[0].ads[0].status).toBe('Over max CPA');
+  });
+
+  it('the API carries statusSource', async () => {
+    const res = await request(app).get('/api/marketing/campaigns/performance?from=2026-11-01&to=2026-11-10').set(bearer(ownerA.token));
+    expect(res.body.statusSource).toBe('orders');
+  });
+});
