@@ -5,6 +5,8 @@ export const Toast: React.FC = () => {
   return (
     <Toaster
       position="top-right"
+      // Start below the 70px top bar so a toast never covers its buttons.
+      containerStyle={{ top: 80 }}
       toastOptions={{
         duration: 4000,
         style: {
