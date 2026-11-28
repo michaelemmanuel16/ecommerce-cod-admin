@@ -64,6 +64,28 @@ describe('metaCapiService.fireCapiPurchaseEvent (MAN-59)', () => {
     expect(prismaMock.order.update).toHaveBeenCalledWith({ where: { id: 42 }, data: { capiEventFired: true } });
   });
 
+  it('sends the order IP and user agent columns first', async () => {
+    (prismaMock.order.findUnique as any).mockResolvedValue({
+      ...orderWith(capiForm, { clientIp: '203.0.113.7', clientUserAgent: 'OrderUA/1' }),
+      formSubmissions: [{ form: capiForm, ipAddress: '198.51.100.1', userAgent: 'SubmissionUA/1' }],
+    });
+    await metaCapiService.fireCapiPurchaseEvent(42);
+    const event = JSON.parse((fetchMock.mock.calls[0] as any)[1].body).data[0];
+    expect(event.user_data.client_ip_address).toBe('203.0.113.7');
+    expect(event.user_data.client_user_agent).toBe('OrderUA/1');
+  });
+
+  it('falls back to the form submission IP and user agent when the order columns are null', async () => {
+    (prismaMock.order.findUnique as any).mockResolvedValue({
+      ...orderWith(capiForm, { clientIp: null, clientUserAgent: null }),
+      formSubmissions: [{ form: capiForm, ipAddress: '198.51.100.1', userAgent: 'SubmissionUA/1' }],
+    });
+    await metaCapiService.fireCapiPurchaseEvent(42);
+    const event = JSON.parse((fetchMock.mock.calls[0] as any)[1].body).data[0];
+    expect(event.user_data.client_ip_address).toBe('198.51.100.1');
+    expect(event.user_data.client_user_agent).toBe('SubmissionUA/1');
+  });
+
   it('is idempotent — skips when the order already fired', async () => {
     (prismaMock.order.findUnique as any).mockResolvedValue(orderWith(capiForm, { capiEventFired: true }));
 

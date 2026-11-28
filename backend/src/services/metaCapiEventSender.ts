@@ -4,7 +4,7 @@ import logger from '../utils/logger';
 import * as Money from '../utils/money';
 import { withSoftDeleted } from '../utils/prismaExtensions';
 import { redactSecrets } from '../utils/safeError';
-import { buildUserData, postCapiEvents, metaConfigFromOrder, metaConfigFormOf, MetaConfig } from './metaCapiService';
+import { buildUserData, postCapiEvents, metaConfigFromOrder, metaConfigFormOf, orderClientData, MetaConfig } from './metaCapiService';
 import { META_CONFIG_ORDER_SELECT } from './metaConfigSelect';
 
 /**
@@ -59,8 +59,7 @@ function buildEvent(row: Pending, order: SendOrder, config: MetaConfig): Record<
       customer: order.customer,
       fbp: order.fbp,
       fbc: order.fbc,
-      clientIp: order.clientIp ?? submission?.ipAddress,
-      clientUserAgent: order.clientUserAgent ?? submission?.userAgent,
+      ...orderClientData(order, submission),
       country: config.country,
       externalId: order.customerId,
     }),

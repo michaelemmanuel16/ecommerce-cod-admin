@@ -80,6 +80,20 @@ function compact<T extends Record<string, unknown>>(obj: T): Partial<T> {
   return Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined)) as Partial<T>;
 }
 
+/**
+ * The buyer's IP and user agent for an event: the order's own columns first (set at intake), else the latest checkout
+ * form submission. One rule for Purchase and the outbox sender.
+ */
+export function orderClientData(
+  order: { clientIp?: string | null; clientUserAgent?: string | null },
+  submission?: { ipAddress?: string | null; userAgent?: string | null } | null,
+): { clientIp: string | null | undefined; clientUserAgent: string | null | undefined } {
+  return {
+    clientIp: order.clientIp ?? submission?.ipAddress,
+    clientUserAgent: order.clientUserAgent ?? submission?.userAgent,
+  };
+}
+
 export interface UserDataCustomer {
   email?: string | null;
   phoneNumber?: string | null;
@@ -275,6 +289,8 @@ async function fireCapiPurchaseEvent(orderId: number): Promise<void> {
         capiEventFired: true,
         fbp: true,
         fbc: true,
+        clientIp: true,
+        clientUserAgent: true,
         customer: {
           select: { email: true, phoneNumber: true, firstName: true, lastName: true, state: true, area: true },
         },
@@ -299,9 +315,8 @@ async function fireCapiPurchaseEvent(orderId: number): Promise<void> {
       customer: order.customer,
       fbp: order.fbp,
       fbc: order.fbc,
-      // IP/UA come from the checkout submission that created the order.
-      clientIp: submission?.ipAddress,
-      clientUserAgent: submission?.userAgent,
+      // IP/UA: the order's own columns first, then the checkout submission that created it.
+      ...orderClientData(order, submission),
       country: config.country,
       externalId: order.customerId,
     });
