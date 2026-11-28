@@ -95,6 +95,13 @@ describe('metaCapiService.fireCapiPurchaseEvent (MAN-59)', () => {
     expect(JSON.stringify((logger.warn as jest.Mock).mock.calls)).not.toContain('token-abc');
   });
 
+  it('still sends when an old form holds the pixel id as a JSON number', async () => {
+    (prismaMock.order.findUnique as any).mockResolvedValue(orderWith({ ...capiForm, pixelConfig: { facebookPixelId: 1234567890 } }));
+    await metaCapiService.fireCapiPurchaseEvent(42);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String((fetchMock.mock.calls[0] as any)[0])).toContain('/1234567890/events');
+  });
+
   it('is idempotent — skips when the order already fired', async () => {
     (prismaMock.order.findUnique as any).mockResolvedValue(orderWith(capiForm, { capiEventFired: true }));
 

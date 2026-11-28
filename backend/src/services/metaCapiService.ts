@@ -81,6 +81,13 @@ function compact<T extends Record<string, unknown>>(obj: T): Partial<T> {
   return Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined)) as Partial<T>;
 }
 
+/** The form's pixel id as text. An old row may hold it as a JSON number; that is still a valid id. */
+function pixelIdOf(pixelConfig: unknown): string | undefined {
+  const v = (pixelConfig as { facebookPixelId?: unknown } | null)?.facebookPixelId;
+  if (typeof v === 'number' && Number.isSafeInteger(v) && v > 0) return String(v);
+  return typeof v === 'string' ? v : undefined;
+}
+
 /**
  * The buyer's IP and user agent for an event: the order's own columns first (set at intake), else the latest checkout
  * form submission. One rule for Purchase and the outbox sender.
@@ -160,7 +167,7 @@ export function metaConfigFromOrder(order: OrderForMetaConfig): MetaConfig | nul
   const form = metaConfigFormOf(order);
   if (!form) return null;
 
-  const pixelId = (form.pixelConfig as { facebookPixelId?: string } | null)?.facebookPixelId;
+  const pixelId = pixelIdOf(form.pixelConfig);
   const accessToken = decryptString(form.metaCapiAccessToken);
   if (!pixelId || !accessToken) return null;
   if (!isPixelId(pixelId)) {
@@ -386,7 +393,7 @@ async function fireCapiInitiateCheckoutEvent(params: {
     });
     if (!form) return;
 
-    const pixelId = (form.pixelConfig as { facebookPixelId?: string } | null)?.facebookPixelId;
+    const pixelId = pixelIdOf(form.pixelConfig);
     const accessToken = decryptString(form.metaCapiAccessToken);
     // CAPI not configured for this form — nothing to do.
     if (!pixelId || !accessToken) return;
