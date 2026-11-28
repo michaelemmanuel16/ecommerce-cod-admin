@@ -2973,5 +2973,6 @@ model MetaAdSpendDay {
   @@unique([adAccountId, adId, date])
   @@index([tenantId, date])
   @@index([tenantId, campaignId])
+  @@index([tenantId, adId])
   @@map("meta_ad_spend_days")
 }
