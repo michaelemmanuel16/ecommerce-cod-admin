@@ -113,13 +113,14 @@ describe('campaigns', () => {
   it('status, CPA in both currencies, projected delivered and max CPA per campaign', async () => {
     const { campaigns: rows } = await inA(() => campaigns(R));
     const win = byName(rows, 'MG_win');
-    expect(win).toMatchObject({ status: 'Winning', purchases: 20, projectedDelivered: 6.7, projectedDeliveredLabel: 'Meta purchases', lowData: false });
+    // Status is from real orders since M8b-T10 (no order carries an ad ID here, so spend with 0 orders is Over max CPA); marketingAdRows.test.ts covers the branches
+    expect(win).toMatchObject({ status: 'Over max CPA', purchases: 20, projectedDelivered: 6.7, projectedDeliveredLabel: 'Meta purchases', orders: 0, delivered: 0, costPerDelivered: null, lowData: true });
     expect(win.spend).toMatchObject({ store: '892.86', account: '100000.00', accountCurrency: 'NGN' });
     expect(win.cpa).toMatchObject({ store: '44.64', account: '5000.00' });
     expect(win.maxCpa).toMatchObject({ available: true, yieldPct: 33.3, closedOrders: 73 });
     expect(win.maxCpa.maxCpa).toMatchObject({ store: '61.61', account: '6900.00' }); // GH₵185 x 33.3% = 61.605; x 112 = 6,899.76
     expect(win.product).toMatchObject({ id: p1, name: 'P1' });
-    expect(byName(rows, 'MG_ontrack').status).toBe('On track');
+    expect(byName(rows, 'MG_ontrack').status).toBe('Over max CPA');
     expect(byName(rows, 'MG_over').status).toBe('Over max CPA');
     expect(byName(rows, 'MG_nobuy')).toMatchObject({ status: 'Over max CPA', cpa: null, projectedDelivered: 0 });
     expect(byName(rows, 'MG_paused').status).toBe('Paused'); // the latest Meta status is PAUSED, whatever the CPA
@@ -134,13 +135,12 @@ describe('campaigns', () => {
     expect(p2row.maxCpa).toMatchObject({ available: false, message: 'Not enough closed orders' });
   });
 
-  it('low data is on at 29 closed orders and off at 30', async () => {
+  it('the product cohort size is still 29 / 30 closed orders; row lowData is from the row\'s own finished orders', async () => {
     const { campaigns: rows } = await inA(() => campaigns(R));
-    expect(byName(rows, 'LO_one')).toMatchObject({ lowData: true });
     expect(byName(rows, 'LO_one').maxCpa.closedOrders).toBe(29);
-    expect(byName(rows, 'HI_one')).toMatchObject({ lowData: false });
     expect(byName(rows, 'HI_one').maxCpa.closedOrders).toBe(30);
-    expect(byName(rows, 'MG_win').lowData).toBe(false);
+    // lowData is the row's finished orders under 30 (M8b-T10); these campaigns have no ad orders
+    expect(byName(rows, 'MG_win').lowData).toBe(true);
   });
 
   it('the totals row holds every campaign, unmapped spend included', async () => {
