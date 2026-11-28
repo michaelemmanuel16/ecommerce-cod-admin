@@ -31,7 +31,7 @@ import { kpiWindow } from './kpi/dates';
 import { deliveredRevenue, revenueScope } from './kpi/revenue';
 import { duplicateCandidatesWhere, IMPORT_BLOCKED_STATUSES, isDuplicateOf, isForwardStatus } from './orderImportService';
 import { cleanText, deliveryAddressOf } from '../utils/checkoutLocation';
-import { attributionQuality, buildAttribution, type AttributionInput } from '../utils/attribution';
+import { buildAttribution, type AttributionInput } from '../utils/attribution';
 import { normalizeOrderRegion } from './regionService';
 import { customerNeedsManualCall } from './refusalRuleService';
 
@@ -845,7 +845,8 @@ export class OrderService {
                 // Created at the start; the machine moves it to the file's status below (F-301, F-319)
                 status: 'pending_confirmation',
                 source: 'bulk_import',
-                attributionQuality: attributionQuality({ hasPhone: Boolean(customer.phoneNumber) }),
+                // No click data in a file: same builder as every other intake, so quality is phone_only or none
+                ...buildAttribution({}, { now: new Date(), hasPhone: Boolean(customer.phoneNumber) }),
                 createdById,
                 customerRepId,
                 deliveryAgentId,
