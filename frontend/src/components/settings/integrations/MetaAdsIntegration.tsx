@@ -3,12 +3,41 @@ import { useSearchParams } from 'react-router-dom';
 import { Link2, Loader2, Megaphone, RefreshCw, Trash2 } from 'lucide-react';
 import { formatDistanceToNow, format } from 'date-fns';
 import toast from 'react-hot-toast';
-import { Button, ConfirmDialog, Tag } from '../../ui-v2';
+import { Button, ConfirmDialog, Input, Tag } from '../../ui-v2';
 import { ConnCard, ConnDetail } from '../../../pages/connections/parts';
 import type { ConnectionCard } from '../../../services/connections.service';
 import { usePermissions } from '../../../hooks/usePermissions';
 import { metaAdsService, type MetaAdAccount, type MetaPickAccount } from '../../../services/metaAds.service';
 import { MetaAdsPickerModal } from './MetaAdsPickerModal';
+
+/** The two custom conversion ID inputs of one ad account, with their own Save. */
+const ConversionIds: React.FC<{ account: MetaAdAccount; onSaved: (id: number, confirmed: string | null, delivered: string | null) => void }> = ({ account, onSaved }) => {
+  const [confirmed, setConfirmed] = useState(account.confirmedConversionId ?? '');
+  const [delivered, setDelivered] = useState(account.deliveredConversionId ?? '');
+  const [saving, setSaving] = useState(false);
+  const save = async () => {
+    setSaving(true);
+    try {
+      const res = await metaAdsService.setConversionIds(account.id, confirmed.trim(), delivered.trim());
+      onSaved(account.id, res.confirmedConversionId, res.deliveredConversionId);
+      toast.success('Custom conversion IDs saved');
+    } catch (err) {
+      toast.error(apiMessage(err, 'Failed to save the custom conversion IDs'));
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <div style={{ display: 'grid', gap: 8 }}>
+      <Input label="OrderConfirmed custom conversion ID" inputMode="numeric" value={confirmed} onChange={(e) => setConfirmed(e.target.value)} />
+      <Input label="OrderDelivered custom conversion ID" inputMode="numeric" value={delivered} onChange={(e) => setDelivered(e.target.value)} />
+      <p style={{ color: 'var(--ink-3)', fontSize: 12, margin: 0 }}>
+        From Events Manager &gt; Custom conversions. CodAdmin uses them to count Meta's confirmed and delivered orders per ad.
+      </p>
+      <div><Button size="mini" onClick={save} disabled={saving}>{saving ? <Loader2 className="animate-spin" size={14} /> : null} Save</Button></div>
+    </div>
+  );
+};
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -232,6 +261,12 @@ export const MetaAdsIntegration: React.FC = () => {
                       )}
                       {rowErrors[a.id] && <div role="alert" style={{ color: 'var(--coral)' }}>{rowErrors[a.id]}</div>}
                     </div>
+                    {canUpdate && (
+                      <ConversionIds
+                        account={a}
+                        onSaved={(id, c, d) => setAccounts((cur) => cur.map((x) => (x.id === id ? { ...x, confirmedConversionId: c, deliveredConversionId: d } : x)))}
+                      />
+                    )}
                     {canUpdate && (
                       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                         <Button size="mini" onClick={() => handleRefresh(a)} disabled={refreshing === a.id}>

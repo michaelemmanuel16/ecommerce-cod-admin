@@ -14,6 +14,8 @@ export interface MetaAdAccount {
   tokenExpiresAt: string | null;
   lastPulledAt: string | null;
   lastPullError: string | null;
+  confirmedConversionId: string | null;
+  deliveredConversionId: string | null;
 }
 
 /** One ad account Meta offers after the login (before it is saved). */
@@ -53,6 +55,11 @@ export const metaAdsService = {
 
   async setEnabled(id: number, enabled: boolean): Promise<void> {
     await apiClient.patch(`/api/meta-ads/accounts/${id}`, { enabled });
+  },
+
+  async setConversionIds(id: number, confirmedConversionId: string, deliveredConversionId: string): Promise<{ confirmedConversionId: string | null; deliveredConversionId: string | null }> {
+    const response = await apiClient.patch(`/api/meta-ads/accounts/${id}/conversions`, { confirmedConversionId, deliveredConversionId });
+    return response.data;
   },
 
   async remove(id: number): Promise<void> {
