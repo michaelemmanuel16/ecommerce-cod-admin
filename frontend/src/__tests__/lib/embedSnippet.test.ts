@@ -81,6 +81,50 @@ describe('buildEmbedSnippet', () => {
   });
 });
 
+describe('buildEmbedSnippet host ad data (M8b)', () => {
+  const origin = 'https://app.example.com';
+
+  // Runs the snippet in jsdom the way a host page would, and returns the iframe it made.
+  const runOnHost = (hostUrl: string, cookies: string[]) => {
+    document.body.innerHTML = '';
+    window.history.replaceState({}, '', hostUrl);
+    for (const c of cookies) document.cookie = c;
+    const out = buildEmbedSnippet({ slug: 'magic-groove' }, origin);
+    document.body.insertAdjacentHTML('beforeend', out.split('<script>')[0]);
+    new Function(out.split('<script>')[1].split('</script>')[0])();
+    const iframe = document.querySelector('#checkout-form-magic-groove iframe') as HTMLIFrameElement;
+    return new URL(iframe.getAttribute('src') as string);
+  };
+
+  afterEach(() => {
+    for (const n of ['_fbp', '_fbc']) document.cookie = `${n}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/`;
+    window.history.replaceState({}, '', '/');
+  });
+
+  it('passes the host fbclid, utm_*, page URL and _fbp / _fbc cookies into the iframe src', () => {
+    const src = runOnHost('/lp?fbclid=CLICK1&utm_source=meta&utm_medium=paid&utm_campaign=111111&utm_term=222222&utm_content=333333&other=x', [
+      '_fbp=fb.1.1.2',
+      '_fbc=fb.1.1.AB%3DCD',
+    ]);
+    expect(src.origin + src.pathname).toBe('https://app.example.com/form/magic-groove');
+    expect(Object.fromEntries(src.searchParams)).toEqual({
+      fbclid: 'CLICK1', utm_source: 'meta', utm_medium: 'paid', utm_campaign: '111111', utm_term: '222222', utm_content: '333333',
+      src_url: window.location.href,
+      _fbp: 'fb.1.1.2', _fbc: 'fb.1.1.AB=CD',
+    });
+  });
+
+  it('sends only the page URL when the host page has no ad data', () => {
+    const src = runOnHost('/lp', []);
+    expect(Object.fromEntries(src.searchParams)).toEqual({ src_url: window.location.href });
+  });
+
+  it('keeps the slug escaping: the form path stays JS-escaped', () => {
+    const out = buildEmbedSnippet({ slug: "it's" }, origin);
+    expect(out).toContain("/form/it\\'s");
+  });
+});
+
 describe('buildWidgetSnippet', () => {
   const origin = 'https://app.example.com';
 

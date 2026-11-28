@@ -12,6 +12,7 @@ import { getSocketInstance } from '../utils/socketInstance';
 import { emitOrderCreated } from '../sockets';
 import { metaCapiService } from './metaCapiService';
 import { deliveryAddressOf } from '../utils/checkoutLocation';
+import type { OrderAttribution } from '../utils/attribution';
 
 interface PublicOrderData {
   // Customer info
@@ -434,6 +435,8 @@ export interface CodCheckoutOrderInput {
   fbc: string | null;
   ip: string | undefined;
   userAgent: string | undefined;
+  /** M8b: the ad data built from the request (utm, Meta ids, IP, user agent, page URL, quality). */
+  attribution?: OrderAttribution;
 }
 
 /**
@@ -462,6 +465,7 @@ export async function createCodCheckoutOrder(input: CodCheckoutOrderInput) {
       source: 'checkout_form',
       fbp: input.fbp,
       fbc: input.fbc,
+      ...input.attribution,
       ...(input.formTenantId ? { tenantId: input.formTenantId } : {}),
       orderItems: {
         create: input.orderItems,

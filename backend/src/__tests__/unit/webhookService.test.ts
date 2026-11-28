@@ -546,3 +546,80 @@ describe('WebhookService', () => {
     });
   });
 });
+
+describe('WebhookService ad data capture (M8b)', () => {
+  const webhookService = new WebhookService();
+  const baseConfig = {
+    id: 42,
+    tenantId: 'tenant-1',
+    name: 'Store',
+    apiKey: 'test-api-key',
+    isActive: true,
+    fieldMapping: { customerPhone: 'customer_phone', deliveryAddress: 'address', totalAmount: 'amount' } as Record<string, string>,
+  };
+  const buyerBody = { customer_phone: '+1234567890', address: '1 Main St', amount: 100 };
+
+  const run = async (
+    body: Record<string, unknown>,
+    fieldMapping: Record<string, string> = baseConfig.fieldMapping,
+    headers: Record<string, string> = { 'content-type': 'application/json' },
+  ) => {
+    (orderService.createOrder as any).mockResolvedValue({ id: 1 });
+    prismaMock.webhookLog.create.mockResolvedValue({ id: 'log-1' } as any);
+    prismaMock.webhookConfig.findFirst.mockResolvedValue({ ...baseConfig, fieldMapping } as any);
+    prismaMock.webhookLog.update.mockResolvedValue({} as any);
+    prismaMock.customer.findMany.mockResolvedValue([{ id: 7, phoneNumber: '+1234567890' } as any]);
+    prismaMock.order.count.mockResolvedValue(0);
+    const result = await webhookService.processWebhook({
+      apiKey: 'test-api-key', body, headers, endpoint: '/api/webhooks/receive', method: 'POST',
+    } as any);
+    expect(result.results.failed).toBe(0);
+    return (orderService.createOrder as any).mock.calls[0][0];
+  };
+
+  it('reads ad keys from the mapped data first', async () => {
+    const call = await run(
+      { ...buyerBody, my_campaign: 'camp-mapped', utm_campaign: 'camp-raw', pixel_cookie: 'fb.1.1.9' },
+      { ...baseConfig.fieldMapping, utmCampaign: 'my_campaign', fbp: 'pixel_cookie' },
+    );
+    expect(call.attribution.utmCampaign).toBe('camp-mapped');
+    expect(call.attribution.fbp).toBe('fb.1.1.9');
+  });
+
+  it('falls back to the raw payload keys', async () => {
+    const call = await run({
+      ...buyerBody, fbc: 'fb.1.5.abc', fbp: 'fb.1.5.def', fbclid: 'click1',
+      utm_source: 'meta', utm_medium: 'paid', utm_campaign: '120247881731110375', utm_term: '120247881731110376', utm_content: '120247881731110377',
+      client_ip: '41.66.1.2', client_user_agent: 'Mozilla/5.0 buyer', event_source_url: 'https://shop.example.com/p',
+    });
+    expect(call.attribution).toEqual({
+      fbc: 'fb.1.5.abc', fbp: 'fb.1.5.def', fbclid: 'click1',
+      utmSource: 'meta', utmMedium: 'paid', utmCampaign: '120247881731110375', utmTerm: '120247881731110376', utmContent: '120247881731110377',
+      clientIp: '41.66.1.2', clientUserAgent: 'Mozilla/5.0 buyer', eventSourceUrl: 'https://shop.example.com/p',
+    });
+  });
+
+  it('saves the webhook config id on the order', async () => {
+    const call = await run(buyerBody);
+    expect(call.webhook.webhookConfigId).toBe(42);
+  });
+
+  it("never uses the HTTP request's own IP or user agent", async () => {
+    const call = await run(buyerBody, baseConfig.fieldMapping, {
+      'x-forwarded-for': '203.0.113.9', 'x-real-ip': '203.0.113.9', 'user-agent': 'WooCommerce/9.0 sender',
+    });
+    expect(call.attribution.clientIp).toBeUndefined();
+    expect(call.attribution.clientUserAgent).toBeUndefined();
+    expect(JSON.stringify(call.attribution)).not.toContain('203.0.113.9');
+    expect(JSON.stringify(call.attribution)).not.toContain('WooCommerce');
+  });
+
+  it('keeps mapped attribution keys out of the notes', async () => {
+    const call = await run(
+      { ...buyerBody, camp: 'c1', ip: '41.66.1.2', agent: 'UA', page: 'https://x.com/p', note_extra: 'keep me' },
+      { ...baseConfig.fieldMapping, utmCampaign: 'camp', clientIp: 'ip', clientUserAgent: 'agent', eventSourceUrl: 'page', buyerNote: 'note_extra' },
+    );
+    expect(call.notes).toBe('buyerNote: keep me');
+    expect(call.attribution).toMatchObject({ utmCampaign: 'c1', clientIp: '41.66.1.2', clientUserAgent: 'UA', eventSourceUrl: 'https://x.com/p' });
+  });
+});

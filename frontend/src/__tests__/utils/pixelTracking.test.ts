@@ -29,6 +29,7 @@ beforeEach(() => {
   delete (window as any).ttq;
   delete (window as any).dataLayer;
   clearCookies();
+  window.sessionStorage.clear();
   window.history.replaceState({}, '', '/');
 });
 
@@ -151,6 +152,76 @@ describe('getFbCookies', () => {
   it('returns an empty object with no cookie and no fbclid', async () => {
     const { getFbCookies } = await load();
     expect(getFbCookies()).toEqual({});
+  });
+});
+
+describe('getFbCookies in an embed iframe (M8b)', () => {
+  it('uses the host page cookies from the _fbp / _fbc parameters when its own cookies are missing', async () => {
+    window.history.replaceState({}, '', '/form/x?_fbp=fb.1.9.HOST&_fbc=fb.1.9.HOSTCLICK');
+    const { getFbCookies } = await load();
+    expect(getFbCookies()).toEqual({ fbp: 'fb.1.9.HOST', fbc: 'fb.1.9.HOSTCLICK' });
+  });
+
+  it('prefers its own cookies over the parameters', async () => {
+    document.cookie = '_fbp=fb.1.1.OWN';
+    window.history.replaceState({}, '', '/form/x?_fbp=fb.1.9.HOST');
+    const { getFbCookies } = await load();
+    expect(getFbCookies().fbp).toBe('fb.1.1.OWN');
+  });
+});
+
+describe('getAttribution (M8b)', () => {
+  const FULL = '/form/x?fbclid=CLICK1&utm_source=meta&utm_medium=paid&utm_campaign=111111&utm_term=222222&utm_content=333333';
+
+  it('reads fbclid and utm_* from the page URL, with the page URL as eventSourceUrl', async () => {
+    window.history.replaceState({}, '', FULL);
+    const { getAttribution } = await load();
+    expect(getAttribution()).toEqual({
+      fbclid: 'CLICK1', utmSource: 'meta', utmMedium: 'paid', utmCampaign: '111111', utmTerm: '222222', utmContent: '333333',
+      eventSourceUrl: window.location.href,
+    });
+  });
+
+  it('keeps them in sessionStorage so a reload without the query still has them', async () => {
+    window.history.replaceState({}, '', FULL);
+    const first = await load();
+    first.getAttribution();
+    window.history.replaceState({}, '', '/form/x');
+    const second = await load();
+    expect(second.getAttribution()).toMatchObject({ fbclid: 'CLICK1', utmCampaign: '111111' });
+    expect(JSON.parse(window.sessionStorage.getItem('codadmin_attribution') as string)).toMatchObject({ utmSource: 'meta' });
+  });
+
+  it('a value in the URL replaces the stored one', async () => {
+    window.history.replaceState({}, '', '/form/x?utm_source=old&utm_medium=keep');
+    (await load()).getAttribution();
+    window.history.replaceState({}, '', '/form/x?utm_source=new');
+    expect((await load()).getAttribution()).toMatchObject({ utmSource: 'new', utmMedium: 'keep' });
+  });
+
+  it('works when sessionStorage throws', async () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked'); });
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked'); });
+    window.history.replaceState({}, '', FULL);
+    const { getAttribution } = await load();
+    expect(getAttribution()).toMatchObject({ fbclid: 'CLICK1', utmSource: 'meta' });
+  });
+
+  it('with no ad data, only eventSourceUrl is set', async () => {
+    const { getAttribution } = await load();
+    expect(getAttribution()).toEqual({ eventSourceUrl: window.location.href });
+  });
+
+  it('in an embed iframe the host page URL (src_url) is the eventSourceUrl', async () => {
+    window.history.replaceState({}, '', '/form/x?src_url=' + encodeURIComponent('https://host.example.com/lp?a=1') + '&utm_source=meta');
+    const { getAttribution } = await load();
+    expect(getAttribution()).toMatchObject({ eventSourceUrl: 'https://host.example.com/lp?a=1', utmSource: 'meta' });
+  });
+
+  it('ignores a src_url that is not http(s)', async () => {
+    window.history.replaceState({}, '', '/form/x?src_url=' + encodeURIComponent('javascript:alert(1)'));
+    const { getAttribution } = await load();
+    expect(getAttribution().eventSourceUrl).toBe(window.location.href);
   });
 });
 

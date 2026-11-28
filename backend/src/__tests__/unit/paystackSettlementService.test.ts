@@ -289,3 +289,52 @@ describe('settlePayment (issue #3 — paid → confirmed)', () => {
     }
   });
 });
+
+describe('settlePayment ad data (M8b)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    (prismaMock.$transaction as any).mockImplementation(async (cb: any) => cb(prismaMock));
+    (prismaMock.product.count as any).mockResolvedValue(1);
+    (prismaMock.finding.create as any).mockResolvedValue({ id: 1 });
+    (workflowService.triggerOrderCreatedWorkflows as any).mockResolvedValue(undefined);
+    (metaCapiService.fireCapiPurchaseEvent as any).mockResolvedValue(undefined);
+  });
+
+  const settle = async (extra: Record<string, unknown>) => {
+    (prismaMock.order.findFirst as any).mockResolvedValue(null);
+    (prismaMock.pendingCheckout.findUnique as any).mockResolvedValue({ ...pending, ...extra });
+    (mockedPaystack.verifyTransaction as any).mockResolvedValue({
+      data: { status: 'success', reference: 'ref_ok', amount: 25000, currency: 'GHS', fees: 375 },
+    });
+    (prismaMock.pendingCheckout.delete as any).mockResolvedValue(pending);
+    (prismaMock.order.create as any).mockResolvedValue({ id: 55, tenantId: 'tenant-1', orderType: 'physical', status: 'confirmed', customer: { id: 7 } });
+    await settlePayment('ref_ok');
+    return (prismaMock.order.create as any).mock.calls[0][0].data;
+  };
+
+  it('a Paystack-settled order stores the ad data from PendingCheckout.attribution plus fbp, fbc, ip and user agent', async () => {
+    const data = await settle({
+      ipAddress: '41.66.1.2',
+      userAgent: 'Mozilla/5.0 buyer',
+      fbp: 'fb.1.100.200',
+      fbc: 'fb.1.100.clickid',
+      attribution: {
+        fbclid: 'clickid', utmSource: 'meta', utmMedium: 'paid',
+        utmCampaign: '120247881731110375', utmTerm: '120247881731110376', utmContent: '120247881731110377',
+        eventSourceUrl: 'https://shop.example.com/p',
+      },
+    });
+    expect(data).toMatchObject({
+      fbp: 'fb.1.100.200', fbc: 'fb.1.100.clickid',
+      clientIp: '41.66.1.2', clientUserAgent: 'Mozilla/5.0 buyer', eventSourceUrl: 'https://shop.example.com/p',
+      utmSource: 'meta', utmMedium: 'paid', utmCampaign: '120247881731110375', utmTerm: '120247881731110376', utmContent: '120247881731110377',
+      metaCampaignId: '120247881731110375', metaAdsetId: '120247881731110376', metaAdId: '120247881731110377',
+      attributionQuality: 'full',
+    });
+  });
+
+  it('an old pending checkout with no attribution still settles, as phone_only', async () => {
+    const data = await settle({ attribution: null, fbp: null, fbc: null });
+    expect(data).toMatchObject({ attributionQuality: 'phone_only', clientIp: '1.2.3.4', utmSource: null, metaAdId: null });
+  });
+});

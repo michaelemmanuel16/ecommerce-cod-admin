@@ -31,6 +31,7 @@ import { kpiWindow } from './kpi/dates';
 import { deliveredRevenue, revenueScope } from './kpi/revenue';
 import { duplicateCandidatesWhere, IMPORT_BLOCKED_STATUSES, isDuplicateOf, isForwardStatus } from './orderImportService';
 import { cleanText, deliveryAddressOf } from '../utils/checkoutLocation';
+import { buildAttribution, type AttributionInput } from '../utils/attribution';
 import { normalizeOrderRegion } from './regionService';
 import { customerNeedsManualCall } from './refusalRuleService';
 
@@ -73,7 +74,9 @@ interface CreateOrderData {
    * Inbound order webhook (M9-T28). Marks the order source 'webhook', keeps the sender's id, body and dedup
    * fingerprint, and does not refuse the order for stock: the customer already ordered, staff sort it out.
    */
-  webhook?: { externalOrderId?: string; data: unknown; fingerprint: string };
+  webhook?: { externalOrderId?: string; data: unknown; fingerprint: string; webhookConfigId?: number };
+  /** M8b: ad data the sender supplied (webhook orders only). Other sources have none, and get `phone_only` or `none` quality. */
+  attribution?: AttributionInput;
   requester?: Requester;
 }
 
@@ -567,7 +570,9 @@ export class OrderService {
             externalOrderId: data.webhook.externalOrderId,
             webhookData: data.webhook.data as Prisma.InputJsonValue,
             webhookFingerprint: data.webhook.fingerprint,
+            webhookConfigId: data.webhook.webhookConfigId,
           } : {}),
+          ...buildAttribution(data.attribution ?? {}, { now: new Date(), hasPhone: Boolean(customer.phoneNumber) }),
           estimatedDelivery: data.estimatedDelivery || null,
           createdById: data.createdById,
           customerRepId,
@@ -835,6 +840,7 @@ export class OrderService {
                 // Created at the start; the machine moves it to the file's status below (F-301, F-319)
                 status: 'pending_confirmation',
                 source: 'bulk_import',
+                attributionQuality: buildAttribution({}, { now: new Date(), hasPhone: Boolean(customer.phoneNumber) }).attributionQuality,
                 createdById,
                 customerRepId,
                 deliveryAgentId,
