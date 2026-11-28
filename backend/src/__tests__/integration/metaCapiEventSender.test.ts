@@ -12,11 +12,13 @@ import { createTenant, deleteTenantRows } from './helpers/twoTenants';
 const SUFFIX = Date.now();
 const TOKEN_A = `EAAtokenAAAA${SUFFIX}secret`;
 const TOKEN_B = `EAAtokenBBBB${SUFFIX}secret`;
+const TOKEN_C = `plainTokenCCCC${SUFFIX}secret`; // no EAA prefix: only the sender's own replace removes it
 let tenantId: string;
 let productId: number;
 let customerId: number;
 let formA: number;
 let formB: number;
+let formC: number;
 let fetchMock: jest.SpiedFunction<typeof fetch>;
 
 const inTenant = <T>(fn: () => Promise<T>) => runInTenant(tenantId, fn);
@@ -66,6 +68,7 @@ beforeAll(async () => {
     })).id;
   formA = await mkForm('capi-a', '111111111', TOKEN_A);
   formB = await mkForm('capi-b', '222222222', TOKEN_B);
+  formC = await mkForm('capi-c', '333333333', TOKEN_C);
 }, 30000);
 
 beforeEach(async () => {
@@ -235,5 +238,14 @@ describe('sendPendingCapiEvents (real DB, mocked Meta)', () => {
     expect(logged).not.toContain(TOKEN_A);
     expect(logged).not.toContain(TOKEN_B);
     expect(logged).not.toContain('EAAtoken');
+  });
+
+  it('removes every copy of a token that Meta echoes more than once', async () => {
+    fetchMock.mockImplementationOnce(async () => reply(400, { error: { message: `token ${TOKEN_C} is bad; ${TOKEN_C} again; ${TOKEN_C} once more`, code: 100 } }));
+    const { rowId } = await mkRow({ form: formC });
+    await run();
+    const row = await rowOf(rowId);
+    expect(row.lastError).toContain('[redacted]');
+    expect(row.lastError).not.toContain(TOKEN_C);
   });
 });

@@ -164,7 +164,8 @@ export async function sendPendingCapiEvents(tenantId: string, now: Date = new Da
       } catch (err: any) {
         lastError = err?.name === 'TimeoutError' ? 'Meta did not answer in time' : 'Could not reach Meta';
       }
-      lastError = redactSecrets(lastError).replace(config.accessToken, '[redacted]');
+      // split/join removes every copy of the token, not only the first one
+      lastError = redactSecrets(lastError).split(config.accessToken).join('[redacted]');
 
       // A failed try: count it, wait 1, 2, 4, 8 minutes, and give up after the 5th
       const byAttempts = new Map<number, number[]>();

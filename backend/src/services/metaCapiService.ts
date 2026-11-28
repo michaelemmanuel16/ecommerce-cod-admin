@@ -271,7 +271,7 @@ export async function postCapiEvents(
     // not JSON: no code or trace id
   }
   if (res.ok) return { ok: true, status: res.status, fbtraceId: body?.fbtrace_id };
-  const message = typeof body?.error?.message === 'string' ? redactSecrets(body.error.message).replace(accessToken, '[redacted]') : undefined;
+  const message = typeof body?.error?.message === 'string' ? redactSecrets(body.error.message).split(accessToken).join('[redacted]') : undefined;
   return {
     ok: false,
     status: res.status,
