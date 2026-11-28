@@ -19,7 +19,7 @@ import orderService from '../services/orderService';
 import { createCodCheckoutOrder } from '../services/publicOrderService';
 import { metaCapiService } from '../services/metaCapiService';
 import { fullName } from '../utils/nameUtils';
-import { buildAttribution, clampTracking } from '../utils/attribution';
+import { buildAttribution, clampTracking, cleanFbc, cleanFbp } from '../utils/attribution';
 
 // Buyer-selectable payment methods (F-402). `cod` settles on delivery; the two online methods charge through the
 // form's payment provider on the tenant's own account: `online_full` for the whole total, `online_deposit` for a
@@ -609,8 +609,8 @@ export const captureInitiateCheckout = async (req: Request, res: Response, next:
     metaCapiService.fireCapiInitiateCheckoutEvent({
       slug,
       eventId: clampTracking(eventId),
-      fbp: clampTracking(fbp),
-      fbc: clampTracking(fbc),
+      fbp: cleanFbp(fbp),
+      fbc: cleanFbc(fbc),
       eventSourceUrl: typeof eventSourceUrl === 'string' ? eventSourceUrl.slice(0, 1000) : null,
       clientIpAddress: req.ip || null,
       clientUserAgent: req.get('user-agent') || null,

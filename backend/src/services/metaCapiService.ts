@@ -7,6 +7,7 @@ import * as Money from '../utils/money';
 import { ADS_GRAPH_API_VERSION } from './metaOAuthService';
 import { redactSecrets } from '../utils/safeError';
 import { CONFIG_FORM_SELECT, META_CONFIG_ORDER_SELECT } from './metaConfigSelect';
+import { isPixelId } from '../utils/checkoutFormRules';
 
 // Meta Conversion API (server-side Purchase events). Restores conversion signal
 // that iOS / in-app-browser blockers eat from the client-side Pixel. Events
@@ -162,6 +163,10 @@ export function metaConfigFromOrder(order: OrderForMetaConfig): MetaConfig | nul
   const pixelId = (form.pixelConfig as { facebookPixelId?: string } | null)?.facebookPixelId;
   const accessToken = decryptString(form.metaCapiAccessToken);
   if (!pixelId || !accessToken) return null;
+  if (!isPixelId(pixelId)) {
+    logger.warn('Meta CAPI skipped: the pixel id is not digits only', { formId: form.id });
+    return null;
+  }
 
   return {
     formId: form.id,
@@ -385,6 +390,10 @@ async function fireCapiInitiateCheckoutEvent(params: {
     const accessToken = decryptString(form.metaCapiAccessToken);
     // CAPI not configured for this form — nothing to do.
     if (!pixelId || !accessToken) return;
+    if (!isPixelId(pixelId)) {
+      logger.warn('Meta CAPI skipped: the pixel id is not digits only', { slug: params.slug });
+      return;
+    }
 
     // No customer yet, so no phone to normalize; the form's country is left out on purpose (no PII at this step).
     const userData = buildUserData({
@@ -442,6 +451,9 @@ async function sendTestEvent(params: {
     user_data: compact({ em: hash('test@example.com'), ph: hashPhone('233200000000', 'Ghana') }),
     custom_data: { value: 1, currency: params.currency || 'GHS', content_ids: [params.productId], content_type: 'product' },
   };
+  if (!isPixelId(params.pixelId)) {
+    return { ok: false, status: 0, metaResponse: { error: { message: 'The Facebook Pixel ID must be digits only.' } } };
+  }
   try {
     const { ok, status, body } = await postCapiEvent('test', params.pixelId, params.accessToken, event, params.testEventCode, { productId: params.productId }, 10_000);
     return { ok, status, metaResponse: body };
