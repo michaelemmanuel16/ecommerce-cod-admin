@@ -210,3 +210,84 @@ describe('pullAccount', () => {
     }
   });
 });
+
+// M8b-T09 (COD-204): ad-level pull. Meta HTTP is mocked.
+import { fetchAdInsights, parseAdInsightRow, pullAccountAds, AD_EFFECTIVE_STATUSES } from '../../services/marketing/metaInsightsService';
+
+const adRaw = (over: Record<string, unknown> = {}) => ({
+  account_currency: 'NGN', campaign_id: '6001', campaign_name: 'C1', adset_id: '7001', adset_name: 'S1',
+  ad_id: '8001', ad_name: 'Ad 1', date_start: '2026-11-09', spend: '60.00', impressions: '1000', inline_link_clicks: '20',
+  actions: [
+    { action_type: 'offsite_conversion.fb_pixel_purchase', value: '2' },
+    { action_type: 'offsite_conversion.custom.111', value: '5' },
+    { action_type: 'offsite_conversion.custom.222', value: '3' },
+  ],
+  ...over,
+});
+
+describe('parseAdInsightRow', () => {
+  it('reads custom conversions only when the IDs are set', () => {
+    expect(parseAdInsightRow(adRaw())).toMatchObject({ purchases: 2, metaConfirmed: 0, metaDelivered: 0, spend: '60.0000' });
+    expect(parseAdInsightRow(adRaw(), { confirmedConversionId: '111', deliveredConversionId: '222' }))
+      .toMatchObject({ metaConfirmed: 5, metaDelivered: 3 });
+    expect(parseAdInsightRow(adRaw(), { confirmedConversionId: '111', deliveredConversionId: null }))
+      .toMatchObject({ metaConfirmed: 5, metaDelivered: 0 });
+  });
+});
+
+describe('fetchAdInsights', () => {
+  it('asks level=ad, daily, all statuses; follows paging; adds status by one ids lookup', async () => {
+    replies = [
+      { body: { data: [adRaw()], paging: { next: 'https://graph.facebook.com/v25.0/act_1001/insights?after=b' } } },
+      { body: { data: [adRaw({ ad_id: '8002', ad_name: 'Ad 2', spend: '40.00' })] } },
+      { body: { '8001': { effective_status: 'ACTIVE' }, '8002': { effective_status: 'DELETED' } } },
+    ];
+    const rows = await fetchAdInsights('TOKEN', '1001', '2026-11-09', '2026-11-11', {}, { sleep });
+    expect(rows.map((r) => [r.adId, r.adStatus, r.spend])).toEqual([['8001', 'ACTIVE', '60.0000'], ['8002', 'DELETED', '40.0000']]);
+    const q = new URL(urls[0]).searchParams;
+    expect(q.get('level')).toBe('ad');
+    expect(q.get('time_increment')).toBe('1');
+    expect(q.get('fields')).toBe('account_currency,campaign_id,campaign_name,adset_id,adset_name,ad_id,ad_name,date_start,spend,impressions,inline_link_clicks,actions');
+    const filtering = JSON.parse(q.get('filtering') as string);
+    expect(filtering).toEqual([{ field: 'ad.effective_status', operator: 'IN', value: AD_EFFECTIVE_STATUSES }]);
+    expect(filtering[0].value).toEqual(expect.arrayContaining(['ARCHIVED', 'DELETED']));
+    expect(urls).toHaveLength(3);
+    expect(urls[2]).toContain('ids=8001%2C8002');
+    expect(JSON.stringify(urls)).not.toContain('TOKEN');
+  });
+});
+
+describe('pullAccountAds', () => {
+  const account = (over: Record<string, unknown> = {}) => ({
+    id: 7, accountId: '1001', name: 'MG Nigeria', currency: 'NGN', timezone: 'Africa/Accra', enabled: true,
+    status: 'connected', accessToken: 'enc', tenantId: 't1', confirmedConversionId: '111', deliveredConversionId: null, ...over,
+  });
+  beforeEach(() => {
+    (prismaMock.metaAdSpendDay.upsert as any).mockResolvedValue({});
+    (prismaMock.metaAdAccount.findFirst as any).mockResolvedValue(account());
+  });
+
+  it('upserts on (account, ad, date) with the account conversion IDs applied', async () => {
+    replies = [{ body: { data: [adRaw()] } }, { body: { '8001': { effective_status: 'PAUSED' } } }];
+    await pullAccountAds(7, ['2026-11-09', '2026-11-10', '2026-11-11'], { sleep });
+    const call = (prismaMock.metaAdSpendDay.upsert as any).mock.calls[0][0];
+    expect(call.where).toEqual({ adAccountId_adId_date: { adAccountId: 7, adId: '8001', date: new Date('2026-11-09T00:00:00.000Z') } });
+    expect(call.create).toMatchObject({ tenantId: 't1', adsetId: '7001', adStatus: 'PAUSED', currency: 'NGN', spend: '60.0000', purchases: 2, metaConfirmed: 5, metaDelivered: 0 });
+    expect(call.update).not.toHaveProperty('tenantId');
+    expect(new URL(urls[0]).searchParams.get('time_range')).toBe('{"since":"2026-11-09","until":"2026-11-11"}');
+  });
+
+  it('a Meta failure is logged and never thrown, nothing written', async () => {
+    replies = [{ ok: false, status: 500, body: { error: { code: 2 } } }];
+    await expect(pullAccountAds(7, ['2026-11-09'], { sleep })).resolves.toBeUndefined();
+    expect(prismaMock.metaAdSpendDay.upsert).not.toHaveBeenCalled();
+    expect(prismaMock.metaAdAccount.update).not.toHaveBeenCalled();
+  });
+
+  it('does nothing for an empty window or a disabled account', async () => {
+    await pullAccountAds(7, [], { sleep });
+    (prismaMock.metaAdAccount.findFirst as any).mockResolvedValue(account({ enabled: false }));
+    await pullAccountAds(7, ['2026-11-09'], { sleep });
+    expect((global as any).fetch).not.toHaveBeenCalled();
+  });
+});
