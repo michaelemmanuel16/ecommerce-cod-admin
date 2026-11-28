@@ -12,14 +12,19 @@ describe('buildAttribution input checks (COD-227)', () => {
     expect(r.attributionQuality).toBe('full');
   });
 
-  it.each(['abc', 'fb.1.2.', 'fb.11.2.abc', 'fb.1.x.abc', 'fb.1.2.a b', 'fb.1.2.<script>', 'fb.1.2.a.b'])('drops an fbc of the wrong shape: %s', (v) => {
+  it.each(['abc', 'fb.1.2.', 'fb.11.2.abc', 'fb.1.x.abc', 'fb.1.2.a b', 'fb.1.2.<script>', 'fb.1.2.a..b'])('drops an fbc of the wrong shape: %s', (v) => {
     expect(cleanFbc(v)).toBeNull();
     expect(build({ fbc: v }).fbc).toBeNull();
   });
 
-  it.each(['abc', 'fb.1.2', 'fb.1.2.abc', 'fb.12.2.3', 'fb.1.x.3', 'fb.1.2.3.4'])('drops an fbp of the wrong shape: %s', (v) => {
+  it.each(['abc', 'fb.1.2', 'fb.1.2.abc', 'fb.12.2.3', 'fb.1.x.3', 'fb.1.2.3.'])('drops an fbp of the wrong shape: %s', (v) => {
     expect(cleanFbp(v)).toBeNull();
     expect(build({ fbp: v }).fbp).toBeNull();
+  });
+
+  it('keeps an fbc and fbp with the Parameter Builder end part', () => {
+    expect(cleanFbc('fb.1.1700000000000.IwAR0abc.AQ')).toBe('fb.1.1700000000000.IwAR0abc.AQ');
+    expect(cleanFbp('fb.1.1700000000000.1234567890.Bg')).toBe('fb.1.1700000000000.1234567890.Bg');
   });
 
   it('drops an fbc or fbp longer than 500 chars', () => {

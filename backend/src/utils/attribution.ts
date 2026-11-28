@@ -46,8 +46,9 @@ export const clampTracking = (v: unknown, max = MAX_LEN): string | null =>
 
 const MAX_COOKIE_LEN = 500;
 /** Meta click cookie `fb.<subdomain index>.<ms>.<fbclid>` and browser cookie `fb.<index>.<ms>.<random number>`. */
-const FBC = /^fb\.\d\.\d+\.[A-Za-z0-9_-]+$/;
-const FBP = /^fb\.\d\.\d+\.\d+$/;
+// Meta's Parameter Builder may append a short `.<token>` after the last part, so dots are allowed there.
+const FBC = /^fb\.\d\.\d+\.[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*$/;
+const FBP = /^fb\.\d\.\d+\.\d+(\.[A-Za-z0-9_-]+)*$/;
 
 /** The fbc cookie value when it has Meta's shape and fits 500 chars, else null (it then counts as missing). */
 export const cleanFbc = (v: unknown): string | null => {
