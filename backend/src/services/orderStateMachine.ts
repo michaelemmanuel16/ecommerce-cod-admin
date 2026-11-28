@@ -11,6 +11,7 @@ import { earnEntriesForOrder, voidOpenEntriesForOrder } from './commissionServic
 import { getSystemUserId } from './systemUserService';
 import { recordDeliveryAttempt } from './deliveryAttemptHook';
 import { stampDeliveryFee, DeliveryFeeStamp } from './feeRuleService';
+import { writeCapiEventRows, deliveredEventTime } from './metaCapiEventRows';
 
 /**
  * Order state machine (F-301, F-302). `transitionOrder` is the one function that writes Order.status.
@@ -445,6 +446,14 @@ async function move(
         metadata: { from, to, reason, forced: true },
       },
     });
+  }
+
+  // M8b: the Meta CAPI outbox row for Confirmed / Delivered, in this transaction (digital_delivered sends nothing).
+  if (to === 'confirmed') {
+    await writeCapiEventRows(tx, order, 'OrderConfirmed', new Date());
+  } else if (to === 'delivered' && order.attributionQuality) {
+    const deliveryDate = (fields.deliveryDate as Date | null | undefined) ?? order.deliveryDate;
+    await writeCapiEventRows(tx, order, 'OrderDelivered', await deliveredEventTime(tx, order, deliveryDate));
   }
 
   const gl = await applySideEffects(tx, order, from, to, actor, options, history.id, stamp);

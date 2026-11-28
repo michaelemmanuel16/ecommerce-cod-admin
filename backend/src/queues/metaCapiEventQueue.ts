@@ -1,0 +1,53 @@
+import Bull from 'bull';
+import logger from '../utils/logger';
+import { forEachTenant } from '../utils/tenantLoop';
+import { sendPendingCapiEvents } from '../services/metaCapiEventSender';
+
+const redisConfig = {
+    host: process.env.REDIS_HOST || 'localhost',
+    port: parseInt(process.env.REDIS_PORT || '6379', 10),
+    password: process.env.REDIS_PASSWORD,
+};
+
+export const metaCapiEventQueue = process.env.NODE_ENV === 'test'
+    ? ({
+        process: () => { },
+        on: () => { },
+        add: () => { },
+        close: () => Promise.resolve(),
+    } as any)
+    : new Bull('meta-capi-events', {
+        redis: redisConfig,
+        defaultJobOptions: { attempts: 1, removeOnComplete: true, removeOnFail: 100 },
+    });
+
+// Every 5 minutes
+export const META_CAPI_EVENT_REPEAT = { cron: '*/5 * * * *' };
+
+// M8b-T07 (COD-202): once per tenant, send the due OrderConfirmed / OrderDelivered rows to Meta.
+export const processMetaCapiEvents = async () => {
+    await forEachTenant('Meta CAPI event sender', async (tenantId) => {
+        await sendPendingCapiEvents(tenantId);
+    });
+};
+metaCapiEventQueue.process('send-meta-capi-events', processMetaCapiEvents);
+
+export const setupMetaCapiEventCron = async () => {
+    if (process.env.NODE_ENV === 'test') return;
+
+    // Remove existing repeatable jobs to avoid duplicates on restart
+    const repeatableJobs = await metaCapiEventQueue.getRepeatableJobs();
+    for (const job of repeatableJobs) {
+        await metaCapiEventQueue.removeRepeatableByKey(job.key);
+    }
+
+    await metaCapiEventQueue.add('send-meta-capi-events', {}, { repeat: META_CAPI_EVENT_REPEAT });
+
+    logger.info('Meta CAPI event sender cron job scheduled (every 5 minutes).');
+};
+
+metaCapiEventQueue.on('failed', (job: Bull.Job | undefined, err: Error) => {
+    logger.error(`Meta CAPI event sender job ${job?.id} failed:`, err);
+});
+
+export default metaCapiEventQueue;

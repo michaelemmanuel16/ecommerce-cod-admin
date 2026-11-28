@@ -15,6 +15,7 @@ import { getSocketInstance } from '../utils/socketInstance';
 import * as Money from '../utils/money';
 import { cleanText, deliveryAddressOf } from '../utils/checkoutLocation';
 import { buildAttribution, type AttributionInput } from '../utils/attribution';
+import { writeCapiEventRows } from './metaCapiEventRows';
 
 export type SettlementStatus = 'success' | 'failed' | 'pending' | 'not_found';
 
@@ -284,6 +285,9 @@ async function settleInTenant(
         notes: `Payment confirmed via ${provider.displayName} (ref: ${reference})`,
       },
     });
+
+    // M8b: an order that starts confirmed gets its Meta CAPI OrderConfirmed row here (new orders only).
+    await writeCapiEventRows(tx, order, 'OrderConfirmed', new Date());
   });
 
   logger.info('Payment settled — order created', {

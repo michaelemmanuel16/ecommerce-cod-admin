@@ -4,6 +4,7 @@ import logger from '../utils/logger';
 import { decryptString } from '../utils/providerCrypto';
 import * as Money from '../utils/money';
 import { ADS_GRAPH_API_VERSION } from './metaOAuthService';
+import { redactSecrets } from '../utils/safeError';
 
 // Meta Conversion API (server-side Purchase events). Restores conversion signal
 // that iOS / in-app-browser blockers eat from the client-side Pixel. Events
@@ -215,6 +216,52 @@ async function postCapiEvent(
     logger.info(`Meta CAPI ${eventLabel} event sent`, { ...logCtx, eventId: event.event_id });
   }
   return { ok: res.ok, status: res.status, body: answer };
+}
+
+export interface CapiBatchResult {
+  ok: boolean;
+  status: number;
+  /** Meta's error code (190 = the token is invalid), when it sent one. */
+  errorCode?: number;
+  /** Meta's error text with token values removed. */
+  errorMessage?: string;
+  fbtraceId?: string;
+}
+
+/**
+ * Send a batch of events to one pixel in one request (the CAPI sender queue, COD-202). Never throws on an HTTP
+ * answer: the caller reads `ok`, `errorCode` and `fbtraceId`. A network error or a timeout does throw.
+ * Nothing here logs the token or the request URL.
+ */
+export async function postCapiEvents(
+  pixelId: string,
+  accessToken: string,
+  events: Record<string, unknown>[],
+  testEventCode: string | null | undefined,
+  timeoutMs = 30_000,
+): Promise<CapiBatchResult> {
+  const res = await fetch(GRAPH_URL(pixelId, accessToken), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ data: events, ...(testEventCode ? { test_event_code: testEventCode } : {}) }),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  const text = await res.text().catch(() => '');
+  let body: any = null;
+  try {
+    body = text ? JSON.parse(text) : null;
+  } catch {
+    // not JSON: no code or trace id
+  }
+  if (res.ok) return { ok: true, status: res.status, fbtraceId: body?.fbtrace_id };
+  const message = typeof body?.error?.message === 'string' ? redactSecrets(body.error.message).replace(accessToken, '[redacted]') : undefined;
+  return {
+    ok: false,
+    status: res.status,
+    errorCode: typeof body?.error?.code === 'number' ? body.error.code : undefined,
+    errorMessage: message?.slice(0, 300),
+    fbtraceId: body?.error?.fbtrace_id,
+  };
 }
 
 /**
