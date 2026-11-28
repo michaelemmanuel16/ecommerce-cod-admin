@@ -250,6 +250,11 @@ const DELETABLE_STATUSES: OrderStatus[] = [
   'pending_confirmation', 'payment_pending', 'payment_failed', 'confirmed', 'preparing', 'ready_for_pickup', 'cancelled', 'failed_delivery',
 ];
 
+/** Refusal text of a delete. A finished order has money and stock effects; any other blocked state can still move on. */
+const DELETE_REFUSED_FINISHED = 'Delivered and returned orders cannot be deleted.';
+const DELETE_REFUSED_OPEN = 'Cancel or return the order first.';
+const FINISHED_STATUSES: OrderStatus[] = ['delivered', 'returned', 'digital_delivered'];
+
 /** One bulk request covers up to 200 orders (F-313, F-314). */
 export const BULK_ORDER_LIMIT = 200;
 
@@ -1598,7 +1603,7 @@ export class OrderService {
       }, 'order')) {
         skipped.push({ id, reason: 'You do not have permission to delete this order', httpStatus: 403, code: 'FORBIDDEN' });
       } else if (!DELETABLE_STATUSES.includes(order.status)) {
-        skipped.push({ id, reason: 'Cancel or return the order first.', httpStatus: 409, code: 'ORDER_NOT_DELETABLE' });
+        skipped.push({ id, reason: FINISHED_STATUSES.includes(order.status) ? DELETE_REFUSED_FINISHED : DELETE_REFUSED_OPEN, httpStatus: 409, code: 'ORDER_NOT_DELETABLE' });
       } else {
         deleted.push(order);
       }
