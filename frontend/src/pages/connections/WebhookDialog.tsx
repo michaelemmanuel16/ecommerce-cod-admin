@@ -3,6 +3,7 @@ import { Plus, X } from 'lucide-react';
 import { Button, Input, Modal, Select, useToast } from '../../components/ui-v2';
 import { productsService } from '../../services/products.service';
 import { webhooksService } from '../../services/webhooks.service';
+import { checkoutFormsService, type CheckoutForm } from '../../services/checkout-forms.service';
 import type { Product, Webhook } from '../../types';
 import { apiErrorMessage } from '../../utils/apiError';
 import { generateApiKey, generateSecret } from '../../utils/webhookValidation';
@@ -25,6 +26,14 @@ const DEFAULT_ROWS: Row[] = [
   { external: 'quantity', internal: 'quantity' },
 ];
 
+/** The tenant's forms with the chosen product's forms first, then the rest; each group by name. */
+function orderTrackingForms(forms: CheckoutForm[], productId: number | null): CheckoutForm[] {
+  const byName = (a: CheckoutForm, b: CheckoutForm) => a.name.localeCompare(b.name);
+  const mine = forms.filter((f) => productId !== null && f.productId === productId).sort(byName);
+  const rest = forms.filter((f) => productId === null || f.productId !== productId).sort(byName);
+  return [...mine, ...rest];
+}
+
 interface Props {
   open: boolean;
   /** null: create a new webhook. */
@@ -41,6 +50,8 @@ export function WebhookDialog({ open, webhook, onClose, onSaved }: Props) {
   const [rows, setRows] = useState<Row[]>(DEFAULT_ROWS);
   const [isActive, setIsActive] = useState(true);
   const [products, setProducts] = useState<Product[]>([]);
+  const [trackingFormId, setTrackingFormId] = useState('');
+  const [forms, setForms] = useState<CheckoutForm[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -49,10 +60,16 @@ export function WebhookDialog({ open, webhook, onClose, onSaved }: Props) {
     setName(webhook?.name ?? '');
     setProductId(webhook?.productId ? String(webhook.productId) : '');
     setIsActive(webhook?.isActive ?? true);
+    setTrackingFormId(webhook?.trackingFormId ? String(webhook.trackingFormId) : '');
     setRows(webhook ? Object.entries(webhook.fieldMapping ?? {}).map(([internal, external]) => ({ external: String(external), internal })) : DEFAULT_ROWS);
     setError(null);
     productsService.getProducts().then(setProducts).catch(() => setProducts([]));
+    checkoutFormsService.getCheckoutForms({ limit: 200 }).then(setForms).catch(() => setForms([]));
   }, [open, webhook]);
+
+  const orderedForms = orderTrackingForms(forms, productId ? Number(productId) : null);
+  const chosenForm = forms.find((f) => String(f.id) === trackingFormId);
+  const chosenPixel = chosenForm?.pixelConfig?.facebookPixelId;
 
   const setRow = (i: number, patch: Partial<Row>) => setRows((cur) => cur.map((r, j) => (j === i ? { ...r, ...patch } : r)));
 
@@ -67,10 +84,10 @@ export function WebhookDialog({ open, webhook, onClose, onSaved }: Props) {
     setSaving(true);
     try {
       const saved = webhook
-        ? await webhooksService.updateWebhook(webhook.id, { name: name.trim(), productId: Number(productId), fieldMapping, isActive })
+        ? await webhooksService.updateWebhook(webhook.id, { name: name.trim(), productId: Number(productId), trackingFormId: trackingFormId ? Number(trackingFormId) : null, fieldMapping, isActive })
         : await webhooksService.createWebhook({
             name: name.trim(), url: '', secret: generateSecret(), apiKey: generateApiKey(),
-            productId: Number(productId), isActive: true, fieldMapping,
+            productId: Number(productId), trackingFormId: trackingFormId ? Number(trackingFormId) : null, isActive: true, fieldMapping,
           });
       say(webhook ? 'Webhook saved' : 'Webhook created');
       onSaved(saved);
@@ -96,6 +113,14 @@ export function WebhookDialog({ open, webhook, onClose, onSaved }: Props) {
             <option value="">Pick a product</option>
             {products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </Select>
+        </div>
+        <div>
+          <Select label="Tracking from checkout form" value={trackingFormId} onChange={(e) => setTrackingFormId(e.target.value)}>
+            <option value="">None</option>
+            {orderedForms.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+          </Select>
+          {chosenForm && <p className="hint" style={{ marginTop: 6 }}>{chosenPixel ? `Meta pixel: ${chosenPixel}` : 'This form has no Meta pixel set.'}</p>}
+          <p className="hint" style={{ marginTop: 4 }}>Webhook orders use this form's Meta pixel and token to send Confirmed and Delivered events.</p>
         </div>
         <div>
           <span className="lab">Field mapping</span>
