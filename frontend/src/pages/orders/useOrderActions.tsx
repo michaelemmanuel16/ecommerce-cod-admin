@@ -142,7 +142,16 @@ export function useOrderActions({ setSelected, refetch, setFocus }: Deps) {
       const result = await ordersService.bulkDeleteOrders(rows.map((r) => r.id));
       const skipped = result.skipped ?? [];
       if (result.deleted === 0) {
-        say('None of these orders can be deleted.');
+        // One shared reason from the server: show it. Different reasons: the list is one click away.
+        const reasons = [...new Set(skipped.map((s) => s.reason))];
+        if (reasons.length === 1) say(reasons[0]);
+        else if (reasons.length === 0) say('None of these orders can be deleted.');
+        else {
+          say('None of these orders can be deleted.', {
+            label: 'Show them',
+            onClick: () => setFocus({ ids: skipped.map((s) => s.id), text: `${orders(skipped.length)} could not be deleted.`, reasons: skipped.map((s) => ({ id: s.id, message: s.reason })) }),
+          });
+        }
         return;
       }
       const gone = new Set(rows.map((r) => r.id).filter((id) => !skipped.some((s) => s.id === id)));
