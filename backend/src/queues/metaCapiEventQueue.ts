@@ -1,7 +1,7 @@
 import Bull from 'bull';
 import logger from '../utils/logger';
 import { forEachTenant } from '../utils/tenantLoop';
-import { sendPendingCapiEvents } from '../services/metaCapiEventSender';
+import { sendPendingCapiEvents, purgeOldCapiEvents } from '../services/metaCapiEventSender';
 
 const redisConfig = {
     host: process.env.REDIS_HOST || 'localhost',
@@ -32,6 +32,15 @@ export const processMetaCapiEvents = async () => {
 };
 metaCapiEventQueue.process('send-meta-capi-events', processMetaCapiEvents);
 
+// COD-226: once a day (03:30) purge the old final outbox rows. A second repeat job on the same queue.
+export const META_CAPI_PURGE_REPEAT = { cron: '30 3 * * *' };
+export const processMetaCapiPurge = async () => {
+    await forEachTenant('Meta CAPI outbox purge', async (tenantId) => {
+        await purgeOldCapiEvents(tenantId);
+    });
+};
+metaCapiEventQueue.process('purge-meta-capi-events', processMetaCapiPurge);
+
 export const setupMetaCapiEventCron = async () => {
     if (process.env.NODE_ENV === 'test') return;
 
@@ -43,7 +52,9 @@ export const setupMetaCapiEventCron = async () => {
 
     await metaCapiEventQueue.add('send-meta-capi-events', {}, { repeat: META_CAPI_EVENT_REPEAT });
 
-    logger.info('Meta CAPI event sender cron job scheduled (every 5 minutes).');
+    await metaCapiEventQueue.add('purge-meta-capi-events', {}, { repeat: META_CAPI_PURGE_REPEAT });
+
+    logger.info('Meta CAPI event sender cron job scheduled (every 5 minutes); outbox purge daily.');
 };
 
 metaCapiEventQueue.on('failed', (job: Bull.Job | undefined, err: Error) => {

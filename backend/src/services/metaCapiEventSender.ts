@@ -19,6 +19,9 @@ const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000; // Meta refuses events older than 7 
 const MAX_ATTEMPTS = 5;
 const TOKEN_INVALID_CODE = 190;
 
+/** COD-226: a row in a final status is kept this many days after its last update, then purged. `pending` rows are never purged. */
+export const CAPI_OUTBOX_RETENTION_DAYS = 90;
+
 /** Wait before the next try after the n-th failed try (n = 1..4): 1, 2, 4, 8 minutes. */
 export const backoffMs = (failedTries: number): number => 2 ** (failedTries - 1) * 60_000;
 
@@ -181,4 +184,17 @@ export async function sendPendingCapiEvents(tenantId: string, now: Date = new Da
 
   logger.info('Meta CAPI sender run done', { tenantId, ...summary });
   return summary;
+}
+
+/**
+ * COD-226: delete the final outbox rows of this tenant (sent, failed and every skipped_*) not updated for
+ * CAPI_OUTBOX_RETENTION_DAYS. Pending rows stay. Returns the number deleted.
+ */
+export async function purgeOldCapiEvents(tenantId: string, now: Date = new Date()): Promise<number> {
+  const cutoff = new Date(now.getTime() - CAPI_OUTBOX_RETENTION_DAYS * 24 * 60 * 60 * 1000);
+  const { count } = await prisma.metaCapiEvent.deleteMany({
+    where: { tenantId, status: { not: 'pending' }, updatedAt: { lt: cutoff } },
+  });
+  if (count > 0) logger.info(`Meta CAPI outbox purge: ${count} old row(s) deleted`, { tenantId });
+  return count;
 }

@@ -7,8 +7,11 @@ const mockAdd = jest.fn<(...a: any[]) => any>();
 const mockRemove = jest.fn<(...a: any[]) => any>();
 let processName: string;
 let processCallback: (...args: any[]) => Promise<void>;
+let purgeCallback: (...args: any[]) => Promise<void>;
 jest.mock('bull', () => jest.fn().mockImplementation(() => ({
-  process: jest.fn((name: string, cb: any) => { processName = name; processCallback = cb; }),
+  process: jest.fn((name: string, cb: any) => {
+    if (name === 'purge-meta-capi-events') { purgeCallback = cb; } else { processName = name; processCallback = cb; }
+  }),
   on: jest.fn(),
   add: (...a: any[]) => mockAdd(...a),
   close: jest.fn(),
@@ -25,7 +28,11 @@ import { prismaMock } from '../mocks/prisma.mock';
 import { getTenantId } from '../../utils/tenantContext';
 
 const mockSend = jest.fn<(tenantId: string) => Promise<unknown>>();
-jest.mock('../../services/metaCapiEventSender', () => ({ sendPendingCapiEvents: (t: string) => mockSend(t) }));
+const mockPurge = jest.fn<(tenantId: string) => Promise<unknown>>();
+jest.mock('../../services/metaCapiEventSender', () => ({
+  sendPendingCapiEvents: (t: string) => mockSend(t),
+  purgeOldCapiEvents: (t: string) => mockPurge(t),
+}));
 
 import { setupMetaCapiEventCron, META_CAPI_EVENT_REPEAT, metaCapiEventQueue } from '../../queues/metaCapiEventQueue';
 
@@ -41,6 +48,7 @@ describe('metaCapiEventQueue', () => {
     process.env.NODE_ENV = originalEnv;
     expect(mockRemove).toHaveBeenCalledWith('old-key');
     expect(mockAdd).toHaveBeenCalledWith('send-meta-capi-events', {}, { repeat: { cron: '*/5 * * * *' } });
+    expect(mockAdd).toHaveBeenCalledWith('purge-meta-capi-events', {}, { repeat: { cron: '30 3 * * *' } });
     expect(processName).toBe('send-meta-capi-events');
   });
 
@@ -64,5 +72,13 @@ describe('metaCapiEventQueue', () => {
     mockSend.mockResolvedValue({});
     await expect(processCallback()).rejects.toThrow(/failed for 1\/2 tenants/);
     expect(mockSend.mock.calls.map((c) => c[0])).toEqual(['t1', 't2']);
+  });
+
+  it('the daily purge runs once per tenant, inside that tenant', async () => {
+    (prismaMock.tenant.findMany as any).mockResolvedValue([{ id: 't1' }, { id: 't2' }]);
+    const seen: string[] = [];
+    mockPurge.mockImplementation(async (t) => { seen.push(`${t}:${getTenantId()}`); return 0; });
+    await purgeCallback();
+    expect(seen).toEqual(['t1:t1', 't2:t2']);
   });
 });
