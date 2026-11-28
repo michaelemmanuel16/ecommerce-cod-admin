@@ -34,7 +34,7 @@ const order = (form: unknown, overrides: Record<string, unknown> = {}) => ({
   capiEventFired: false,
   fbp: null,
   fbc: null,
-  customer: { email: 'Ngozi.Eze@Example.com', phoneNumber: '+234 803 123 4567', firstName: 'Ngozi', lastName: 'Eze', state: 'Lagos', area: 'Ikeja' },
+  customer: { email: 'Ngozi.Eze@Example.com', phoneNumber: '0803 123 4567', firstName: 'Ngozi', lastName: 'Eze', state: 'Lagos', area: 'Ikeja' },
   formSubmissions: form ? [{ form, ipAddress: '10.0.0.1', userAgent: 'UA/1' }] : [],
   ...overrides,
 });
@@ -81,7 +81,7 @@ describe('Purchase payload (COD order creation)', () => {
     await metaCapiService.fireCapiPurchaseEvent(24118);
 
     const { raw, event } = sent();
-    for (const secret of ['+234 803 123 4567', '2348031234567', '08031234567', 'Ngozi.Eze@Example.com', 'ngozi.eze@example.com', 'Ngozi', 'Eze', 'Ikeja']) {
+    for (const secret of ['0803 123 4567', '+234 803 123 4567', '2348031234567', '08031234567', 'Ngozi.Eze@Example.com', 'ngozi.eze@example.com', 'Ngozi', 'Eze', 'Ikeja']) {
       expect(raw).not.toContain(secret);
     }
     expect(event.user_data.em).toBe(sha('ngozi.eze@example.com'));
