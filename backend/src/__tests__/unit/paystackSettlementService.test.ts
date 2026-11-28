@@ -300,14 +300,14 @@ describe('settlePayment ad data (M8b)', () => {
     (metaCapiService.fireCapiPurchaseEvent as any).mockResolvedValue(undefined);
   });
 
-  const settle = async (extra: Record<string, unknown>) => {
+  const settle = async (extra: Record<string, unknown>, createdExtra: Record<string, unknown> = {}) => {
     (prismaMock.order.findFirst as any).mockResolvedValue(null);
     (prismaMock.pendingCheckout.findUnique as any).mockResolvedValue({ ...pending, ...extra });
     (mockedPaystack.verifyTransaction as any).mockResolvedValue({
       data: { status: 'success', reference: 'ref_ok', amount: 25000, currency: 'GHS', fees: 375 },
     });
     (prismaMock.pendingCheckout.delete as any).mockResolvedValue(pending);
-    (prismaMock.order.create as any).mockResolvedValue({ id: 55, tenantId: 'tenant-1', orderType: 'physical', status: 'confirmed', customer: { id: 7 } });
+    (prismaMock.order.create as any).mockResolvedValue({ id: 55, tenantId: 'tenant-1', orderType: 'physical', status: 'confirmed', customer: { id: 7 }, ...createdExtra });
     await settlePayment('ref_ok');
     return (prismaMock.order.create as any).mock.calls[0][0].data;
   };
@@ -336,5 +336,19 @@ describe('settlePayment ad data (M8b)', () => {
   it('an old pending checkout with no attribution still settles, as phone_only', async () => {
     const data = await settle({ attribution: null, fbp: null, fbc: null });
     expect(data).toMatchObject({ attributionQuality: 'phone_only', clientIp: '1.2.3.4', utmSource: null, metaAdId: null });
+  });
+
+  it('a prepaid order starts confirmed and writes the OrderConfirmed row (M8b, COD-201)', async () => {
+    // attributionQuality is set on every order created after M8b
+    await settle({}, { attributionQuality: 'phone_only' });
+    expect(prismaMock.metaCapiEvent.createMany).toHaveBeenCalledWith({
+      data: [expect.objectContaining({ tenantId: 'tenant-1', orderId: 55, eventName: 'OrderConfirmed', eventId: 'order-55-OrderConfirmed', eventTime: expect.any(Date) })],
+      skipDuplicates: true,
+    });
+  });
+
+  it('an order with no attributionQuality writes no event row', async () => {
+    await settle({});
+    expect(prismaMock.metaCapiEvent.createMany).not.toHaveBeenCalled();
   });
 });
