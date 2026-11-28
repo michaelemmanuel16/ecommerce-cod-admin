@@ -96,7 +96,7 @@ export interface AdsetRow extends Omit<AdRow, 'adId' | 'adName' | 'adStatus'> {
   ads: AdRow[];
 }
 
-/** Orders from Meta with no ad ID, and the spend no ad row holds. */
+/** Orders from Meta with no ad ID. Spend is always zero and Cost per delivered null: the spend no ad holds is on each campaign. */
 export interface UnattributedRow {
   spend: MoneyView;
   orders: number;
@@ -125,7 +125,10 @@ export interface CampaignRow {
   orders?: number;
   delivered?: number;
   costPerDelivered?: MoneyView | null;
+  /** Campaign-level spend that no ad row holds. */
   unattributedSpend?: MoneyView;
+  /** 'meta' when no order carries one of this campaign's ad IDs, so Status is the Meta CPA rule. */
+  statusSource?: 'orders' | 'meta';
   adsets?: AdsetRow[];
 }
 

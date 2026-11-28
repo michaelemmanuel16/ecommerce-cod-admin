@@ -71,8 +71,6 @@ export interface AdLevel {
   /** Real orders per ad id (only ads in `ads`). */
   counts: Map<string, OrderCounts>;
   unattributed: OrderCounts;
-  /** At least one order in scope (same filters as above) has `metaAdId` set. When false, ad tracking has no data in the range. */
-  tracked: boolean;
   /** Ad-level spend in the account currency per `<campaignKey>|<day>`, to subtract from the campaign-level day. */
   adSpendByCampaignDay: Map<string, Money.Money>;
 }
@@ -147,5 +145,5 @@ export async function loadAdLevel(range: { from: string; to: string }, store: st
   }
   for (const g of noAd) unattributed = addCounts(unattributed, countOf(g.status, g._count._all));
 
-  return { ads, counts, unattributed, tracked: byAd.length > 0, adSpendByCampaignDay };
+  return { ads, counts, unattributed, adSpendByCampaignDay };
 }

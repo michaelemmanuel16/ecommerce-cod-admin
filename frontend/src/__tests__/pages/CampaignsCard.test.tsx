@@ -12,7 +12,7 @@ const adset = (name: string, ads: AdRow[], over: Partial<AdsetRow> = {}): AdsetR
   const { adId: _a, adName: _n, adStatus: _s, ...rest } = ad('x');
   return { ...rest, adsetId: `as-${name}`, adsetName: name, ads, ...over };
 };
-const unat: UnattributedRow = { spend: mv(5000), orders: 59, delivered: 12, costPerDelivered: mv(9000), lowData: false };
+const unat: UnattributedRow = { spend: mv(0), orders: 59, delivered: 12, costPerDelivered: null, lowData: false };
 
 const camp = () => campaignRow('MG_win', 'Winning', {
   orders: 20, delivered: 8, costPerDelivered: mv(11000),
@@ -76,7 +76,11 @@ describe('CampaignsCard drill-down', () => {
     const row = screen.getByText('Unattributed').closest('tr') as HTMLElement;
     expect(within(row).getByText('59')).toBeInTheDocument();
     expect(within(row).getByText('12')).toBeInTheDocument();
-    expect(within(row).getByText('₦9,000')).toBeInTheDocument();
+    // Spend and Cost per delivered show a dash: the row holds orders only
+    const heads = screen.getAllByRole('columnheader').map((h) => h.textContent);
+    const cells = within(row).getAllByRole('cell').map((c) => c.textContent);
+    expect(cells[heads.indexOf('Spend')]).toBe('-');
+    expect(cells[heads.indexOf('Cost per delivered')]).toBe('-');
     const total = screen.getByText('Total').closest('tr') as HTMLElement;
     expect(row.parentElement?.tagName).toBe('TBODY');
     expect(row.compareDocumentPosition(total) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -102,5 +106,39 @@ describe('CampaignsCard drill-down', () => {
     expect(status).toHaveTextContent('-');
     expect(within(row).getByText('Low data')).toBeInTheDocument();
     expect(within(screen.getByText('Retarget_7d').closest('tr') as HTMLElement).getByText('On track')).toBeInTheDocument();
+  });
+
+  it('shows the No ad-level data line on expand when unattributedSpend is above zero, after the ad sets', async () => {
+    const c = campaignRow('MG_win', 'Winning', { adsets: [adset('Retarget_7d', [ad('Checklist_Carousel')])], unattributedSpend: mv(2440) });
+    renderCard({ rows: [c] });
+    expect(screen.queryByText('No ad-level data')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Ad sets in MG_win' }));
+    const line = screen.getByText('No ad-level data').closest('tr') as HTMLElement;
+    expect(within(line).getByText('Spend Meta reports for this campaign that no ad row holds')).toBeInTheDocument();
+    expect(within(line).getByText('₦2,440')).toBeInTheDocument();
+    expect(within(line).queryByText('Winning')).not.toBeInTheDocument();
+    expect(screen.getByText('Retarget_7d').closest('tr')!.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('gives a campaign with no ad sets but unattributed spend a chevron; no line when it is zero', async () => {
+    const { unmount } = renderCard({ rows: [campaignRow('MG_win', 'Winning', { adsets: [], unattributedSpend: mv(900) })] });
+    await userEvent.click(screen.getByRole('button', { name: 'Ad sets in MG_win' }));
+    expect(screen.getByText('No ad-level data')).toBeInTheDocument();
+    unmount();
+    renderCard({ rows: [campaignRow('MG_win', 'Winning', { adsets: [], unattributedSpend: mv(0) })] });
+    expect(screen.queryByRole('button', { name: 'Ad sets in MG_win' })).not.toBeInTheDocument();
+  });
+
+  it('marks a campaign whose Status is the Meta CPA, and only that one', () => {
+    renderCard({ rows: [campaignRow('MG_meta', 'Winning', { statusSource: 'meta' }), campaignRow('MG_ord', 'On track', { statusSource: 'orders' })] });
+    const meta = screen.getByText('MG_meta').closest('tr') as HTMLElement;
+    expect(within(meta).getByText('Meta CPA')).toBeInTheDocument();
+    expect(within(screen.getByText('MG_ord').closest('tr') as HTMLElement).queryByText('Meta CPA')).not.toBeInTheDocument();
+  });
+
+  it('explains No ad-level data and the per-campaign Meta CPA rule in the note', () => {
+    renderCard();
+    expect(screen.getByText(/Orders from Meta with no ad ID show in the Unattributed row\. Spend Meta reports for a campaign that no ad row holds shows as No ad-level data under that campaign\./)).toBeInTheDocument();
+    expect(screen.getByText(/A campaign with no order carrying one of its ad IDs keeps the Meta CPA status\./)).toBeInTheDocument();
   });
 });
