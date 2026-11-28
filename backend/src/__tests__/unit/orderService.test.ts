@@ -230,6 +230,64 @@ describe('OrderService', () => {
       expect(prismaMock.customer.update).not.toHaveBeenCalled();
     });
 
+    // M8b: ad data at intake. Manual, bulk and MCP orders carry no click data; a webhook order carries what the sender gave.
+    function captureOrderCreate() {
+      const create = jest.fn().mockResolvedValue({ id: 1, orderNumber: '1001', customerId: 1, customer: mockCustomer, orderItems: [] });
+      (prismaMock.product.findMany as any).mockResolvedValue([mockProduct]);
+      (prismaMock.order.count as any).mockResolvedValue(0);
+      (prismaMock.$transaction as any).mockImplementation(async (callback: any) =>
+        callback({
+          order: { create, count: jest.fn().mockResolvedValue(0) },
+          product: { updateMany: jest.fn().mockResolvedValue({ count: 1 }), update: jest.fn().mockResolvedValue(mockProduct) },
+          customer: { update: jest.fn().mockResolvedValue(mockCustomer) },
+        }),
+      );
+      return create;
+    }
+
+    it('a manual order for a customer with a phone is phone_only and has no click data', async () => {
+      (prismaMock.customer.findUnique as any).mockResolvedValue(mockCustomer);
+      const create = captureOrderCreate();
+
+      await orderService.createOrder(createOrderData as any);
+
+      const data = create.mock.calls[0][0].data as any;
+      expect(data).toMatchObject({ attributionQuality: 'phone_only', fbc: null, fbp: null, clientIp: null, utmSource: null, metaAdId: null });
+      expect(data.webhookConfigId).toBeUndefined();
+    });
+
+    it('a manual order for a customer with no phone is none', async () => {
+      (prismaMock.customer.findUnique as any).mockResolvedValue({ ...mockCustomer, phoneNumber: '' });
+      const create = captureOrderCreate();
+
+      await orderService.createOrder(createOrderData as any);
+
+      expect((create.mock.calls[0][0].data as any).attributionQuality).toBe('none');
+    });
+
+    it('a webhook order stores the sender ad data and the webhook config id', async () => {
+      (prismaMock.customer.findUnique as any).mockResolvedValue(mockCustomer);
+      const create = captureOrderCreate();
+
+      await orderService.createOrder({
+        ...createOrderData,
+        webhook: { externalOrderId: 'ext-1', data: {}, fingerprint: 'fp-1', webhookConfigId: 42 },
+        attribution: {
+          fbp: 'fb.1.100.200', fbclid: 'clickid', utmSource: 'meta', utmCampaign: '120247881731110375',
+          clientIp: '41.66.1.2', clientUserAgent: 'Mozilla/5.0 buyer', eventSourceUrl: 'https://shop.example.com/p',
+        },
+      } as any);
+
+      const data = create.mock.calls[0][0].data as any;
+      expect(data).toMatchObject({
+        source: 'webhook', webhookConfigId: 42, fbp: 'fb.1.100.200',
+        clientIp: '41.66.1.2', clientUserAgent: 'Mozilla/5.0 buyer', eventSourceUrl: 'https://shop.example.com/p',
+        utmSource: 'meta', utmCampaign: '120247881731110375', metaCampaignId: '120247881731110375',
+        attributionQuality: 'full',
+      });
+      expect(data.fbc).toMatch(/^fb\.1\.\d+\.clickid$/);
+    });
+
     it('should throw error when customer not found', async () => {
       (prismaMock.customer.findUnique as any).mockResolvedValue(null);
 

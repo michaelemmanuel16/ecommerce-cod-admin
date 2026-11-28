@@ -34,6 +34,17 @@ describe('placeOrder', () => {
     }
   });
 
+  it('posts the ad data (utm_*, fbclid, page URL) with the order', async () => {
+    window.history.replaceState({}, '', '/form/x?fbclid=CLICK1&utm_source=meta&utm_campaign=111111');
+    const submit = vi.fn(async () => ({ success: true, orderId: 5 }));
+    await placeOrder(form(), data(), submit);
+    const sent = (submit.mock.calls[0] as any[])[0];
+    expect(sent.attribution).toMatchObject({ fbclid: 'CLICK1', utmSource: 'meta', utmCampaign: '111111', eventSourceUrl: window.location.href });
+    expect(sent.fbc).toMatch(/^fb\.1\.\d+\.CLICK1$/);
+    window.history.replaceState({}, '', '/');
+    window.sessionStorage.clear();
+  });
+
   it('online payment: redirect to the provider, no order yet', async () => {
     const r = await placeOrder(form(), data({ paymentMethod: 'paystack_full' }), async () => ({ success: true, authorization_url: 'https://pay.test/x' }));
     expect(r).toEqual({ kind: 'redirect', url: 'https://pay.test/x' });

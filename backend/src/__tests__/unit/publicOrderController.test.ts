@@ -482,3 +482,94 @@ describe('publicOrderController.createPublicOrder — locationFieldsAbsent (embe
     expect(res.json).toHaveBeenCalledWith({ error: 'Missing required field: town' });
   });
 });
+
+describe('publicOrderController.createPublicOrder — ad data (M8b)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    (prismaMock.customer.findMany as any).mockResolvedValue([{
+      id: 7, firstName: 'Ama', lastName: 'Mensah', phoneNumber: buyer.phoneNumber, email: null, alternatePhone: null,
+    }]);
+    (prismaMock.customer.update as any).mockResolvedValue({ id: 7, firstName: 'Ama', lastName: 'Mensah', phoneNumber: buyer.phoneNumber });
+    (prismaMock.formSubmission.findFirst as any).mockResolvedValue(null);
+    (prismaMock.order.findFirst as any).mockResolvedValue(null);
+  });
+
+  const attribution = {
+    utmSource: 'meta', utmMedium: 'paid', utmCampaign: '120247881731110375', utmTerm: '120247881731110376', utmContent: '120247881731110377',
+    fbclid: 'clickid', eventSourceUrl: 'https://shop.example.com/p',
+  };
+
+  it('a COD checkout order stores the ad data, the buyer IP and the user agent', async () => {
+    (prismaMock.checkoutForm.findFirst as any).mockResolvedValue(physicalForm());
+    (prismaMock.order.create as any).mockResolvedValue({ id: 55, totalAmount: 250, status: 'pending_confirmation', orderType: 'physical' });
+    (prismaMock.formSubmission.create as any).mockResolvedValue({ id: 1 });
+
+    await createPublicOrder(
+      buildReq({ formData: buyer, selectedPackage: { id: 10 }, paymentMethod: 'cod', totalAmount: 250, fbp: 'fb.1.100.200', attribution }),
+      buildRes(),
+      jest.fn(),
+    );
+
+    const data = (prismaMock.order.create as any).mock.calls[0][0].data;
+    expect(data).toMatchObject({
+      source: 'checkout_form',
+      fbp: 'fb.1.100.200',
+      clientIp: '1.2.3.4', clientUserAgent: 'jest', eventSourceUrl: 'https://shop.example.com/p',
+      utmSource: 'meta', utmMedium: 'paid', utmCampaign: '120247881731110375', utmTerm: '120247881731110376', utmContent: '120247881731110377',
+      metaCampaignId: '120247881731110375', metaAdsetId: '120247881731110376', metaAdId: '120247881731110377',
+      attributionQuality: 'full',
+    });
+    expect(data.fbc).toMatch(/^fb\.1\.\d+\.clickid$/);
+  });
+
+  it('a COD order with no ad data is phone_only', async () => {
+    (prismaMock.checkoutForm.findFirst as any).mockResolvedValue(physicalForm());
+    (prismaMock.order.create as any).mockResolvedValue({ id: 55, totalAmount: 250, status: 'pending_confirmation', orderType: 'physical' });
+    (prismaMock.formSubmission.create as any).mockResolvedValue({ id: 1 });
+
+    await createPublicOrder(
+      buildReq({ formData: buyer, selectedPackage: { id: 10 }, paymentMethod: 'cod', totalAmount: 250 }),
+      buildRes(),
+      jest.fn(),
+    );
+
+    expect((prismaMock.order.create as any).mock.calls[0][0].data).toMatchObject({
+      fbc: null, fbp: null, utmSource: null, attributionQuality: 'phone_only',
+    });
+  });
+
+  it('a Paystack checkout stores the attribution on the PendingCheckout, with fbc built from fbclid', async () => {
+    (prismaMock.checkoutForm.findFirst as any).mockResolvedValue(physicalForm({ codEnabled: false, paystackFullEnabled: true }));
+    (prismaMock.pendingCheckout.create as any).mockResolvedValue({ id: 1 });
+    (mockedPaystack.initializeTransaction as any).mockResolvedValue({ authorization_url: 'https://paystack.co/pay/abc', reference: 'ref_abc123' });
+
+    await createPublicOrder(
+      buildReq({ formData: buyer, selectedPackage: { id: 10 }, paymentMethod: 'paystack_full', totalAmount: 250, attribution }),
+      buildRes(),
+      jest.fn(),
+    );
+
+    const data = (prismaMock.pendingCheckout.create as any).mock.calls[0][0].data;
+    expect(data.attribution).toEqual({
+      fbclid: 'clickid', utmSource: 'meta', utmMedium: 'paid',
+      utmCampaign: '120247881731110375', utmTerm: '120247881731110376', utmContent: '120247881731110377',
+      eventSourceUrl: 'https://shop.example.com/p',
+    });
+    expect(data.fbc).toMatch(/^fb\.1\.\d+\.clickid$/);
+    expect(data.ipAddress).toBe('1.2.3.4');
+  });
+
+  it('ignores a malformed attribution body', async () => {
+    (prismaMock.checkoutForm.findFirst as any).mockResolvedValue(physicalForm());
+    (prismaMock.order.create as any).mockResolvedValue({ id: 55, totalAmount: 250, status: 'pending_confirmation', orderType: 'physical' });
+    (prismaMock.formSubmission.create as any).mockResolvedValue({ id: 1 });
+
+    await createPublicOrder(
+      buildReq({ formData: buyer, selectedPackage: { id: 10 }, paymentMethod: 'cod', totalAmount: 250, attribution: 'oops' }),
+      buildRes(),
+      jest.fn(),
+    );
+
+    expect((prismaMock.order.create as any).mock.calls[0][0].data.attributionQuality).toBe('phone_only');
+  });
+});

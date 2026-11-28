@@ -14,6 +14,7 @@ import { emitOrderCreated } from '../sockets';
 import { getSocketInstance } from '../utils/socketInstance';
 import * as Money from '../utils/money';
 import { cleanText, deliveryAddressOf } from '../utils/checkoutLocation';
+import { buildAttribution, type AttributionInput } from '../utils/attribution';
 
 export type SettlementStatus = 'success' | 'failed' | 'pending' | 'not_found';
 
@@ -213,10 +214,15 @@ async function settleInTenant(
       notes: formData.notes || null,
       source: 'checkout_form',
       tenantId: pending.tenantId,
-      // Carry the Meta click ids captured at checkout so the Paystack Purchase CAPI
-      // event gets the same match keys as a COD order (see metaCapiService).
-      fbp: pending.fbp,
-      fbc: pending.fbc,
+      // fbp / fbc: the click ids captured at checkout (the Paystack Purchase CAPI event uses them, see metaCapiService).
+      // M8b: ad data captured at checkout (utm_*, page URL, fbclid) plus the buyer's IP and user agent.
+      ...buildAttribution({
+        ...((pending.attribution as AttributionInput | null) ?? {}),
+        fbp: pending.fbp,
+        fbc: pending.fbc,
+        clientIp: pending.ipAddress,
+        clientUserAgent: pending.userAgent,
+      }, { now: new Date(), hasPhone: true }),
       orderItems: { create: pending.orderItems as Prisma.OrderItemCreateManyOrderInput[] },
     },
     include: { customer: true, orderItems: { include: { product: true } } },

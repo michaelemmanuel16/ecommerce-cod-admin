@@ -9,6 +9,7 @@ import { findAndReactivateCustomerByPhone } from '../utils/customerLookup';
 import { normalizePhoneForStorage } from '../utils/phone';
 import * as Money from '../utils/money';
 import orderService from './orderService';
+import type { AttributionInput } from '../utils/attribution';
 
 
 export const MIN_WEBHOOK_SECRET_LENGTH = 16;
@@ -18,7 +19,17 @@ const KNOWN_FIELDS = new Set([
   'customerPhone', 'alternativePhone', 'customerFirstName', 'customerLastName', 'customerEmail',
   'deliveryAddress', 'deliveryState', 'deliveryArea', 'notes', 'quantity', 'package', 'price',
   'subtotal', 'shippingCost', 'deliveryFee', 'totalAmount', 'productName',
+  // M8b ad data: stored on the order's attribution columns, not in the notes.
+  'fbc', 'fbp', 'fbclid', 'utmSource', 'utmMedium', 'utmCampaign', 'utmTerm', 'utmContent',
+  'clientIp', 'clientUserAgent', 'eventSourceUrl',
 ]);
+
+/** Internal attribution name -> the key a sender's payload uses when the field mapping does not supply it. */
+const ATTRIBUTION_RAW_KEYS = {
+  fbc: 'fbc', fbp: 'fbp', fbclid: 'fbclid',
+  utmSource: 'utm_source', utmMedium: 'utm_medium', utmCampaign: 'utm_campaign', utmTerm: 'utm_term', utmContent: 'utm_content',
+  clientIp: 'client_ip', clientUserAgent: 'client_user_agent', eventSourceUrl: 'event_source_url',
+} as const;
 
 /** A secret or header value for the API: only the last 4 characters show. */
 export const maskValue = (value: string): string => `${'*'.repeat(8)}${value.slice(-4)}`;
@@ -654,7 +665,12 @@ export class WebhookService {
             deliveryState: mappedData.deliveryState || externalOrder.state || customer.state || '',
             deliveryArea: mappedData.deliveryArea || externalOrder.area || customer.area || '',
             notes,
-            webhook: { externalOrderId: externalId, data: externalOrder, fingerprint },
+            webhook: { externalOrderId: externalId, data: externalOrder, fingerprint, webhookConfigId: webhookConfig.id },
+            // Ad data comes from the sender's payload only. The HTTP request's own IP and user agent are the
+            // sender's server, never the buyer, so they are never used here.
+            attribution: Object.fromEntries(
+              Object.entries(ATTRIBUTION_RAW_KEYS).map(([name, rawKey]) => [name, mappedData[name] ?? externalOrder[rawKey]]),
+            ) as AttributionInput,
           });
         } catch (err: any) {
           // P2002 = unique constraint violation — another concurrent request already created this order

@@ -19,15 +19,11 @@ import orderService from '../services/orderService';
 import { createCodCheckoutOrder } from '../services/publicOrderService';
 import { metaCapiService } from '../services/metaCapiService';
 import { fullName } from '../utils/nameUtils';
+import { buildAttribution, clampTracking } from '../utils/attribution';
 
 // Buyer-selectable payment methods (F-402). `cod` settles on delivery; the two online methods charge through the
 // form's payment provider on the tenant's own account: `online_full` for the whole total, `online_deposit` for a
 // percentage with the balance collected on delivery. The old names (paystack_full, ...) are accepted too, see paymentMethods.ts.
-
-// Meta click ids (fbp/fbc) arrive from the browser; keep only non-empty strings
-// and cap length defensively before they touch the DB or the CAPI payload.
-const clampTracking = (v: unknown): string | null =>
-  typeof v === 'string' && v.trim() ? v.trim().slice(0, 255) : null;
 
 /** An order placed through a checkout form in the last 30 minutes by this phone for this package at this total, and whether `ip` submitted it. */
 async function findRecentDuplicate(params: {
@@ -120,8 +116,23 @@ export const createPublicOrder = async (req: Request, res: Response, next: NextF
 
     // Meta click identifiers captured by the checkout page, forwarded to the
     // Purchase CAPI event (COD fires now; Paystack carries them via PendingCheckout).
-    const fbp = clampTracking(req.body.fbp);
-    const fbc = clampTracking(req.body.fbc);
+    // M8b: plus fbclid, utm_* and the page URL (`attribution`), the buyer's IP and user agent. `req.ip` is the buyer:
+    // the app trusts one proxy (nginx), which appends the client address to X-Forwarded-For.
+    const sent = req.body.attribution && typeof req.body.attribution === 'object' ? req.body.attribution : {};
+    const attribution = buildAttribution({
+      fbp: req.body.fbp,
+      fbc: req.body.fbc,
+      fbclid: sent.fbclid,
+      utmSource: sent.utmSource,
+      utmMedium: sent.utmMedium,
+      utmCampaign: sent.utmCampaign,
+      utmTerm: sent.utmTerm,
+      utmContent: sent.utmContent,
+      eventSourceUrl: sent.eventSourceUrl,
+      clientIp: req.ip,
+      clientUserAgent: req.get('user-agent'),
+    }, { now: new Date(), hasPhone: Boolean(formData?.phoneNumber) });
+    const { fbp, fbc } = attribution;
     // Only a literal true skips the town/landmark required check (embed Mode B, host form without those inputs).
     const locationFieldsAbsent = req.body.locationFieldsAbsent === true;
 
@@ -516,6 +527,16 @@ export const createPublicOrder = async (req: Request, res: Response, next: NextF
           userAgent: req.get('user-agent'),
           fbp,
           fbc,
+          // Carried to the Order at settlement (paymentSettlementService).
+          attribution: {
+            fbclid: clampTracking(sent.fbclid),
+            utmSource: attribution.utmSource,
+            utmMedium: attribution.utmMedium,
+            utmCampaign: attribution.utmCampaign,
+            utmTerm: attribution.utmTerm,
+            utmContent: attribution.utmContent,
+            eventSourceUrl: attribution.eventSourceUrl,
+          },
         },
       });
 
@@ -554,6 +575,7 @@ export const createPublicOrder = async (req: Request, res: Response, next: NextF
       fbc,
       ip: req.ip,
       userAgent: req.get('user-agent'),
+      attribution,
     });
 
     res.status(201).json({
