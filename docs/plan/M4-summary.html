@@ -1,0 +1,212 @@
+<title>CodAdmin M4 Summary</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: one reading column; the stock flow diagram is the centre of the page, wider than the text. */
+:root{
+  --bg:#f5f7f6; --card:#ffffff; --fg:#17201d; --muted:#5b6964; --line:#d8e0dc;
+  --pine:#1f8a6a; --pine-soft:#e3f3ed; --amber:#a86400; --amber-soft:#fbefd9; --red:#b3392f; --red-soft:#fbe4e1;
+  --display:"Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --body:"Instrument Sans", "Segoe UI", system-ui, sans-serif;
+  --mono:"JetBrains Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0f1513; --card:#161e1b; --fg:#e6ece9; --muted:#97a6a0; --line:#2a3632;
+  --pine:#4fcf9f; --pine-soft:#173329; --amber:#f0b04a; --amber-soft:#33270f; --red:#f07a6e; --red-soft:#3a1c19; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0f1513; --card:#161e1b; --fg:#e6ece9; --muted:#97a6a0; --line:#2a3632;
+  --pine:#4fcf9f; --pine-soft:#173329; --amber:#f0b04a; --amber-soft:#33270f; --red:#f07a6e; --red-soft:#3a1c19; color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font:16px/1.6 var(--body);padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:40px 64px}
+.wrap{max-width:980px;margin:0 auto;display:flex;flex-direction:column;gap:48px}
+.text{max-width:68ch}
+h1,h2,h3{font-family:var(--display);text-wrap:balance;margin:0;line-height:1.15}
+h1{font-size:clamp(30px,5vw,44px)}
+h2{font-size:26px}
+h3{font-size:17px}
+p{margin:0}
+.eyebrow{font:600 12px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--pine)}
+.lede{color:var(--muted);font-size:18px}
+section{display:flex;flex-direction:column;gap:18px}
+.status{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;display:flex;flex-direction:column;gap:4px}
+.stat b{font:600 22px/1.2 var(--mono);font-variant-numeric:tabular-nums}
+.stat span{color:var(--muted);font-size:14px}
+.formula{font:600 17px/1.4 var(--mono);background:var(--pine-soft);color:var(--fg);border-radius:10px;padding:14px 18px;align-self:flex-start;max-width:100%}
+.formula em{font-style:normal;color:var(--pine)}
+.diagram{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+.diagram svg{display:block;min-width:820px;width:100%;height:auto}
+svg .box{fill:var(--card);stroke:var(--line);stroke-width:1.5}
+svg .box.key{fill:var(--pine-soft);stroke:var(--pine)}
+svg .box.warn{fill:var(--amber-soft);stroke:var(--amber)}
+svg .t{fill:var(--fg);font:600 16px var(--display)}
+svg .s{fill:var(--muted);font:500 12px var(--mono)}
+svg .e{fill:var(--fg);font:400 13px var(--body)}
+svg .lbl{fill:var(--pine);font:600 11px var(--mono);letter-spacing:.06em}
+svg .arrow{stroke:var(--pine);stroke-width:2;fill:none}
+svg .dash{stroke:var(--muted);stroke-width:1.5;fill:none;stroke-dasharray:5 4}
+svg .head{fill:var(--pine)}
+svg .headm{fill:var(--muted)}
+.callout{border-left:3px solid var(--amber);background:var(--amber-soft);padding:12px 16px;border-radius:0 8px 8px 0}
+.grid4{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
+.move{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.move p{font-size:15px;color:var(--muted)}
+.built{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px}
+.built div{border-top:2px solid var(--line);padding-top:10px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.built ul{margin:0;padding-left:18px;font-size:15px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+.tablewrap{overflow-x:auto;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:10px 14px;border-bottom:1px solid var(--line);vertical-align:top}
+tr:last-child td{border-bottom:0}
+th{font:600 12px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+td.n{font-family:var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+.pill{display:inline-block;font:600 12px/1 var(--mono);padding:5px 8px;border-radius:999px;white-space:nowrap}
+.ok{background:var(--pine-soft);color:var(--pine)}
+.wip{background:var(--amber-soft);color:var(--amber)}
+.no{background:var(--red-soft);color:var(--red)}
+ol.steps{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:6px}
+footer{color:var(--muted);font-size:14px}
+</style>
+
+<div class="wrap">
+  <header class="text" style="display:flex;flex-direction:column;gap:12px">
+    <span class="eyebrow">CodAdmin rebuild · Milestone 4 · 25 Oct 2026</span>
+    <h1>Stock and fulfilment</h1>
+    <p class="lede">M4 makes CodAdmin know where every unit is. Stock is now kept per location. An order takes stock only once, when it is delivered.</p>
+  </header>
+
+  <section>
+    <h2>Where M4 is now</h2>
+    <div class="status">
+      <div class="stat"><b>128</b><span>commits on the M4 branch</span></div>
+      <div class="stat"><b>281</b><span>files changed</span></div>
+      <div class="stat"><b>3,224</b><span>backend tests pass</span></div>
+      <div class="stat"><b>1,179</b><span>frontend tests pass</span></div>
+    </div>
+    <p class="text">M4 is finished. The branch is pushed and the pull request to develop is open. Nothing touches production. The stock migration script runs only on a local copy of the data. In the full parallel test run, 3 old tests fail now and then because two test files share data. They pass when run alone.</p>
+  </section>
+
+  <section>
+    <div class="text" style="display:flex;flex-direction:column;gap:10px">
+      <span class="eyebrow">The core idea</span>
+      <h2>How stock works with orders</h2>
+      <p>Each location has its own stock: your 3PLs (Logiswift, Kasapa Express), your agents, and later your own store. For each location the app shows two numbers. <b>On hand</b> is the units physically there. <b>Reserved</b> is the units promised to open orders that are with that location's partner.</p>
+    </div>
+    <p class="formula">Available to sell = <em>On hand</em> − <em>Reserved</em></p>
+
+    <div class="diagram" role="img" aria-label="Order statuses and what each does to stock">
+      <svg viewBox="0 0 960 430" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="head"/></marker>
+          <marker id="am" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="headm"/></marker>
+        </defs>
+        <text x="20" y="18" class="lbl">ORDER STATUS</text>
+        <!-- status boxes -->
+        <rect x="20" y="28" width="200" height="62" rx="10" class="box"/>
+        <text x="36" y="55" class="t">New order</text><text x="36" y="76" class="s">pending confirmation</text>
+        <rect x="260" y="28" width="200" height="62" rx="10" class="box"/>
+        <text x="276" y="55" class="t">Confirmed</text><text x="276" y="76" class="s">partner assigned</text>
+        <rect x="500" y="28" width="200" height="62" rx="10" class="box"/>
+        <text x="516" y="55" class="t">On the way</text><text x="516" y="76" class="s">preparing … out for delivery</text>
+        <rect x="740" y="28" width="200" height="62" rx="10" class="box key"/>
+        <text x="756" y="55" class="t">Delivered</text><text x="756" y="76" class="s">the only stock exit</text>
+        <path d="M222 59H256" class="arrow" marker-end="url(#ah)"/>
+        <path d="M462 59H496" class="arrow" marker-end="url(#ah)"/>
+        <path d="M702 59H736" class="arrow" marker-end="url(#ah)"/>
+
+        <text x="20" y="124" class="lbl">WHAT HAPPENS TO STOCK</text>
+        <rect x="20" y="134" width="200" height="112" rx="10" class="box"/>
+        <text class="e"><tspan x="34" y="160">Nothing moves.</tspan><tspan x="34" y="180">No units are reserved,</tspan><tspan x="34" y="200">so unconfirmed checkouts</tspan><tspan x="34" y="220">do not lock stock.</tspan></text>
+        <rect x="260" y="134" width="200" height="112" rx="10" class="box"/>
+        <text class="e"><tspan x="274" y="160">Units are reserved at</tspan><tspan x="274" y="180">the assigned partner.</tspan><tspan x="274" y="200">Available to sell</tspan><tspan x="274" y="220">goes down.</tspan></text>
+        <rect x="500" y="134" width="200" height="112" rx="10" class="box"/>
+        <text class="e"><tspan x="514" y="160">Still reserved. The units</tspan><tspan x="514" y="180">stay in the partner's</tspan><tspan x="514" y="200">on hand. Editing the order</tspan><tspan x="514" y="220">changes reserved only.</tspan></text>
+        <rect x="740" y="134" width="200" height="112" rx="10" class="box key"/>
+        <text class="e"><tspan x="754" y="160">Units leave the partner's</tspan><tspan x="754" y="180">on hand, once per order.</tspan><tspan x="754" y="200">The landed cost and cost</tspan><tspan x="754" y="220">of goods are recorded.</tspan></text>
+        <path d="M120 92V130" class="dash" marker-end="url(#am)"/>
+        <path d="M360 92V130" class="dash" marker-end="url(#am)"/>
+        <path d="M600 92V130" class="dash" marker-end="url(#am)"/>
+        <path d="M840 92V130" class="dash" marker-end="url(#am)"/>
+
+        <text x="260" y="286" class="lbl">IF THE ORDER DOES NOT GO THROUGH</text>
+        <rect x="260" y="296" width="440" height="92" rx="10" class="box"/>
+        <text x="276" y="322" class="t">Cancelled or failed delivery</text>
+        <text class="e"><tspan x="276" y="346">Nothing moves. The reservation ends, and the units</tspan><tspan x="276" y="366">stay in the partner's on hand until you move them.</tspan></text>
+        <path d="M360 248V292" class="dash" marker-end="url(#am)"/>
+        <path d="M600 248V292" class="dash" marker-end="url(#am)"/>
+
+        <rect x="740" y="296" width="200" height="92" rx="10" class="box warn"/>
+        <text x="756" y="322" class="t">Returned</text>
+        <text class="e"><tspan x="756" y="346">Units go back to the</tspan><tspan x="756" y="366">location they left.</tspan></text>
+        <path d="M840 248V292" class="dash" marker-end="url(#am)"/>
+        <text x="20" y="418" class="s">Delivering, returning and delivering again ends at the right number. A repeated "delivered" call moves nothing.</text>
+      </svg>
+    </div>
+
+    <div class="callout text"><b>Not enough units at delivery?</b> The delivery still completes, so a rider is never blocked. On hand goes below zero and the app opens a "stock gap" finding that names the partner and the product.</div>
+    <p class="text">Before M4, a checkout order took stock when the customer placed it and never gave it back, even when the order was cancelled. Stock also moved when an order went out for delivery and came back. That is why the old numbers drifted.</p>
+  </section>
+
+  <section>
+    <div class="text" style="display:flex;flex-direction:column;gap:10px">
+      <span class="eyebrow">Outside orders</span>
+      <h2>How units get to and between locations</h2>
+      <p>Every change writes one row in the stock history, so you can always see why a number changed.</p>
+    </div>
+    <div class="grid4">
+      <div class="move"><h3>Receive a shipment</h3><p>You enter how many units you counted, not how many the supplier says it sent. Short units open a supplier claim. The landed cost per unit uses the counted number.</p></div>
+      <div class="move"><h3>Move stock</h3><p>Allocate to an agent, transfer between agents, or return to a warehouse. The units leave the sender at once and sit "in transit" until the receiver confirms the count.</p></div>
+      <div class="move"><h3>Confirm or dispute</h3><p>If fewer units arrive, the transfer is disputed with a reason: short, damaged or not received. You resolve it by returning the units to the sender or writing them off.</p></div>
+      <div class="move"><h3>Count stock</h3><p>Enter a count from your shelf, the 3PL dashboard or an agent. Each difference opens a finding with its value. You apply the count or keep investigating.</p></div>
+    </div>
+    <p class="text"><b>New 3PL or agent:</b> add it in Deliveries → Add partner. The app creates its stock location at the same time. Your own store is set up from its card on Inventory when you have one.</p>
+  </section>
+
+  <section>
+    <h2>What M4 built</h2>
+    <div class="built">
+      <div><h3>Stock core</h3><ul><li>Stock per location, with one service that makes every change</li><li>Orders take stock once, at delivery</li><li>Nightly check that the totals agree</li></ul></div>
+      <div><h3>Shipments</h3><ul><li>Incoming shipments in the supplier's currency</li><li>Receive with a counted quantity and landed cost</li><li>Supplier claims: settle or write off</li></ul></div>
+      <div><h3>Inventory page</h3><ul><li>Location cards with on hand, reserved and in transit</li><li>Move stock, adjust, stock counts</li><li>Transfer history with confirm and dispute</li></ul></div>
+      <div><h3>Products page</h3><ul><li>Days of cover, delivery success and margin per product</li><li>Product drawer with opening stock</li><li>Where each product's units are</li></ul></div>
+      <div><h3>Deliveries page</h3><ul><li>Partner table with success rates and failure reasons</li><li>Partner drawer: orders, proof photos, fees, stock</li><li>Add partner creates its location</li></ul></div>
+      <div><h3>Roles</h3><ul><li>The stock keeper lands on Inventory</li><li>Agents confirm only their own transfers</li></ul></div>
+      <div><h3>Stock migration script</h3><ul><li>Moves the old numbers into locations</li><li>Checks the totals before and after, and stops if they differ</li><li>Runs on local copies only</li></ul></div>
+      <div><h3>Quality</h3><ul><li>Cleanup review of the whole M4 code</li><li>Browser tests for the main stock flows</li><li>Pre-push check script fixed</li></ul></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Your decisions in M4</h2>
+    <div class="tablewrap"><table>
+      <thead><tr><th>Question</th><th>Decision</th></tr></thead>
+      <tbody>
+        <tr><td>Where does the old warehouse stock go?</td><td>Logiswift</td></tr>
+        <tr><td>Settling a supplier claim</td><td>Posts the amount recovered to the books (cash in, inventory down). A write-off posts nothing.</td></tr>
+        <tr><td>Unconfirmed checkout orders in the migration</td><td>Not put back. Only orders at "confirmed" or later count.</td></tr>
+        <tr><td>Failed-delivery orders in the migration</td><td>Counted. 364 units.</td></tr>
+        <tr><td>VDL Fulfilment</td><td>A 3PL, not an agent</td></tr>
+        <tr><td>Adding stores or 3PL warehouses</td><td>No change. Add partner already creates the location.</td></tr>
+        <tr><td>Transfer history window</td><td>Fixed in M4: the detail pane no longer covers the list.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section>
+    <h2>Final checks</h2>
+    <div class="tablewrap"><table>
+      <thead><tr><th>Step</th><th>Status</th><th>Note</th></tr></thead>
+      <tbody>
+        <tr><td>Full checks (T39)</td><td><span class="pill ok">done</span></td><td>All backend, frontend and M4 browser tests pass. Old tests broken by M4 are fixed.</td></tr>
+        <tr><td>Order status menu test</td><td><span class="pill ok">done</span></td><td>The test clicked before the search result loaded. Fixed in the test. Not an app bug.</td></tr>
+        <tr><td>Browser check (T40)</td><td><span class="pill ok">done</span></td><td>Products, Inventory and Deliveries, light and dark, 1440 px and 760 px. Stock count, transfer dispute and shipment receive all work. Fixed: Inventory scrolled sideways at 760 px.</td></tr>
+        <tr><td>Security review (/cso)</td><td><span class="pill ok">done</span></td><td>1 finding, medium: call reps and delivery agents could read shipment costs. Fixed: they now get no shipment data and no shipments tab. One business still cannot see or change another business's stock.</td></tr>
+        <tr><td>QA fixes (/qa)</td><td><span class="pill ok">done</span></td><td>Product picker showed only the first 100 products. Disputed transfers showed "Overdue". Shipments table touched the card edge. Test data return had no destination. All fixed and checked in the browser.</td></tr>
+        <tr><td>Pull request</td><td><span class="pill wip">open</span></td><td>Pushed and opened to develop. CI must pass. You approve the merge.</td></tr>
+      </tbody>
+    </table></div>
+    <p class="text"><b>Backlog, not M4:</b> the older browser tests 01–07 use a demo login that no longer exists. Proof photos have public links (older than M4). The region review list shows every order when a store has no regions. Two test files share data in parallel runs. A test re-seed needs a backend restart before the first status change.</p>
+  </section>
+
+  <footer>Final M4 summary, 2026-10-25.</footer>
+</div>

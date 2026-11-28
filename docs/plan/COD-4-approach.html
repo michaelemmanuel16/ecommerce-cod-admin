@@ -1,0 +1,106 @@
+<title>COD-4 Tenant Scope Plan</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&family=IBM+Plex+Mono:wght@400;500&family=Fraunces:opsz,wght@9..144,600&display=swap">
+<style>
+/* Layout: one reading column; tables scroll in their own box; decisions stand out as the only filled blocks. */
+:root{--bg:#f6f7f5;--fg:#1d2420;--muted:#5d6a63;--line:#d6ddd8;--accent:#1f6f54;--fill:#e8f0eb;--warn:#9a5b12;
+--display:"Fraunces",Georgia,serif;--body:"IBM Plex Sans",system-ui,sans-serif;--mono:"IBM Plex Mono",ui-monospace,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#141916;--fg:#e3e9e5;--muted:#9aa8a0;--line:#2c3631;--accent:#6cc4a0;--fill:#1c2722;--warn:#e0a35a;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#141916;--fg:#e3e9e5;--muted:#9aa8a0;--line:#2c3631;--accent:#6cc4a0;--fill:#1c2722;--warn:#e0a35a;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font:15px/1.6 var(--body)}
+main{max-width:860px;margin:0 auto;padding-block:32px 64px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:grid;gap:28px}
+h1{font:600 2rem/1.15 var(--display);margin:0;text-wrap:balance}
+h2{font:600 1.25rem/1.3 var(--display);margin:0 0 8px;text-wrap:balance}
+p,li{max-width:68ch}
+.eyebrow{font:500 .75rem var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.wrap{overflow-x:auto;border:1px solid var(--line);border-radius:6px}
+table{border-collapse:collapse;width:100%;min-width:620px;font-size:.9rem}
+th,td{text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid var(--line)}
+th{font:500 .75rem var(--mono);letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
+tr:last-child td{border-bottom:0}
+td.n{font-family:var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+code{font:.85em var(--mono)}
+.decision{background:var(--fill);border:1px solid var(--line);border-radius:6px;padding:14px 16px}
+.decision b{color:var(--accent)}
+.new{color:var(--warn);font:500 .72rem var(--mono);text-transform:uppercase;letter-spacing:.05em}
+ol,ul{margin:0;padding-left:1.2rem;display:grid;gap:4px}
+section{min-width:0}
+</style>
+<main>
+<header>
+<div class="eyebrow">CodAdmin rebuild · M0 · COD-4 · Phase 1 review · 2026-10-20</div>
+<h1>COD-4: tenant columns, per-tenant uniques, fail-closed scope</h1>
+<p>Goal: every tenant's data stays in that tenant. Today a query with no tenant set returns all tenants' rows ("fail-open"). After COD-4 that query throws an error ("fail-closed").</p>
+</header>
+
+<section>
+<h2>What the review found</h2>
+<ul>
+<li>The plan rows match the code in most places. 12 of the 13 tables in T09 have no <code>tenant_id</code>. <code>notifications</code> has one, but 654 of 684 rows are empty.</li>
+<li>T12 also needs T08 (remove public register). A user made by that route has no tenant, so every request from that user would throw under fail-closed.</li>
+<li>The review found 8 more defects inside the same tasks. They are marked <span class="new">added</span> below.</li>
+</ul>
+</section>
+
+<section>
+<h2>Backfill check on the local prod copy</h2>
+<div class="wrap"><table>
+<tr><th>Table</th><th>Rows</th><th>Tenant comes from</th><th>No parent</th></tr>
+<tr><td>order_history</td><td class="n">28,225</td><td>order</td><td class="n">0</td></tr>
+<tr><td>webhook_logs</td><td class="n">11,611</td><td>webhook config</td><td class="n">6</td></tr>
+<tr><td>agent_collections</td><td class="n">5,276</td><td>order</td><td class="n">0</td></tr>
+<tr><td>form_submissions</td><td class="n">3,852</td><td>form</td><td class="n">0</td></tr>
+<tr><td>calls</td><td class="n">1,246</td><td>order, else customer</td><td class="n">0</td></tr>
+<tr><td>notifications</td><td class="n">684</td><td>user (654 rows empty)</td><td class="n">166</td></tr>
+<tr><td>audit_logs</td><td class="n">148</td><td>user</td><td class="n">0</td></tr>
+<tr><td>payouts, agent_aging_buckets</td><td class="n">4, 1</td><td>user / agent</td><td class="n">0</td></tr>
+<tr><td>agent_deposits, sms_templates, download_tokens, product_cost_entries</td><td class="n">0</td><td>agent / none / order / product</td><td class="n">0</td></tr>
+</table></div>
+<p>The 166 notifications all belong to the platform super admin, who has no tenant. The 6 webhook logs have no webhook config.</p>
+</section>
+
+<section>
+<h2>Tasks and the order of work</h2>
+<div class="wrap"><table>
+<tr><th>Step</th><th>Task</th><th>What changes</th><th>Hours</th></tr>
+<tr><td class="n">A1</td><td>T08 (from COD-3)</td><td>Proof test of the leak. Remove public <code>register</code>, route and callers. Test expects 404. Report script for users with no tenant.</td><td class="n">3</td></tr>
+<tr><td class="n">A2</td><td>T09</td><td>One migration: add <code>tenant_id</code> to 12 tables, backfill from the parent, put rows with no parent in the owner tenant and list them in a report table, then set NOT NULL. Notifications become required.</td><td class="n">8</td></tr>
+<tr><td class="n">A3</td><td>T10</td><td>Add 14 models to the scoped list. Test that fails when a model with <code>tenantId</code> is missing. <span class="new">added</span> Fix 2 direct <code>orderItem</code> groupBy reads (analytics) and the form package/upsell updates that do not check the parent.</td><td class="n">5</td></tr>
+<tr><td class="n">A4</td><td>T11</td><td>Per-tenant uniques on account code, journal entry number, product SKU, SMS template name. Fix 8 code-key calls. <span class="new">added</span> Account id cache keyed by tenant + code. This also fixes today's bug: two tenants posting on the same day collide on <code>JE-YYYYMMDD-0001</code>.</td><td class="n">6</td></tr>
+<tr><td class="n">B1</td><td>T12</td><td>Extension throws <code>TenantContextMissing</code> with no context. Add <code>withoutTenant(reason, fn)</code>. Platform admin and seed paths use it. MCP keys must resolve a tenant. Update the old test that expects fail-open.</td><td class="n">6</td></tr>
+<tr><td class="n">B2</td><td>T14</td><td>Jobs and crons run once per tenant. Aging refresh deletes only that tenant's buckets. <span class="new">added</span> WhatsApp token refresh covers every tenant (today it refreshes one).</td><td class="n">8</td></tr>
+<tr><td class="n">B3</td><td>T15</td><td>Public forms, tracking, download, unsubscribe, SMS and payment webhooks set the tenant before any query. <span class="new">added</span> WhatsApp webhook checks the right tenant's app secret (today it takes any tenant's). <span class="new">added</span> <code>/api/paystack/verify/:reference</code> resolves the tenant.</td><td class="n">7</td></tr>
+<tr><td class="n">C1</td><td>T13</td><td><code>seedTenantDefaults</code>: 16 accounts, email templates (existing seeder), SMS templates. Called on tenant sign-up and platform create. Startup seed logs instead of exiting. Backfill script for empty-tenant chart rows.</td><td class="n">7</td></tr>
+<tr><td class="n">C2</td><td>T16</td><td>Socket rooms named by tenant. <code>join:order</code> checks tenant and permission. Remove 14 global <code>io.emit</code>. <span class="new">added</span> Role rooms leak today (order events reach other tenants), and 2 <code>getSocketInstance()?.emit</code> calls are global.</td><td class="n">7</td></tr>
+</table></div>
+<p>Total about 57 hours. Phase B (B1–B3) is one commit series. The full test suite must pass at the end of B3, not between its steps.</p>
+</section>
+
+<section>
+<h2>How it is built and checked</h2>
+<ol>
+<li>The builder does phase A, then phase B, then phase C. I review each phase before the next one starts.</li>
+<li>Each migration runs on a fresh test database and on a copy of the prod dump. I record the time and the count of rows with no tenant (must be 0).</li>
+<li>Prod gets nothing until the M0 pull request is merged and deployed. The migrations only add columns, fill them and add constraints. They do not delete rows.</li>
+<li>After phase C: /simplify, then build, lint, tests, workflow check and a browser check with screenshots.</li>
+</ol>
+</section>
+
+<section>
+<h2>Out of scope (proposed as new tickets)</h2>
+<ul>
+<li>The 66 raw SQL calls (<code>$queryRaw</code>) skip the extension. COD-4 fixes only the ones on public and job paths it touches. A full audit is a separate ticket.</li>
+<li>T17, T18, T19 (rest of COD-3) run after COD-4, as agreed.</li>
+</ul>
+</section>
+
+<section class="decision">
+<h2>Decisions for you</h2>
+<ol>
+<li><b>T08 moves into this stage</b> and runs first. Recommended.</li>
+<li><b>172 rows with no parent</b> (166 super-admin notifications, 6 webhook logs) go to the owner tenant and are listed in a report table. Nothing is deleted. Recommended.</li>
+<li><b>The 8 added defects</b> are fixed inside their tasks. Recommended.</li>
+<li><b>Raw SQL audit</b> becomes a new ticket. Recommended.</li>
+</ol>
+</section>
+</main>

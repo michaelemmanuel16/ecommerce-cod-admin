@@ -1,0 +1,135 @@
+<title>CodAdmin M9 Plan</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&family=JetBrains+Mono:wght@400&display=swap">
+<style>
+/* Layout: one reading column, area cards in a 2x2 grid, plain tables for keep / later */
+:root{
+  --bg:#f6f7f9; --surface:#ffffff; --fg:#15202b; --muted:#5b6673; --line:#dde2e8;
+  --accent:#1f6feb; --accent-soft:#e6efff; --keep:#1a7f37; --keep-soft:#e3f4e8; --later:#9a6700; --later-soft:#fbf1dc;
+  --display:"Space Grotesk",system-ui,sans-serif; --body:"Inter",system-ui,sans-serif; --mono:"JetBrains Mono",ui-monospace,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0f141a; --surface:#171e26; --fg:#e6edf3; --muted:#9aa6b2; --line:#2a343f;
+  --accent:#6ea8ff; --accent-soft:#1b2a40; --keep:#4ac26b; --keep-soft:#163222; --later:#e0b351; --later-soft:#3a2e12; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0f141a; --surface:#171e26; --fg:#e6edf3; --muted:#9aa6b2; --line:#2a343f;
+  --accent:#6ea8ff; --accent-soft:#1b2a40; --keep:#4ac26b; --keep-soft:#163222; --later:#e0b351; --later-soft:#3a2e12; color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font:15px/1.6 var(--body);padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:32px 64px}
+main{max-width:860px;margin:0 auto;display:flex;flex-direction:column;gap:36px}
+h1,h2,h3{font-family:var(--display);text-wrap:balance;margin:0;line-height:1.2}
+h1{font-size:30px} h2{font-size:21px} h3{font-size:16px}
+p{margin:0;max-width:68ch} section{display:flex;flex-direction:column;gap:14px}
+.eyebrow{font:500 12px var(--body);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.stat{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:12px 14px}
+.stat b{display:block;font:600 22px var(--display);font-variant-numeric:tabular-nums}
+.stat span{color:var(--muted);font-size:13px}
+.areas{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.area{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:16px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.area .h{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.area small{color:var(--muted);font-family:var(--mono);font-size:12px;white-space:nowrap}
+.area ul{margin:0;padding-left:18px}
+.flow{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.flow span{background:var(--accent-soft);color:var(--fg);border-radius:6px;padding:6px 10px;font-size:13px}
+.flow i{color:var(--muted);font-style:normal}
+.tbl{overflow-x:auto;background:var(--surface);border:1px solid var(--line);border-radius:8px}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600;color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.05em}
+tr:last-child td{border-bottom:0}
+td.n{font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
+code{font-family:var(--mono);font-size:12.5px}
+.pill{display:inline-block;font-size:12px;font-weight:600;border-radius:999px;padding:2px 9px}
+.keep{background:var(--keep-soft);color:var(--keep)} .later{background:var(--later-soft);color:var(--later)}
+.note{border-left:3px solid var(--accent);background:var(--surface);padding:12px 14px;border-radius:0 8px 8px 0}
+ol{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+@media (max-width:640px){.stats{grid-template-columns:1fr 1fr}.areas{grid-template-columns:1fr}h1{font-size:25px}}
+</style>
+
+<main>
+<header style="display:flex;flex-direction:column;gap:10px">
+  <div class="eyebrow">CodAdmin rebuild · Milestone 9 · 14 Nov 2026</div>
+  <h1>M9: Inbox and messages</h1>
+  <p>M9 gives CodAdmin a full record of customer messages, one inbox for staff, a workflow engine that does not freeze, and one Connections page. Revised 14 Nov after your feedback: reminders, email, workflow triggers, region assignment and inbound webhooks are in. Only bulk send and campaigns wait.</p>
+</header>
+
+<div class="stats">
+  <div class="stat"><b>52</b><span>tasks in the full plan</span></div>
+  <div class="stat"><b>320 h</b><span>likely effort (427 h with buffer)</span></div>
+  <div class="stat"><b>~285 h</b><span>revised scope for approval</span></div>
+  <div class="stat"><b>1 PR</b><span>to <code>develop</code>, stop before merge</span></div>
+</div>
+
+<section>
+  <h2>The four areas</h2>
+  <div class="areas">
+    <div class="area"><div class="h"><h3>1. Messages</h3><small>T01, T04–T15, T30–T36</small></div>
+      <p>Every SMS and WhatsApp message gets a status: sent, delivered, read, failed or replied. Customer replies to any message CodAdmin sent (manual, order confirmation or workflow) land in Conversations. You can reply from there. Also templates and opt-outs.</p></div>
+    <div class="area"><div class="h"><h3>2. Inbox</h3><small>T02, T16–T20, T37–T40</small></div>
+      <p>One feed for alerts, customer replies, @mentions, reminders and team notes on orders. The bell and sidebar count update live. Each person sees only their own items. The owner sees all.</p></div>
+    <div class="area"><div class="h"><h3>3. Workflows</h3><small>T03, T21–T25, T41–T43</small></div>
+      <p>Today a "Wait" step holds a server worker and a restart loses it. M9 moves waits onto the job queue. It adds new triggers, run history, and "Assign by region" as a workflow rule.</p></div>
+    <div class="area"><div class="h"><h3>4. Connections</h3><small>T26–T29, T44–T45</small></div>
+      <p>One page with a card for each connection: SMS, WhatsApp, Email, Paystack, Meta Ads (moved from Settings) and checkout. It also adds incoming order webhooks and an activity log.</p></div>
+  </div>
+</section>
+
+<section>
+  <h2>What "done" looks like for a customer reply</h2>
+  <div class="flow">
+    <span>Order confirmation sent on WhatsApp</span><i>→</i>
+    <span>Customer replies</span><i>→</i>
+    <span>Message marked "replied"</span><i>→</i>
+    <span>Conversation linked to the customer</span><i>→</i>
+    <span>Rep or owner gets an Inbox item</span><i>→</i>
+    <span>Reply from Conversations</span>
+  </div>
+  <p>YES and NO still auto-confirm or flag the order, as M7 built. Any other text opens a conversation and does not change the order.</p>
+</section>
+
+<section>
+  <h2>Revised scope for approval</h2>
+  <p class="note">Revised after your feedback. Reps are coming soon, other 3PLs may cover other regions, email is wanted now, and the Magic Groove quiz already uses an inbound order webhook. A second check moved more tasks back in: SMS delivery reports, notes on the order drawer, opt-outs and the old template clean-up.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>Build now</th><th>Why</th><th style="text-align:right">Hours</th></tr></thead>
+    <tbody>
+      <tr><td><span class="pill keep">Keep</span> Message status and replies, Conversations page, reply from the app, message log and tiles (T01, T04–T08, T14–T15, T30–T31)</td><td>This is the core of M9. You see which customers replied and you answer them in one place.</td><td class="n">59</td></tr>
+      <tr><td><span class="pill keep">Keep</span> All templates: WhatsApp, SMS and email in one list; remove the old template screen (T09, T34)</td><td>WhatsApp replies after 24 hours need an approved template. Email needs its own templates.</td><td class="n">15</td></tr>
+      <tr><td><span class="pill keep">Keep</span> Email as a real channel (email adapter in T04, SMTP fields and test in T27)</td><td>You asked for email now. The app already has a Resend and SMTP sender. You must verify a sending domain in DNS.</td><td class="n">in T04, T27</td></tr>
+      <tr><td><span class="pill keep">Keep</span> Inbox feed, bell, team notes with @mention, order drawer block (T02, T16–T17, T19, T36–T38)</td><td>One place for alerts and replies. Notes and reminders show on each order.</td><td class="n">47</td></tr>
+      <tr><td><span class="pill keep">Keep</span> Reminders, rep inbox, agent inbox events, notification settings (T18, T20, T39, T40)</td><td>Ready on day one when you hire reps. M10 (agent app) also needs the agent events.</td><td class="n">19</td></tr>
+      <tr><td><span class="pill keep">Keep</span> Opt-outs and unsubscribe page (T10, T35)</td><td>Workflows and email send messages without a person. A customer who replied STOP or unsubscribed must be skipped.</td><td class="n">11</td></tr>
+      <tr><td><span class="pill keep">Keep</span> Full workflow engine: wait on the queue, triggers, "Assign to" by region, run history, builder (T03, T21–T25, T41–T43)</td><td>Example: Logiswift delivers only in Greater Accra; another 3PL or agent gets Ashanti. Orders from other regions wait for you.</td><td class="n">59</td></tr>
+      <tr><td><span class="pill keep">Keep</span> Connections page, settings backends, inbound order webhooks, CSV card (T26–T29, T44–T45)</td><td>The Magic Groove quiz already sends orders through a webhook. SMS delivery reports need the report URL in T27.</td><td class="n">42</td></tr>
+      <tr><td><span class="pill keep">Keep</span> Tests, /simplify, full checks, browser check, owner review (T46–T52)</td><td>The same close-out steps as every milestone.</td><td class="n">35</td></tr>
+    </tbody>
+  </table></div>
+  <div class="tbl"><table>
+    <thead><tr><th>Park for later (backlog)</th><th>Why it can wait</th><th style="text-align:right">Hours</th></tr></thead>
+    <tbody>
+      <tr><td><span class="pill later">Later</span> Bulk send, campaigns, scheduled bulk sends, bulk email composer (T11–T13, T32–T33)</td><td>Only needed to broadcast to many past customers at once. Single messages, workflow messages and email still work. The Bulk send tab and button stay on screen with a "Coming soon" label and do nothing when clicked (about 1 h, inside T30).</td><td class="n">35</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section>
+  <h2>How the build runs</h2>
+  <ol>
+    <li>You approve the scope. I rewrite <code>docs/plan/M9.md</code> to the approved list.</li>
+    <li>I create the branch <code>feature/m9-inbox-and-messages</code> from <code>develop</code>.</li>
+    <li>Up to 3 Sonnet builders work in parallel in worktrees, the same set-up as M8. Only lane A changes the database schema.</li>
+    <li>I review each lane and merge it into the branch.</li>
+    <li>At the end: /simplify, /cso, /qa, CI green and a browser check. The check includes a real WhatsApp test from your phone.</li>
+    <li>I open the PR to <code>develop</code> and stop. You review it on staging before any merge.</li>
+  </ol>
+</section>
+
+<section>
+  <h2>Questions for you</h2>
+  <ol>
+    <li><b>Approve the scope?</b> Everything in the keep table, about 285 h. Only bulk send and campaigns wait.</li>
+    <li><b>Bulk send.</b> Answered: parked. The tab and button show "Coming soon".</li>
+    <li><b>Linear.</b> The free issue limit is full. Should I track M9 tasks in <code>progress.md</code> and the plan file only, or will you free some space in Linear?</li>
+  </ol>
+</section>
+</main>
