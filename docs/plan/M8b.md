@@ -8,7 +8,8 @@
 - **Owner of every task:** builder, with Opus review, except T00 (owner).
 - **Size key:** XS = 2 h, S = 3 to 4 h, M = 5 to 6 h, L = 7 to 8 h.
 - **Working rules:** `codadmin/CLAUDE.md` applies. `npx prisma generate` before `tsc`. Apply each migration by hand to `ecommerce_cod_test`. Jest with `--runInBand --forceExit`. Each task's tests are in its done criteria.
-- **Effort:** about 53 h (the design's first 35–40 h left out the backfill, Meta setup, milestone checks and parity week).
+- **Scope change (owner, 2026-11-28):** T00 is optional (owner may add hidden fields to own WordPress/quiz forms; not a blocker). T03 cancelled: no backfill of any kind, new orders only. T00 cancelled (owner, 2026-11-28). Webhook tracking (T02 intake, T05 dropdown) stays: it serves any user who imports orders by webhook. T14 runs after the deploy. T12 dropped (owner, 2026-11-28): the data-sharing sentence goes in the owner's own terms and conditions, not on the CodAdmin form. Effort now about 51 h.
+- **Effort (original):** about 53 h (the design's first 35–40 h left out the backfill, Meta setup, milestone checks and parity week).
 
 ## Tasks
 
@@ -40,4 +41,4 @@ T01 schema ─┬─> T02 capture ─> T03 backfill
 
 - First shippable slice: T01, T02, T04, T06, T07 (OrderDelivered reaches Meta).
 - Schema only in T01. After T01, up to 3 builders run T02, T04, T05 in parallel.
-- Blocked by T00 (where the main PDP form lives). T08 needs the owner's OK before it changes Meta.
+- T00 no longer blocks (2026-11-28). T08 needs the owner's OK before it changes Meta.
