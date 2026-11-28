@@ -545,6 +545,89 @@ describe('WebhookService', () => {
       expect(result.pagination.pages).toBe(1);
     });
   });
+
+  describe('tracking form (COD-200)', () => {
+    const baseCreate = {
+      name: 'Goshop', url: 'https://example.com/webhook', secret: 'secret-key-1234567890',
+      fieldMapping: { customerPhone: 'phone_number' },
+    };
+    const formRow = { id: 7, name: 'Main form', pixelConfig: { facebookPixelId: '123456789', metaCapiAccessToken: 'SECRET-TOKEN' } };
+
+    it('rejects a form that is not in the current tenant with 400', async () => {
+      // the tenant extension scopes findFirst, so another tenant's form id finds nothing
+      prismaMock.checkoutForm.findFirst.mockResolvedValue(null);
+      prismaMock.webhookConfig.findUnique.mockResolvedValue({ id: 1, secret: 'x'.repeat(16), headers: {} } as any);
+
+      await expect(webhookService.createWebhook({ ...baseCreate, trackingFormId: 99 }))
+        .rejects.toMatchObject({ statusCode: 400, message: 'Checkout form not found' });
+      await expect(webhookService.updateWebhook(1, { trackingFormId: 99 }))
+        .rejects.toMatchObject({ statusCode: 400, message: 'Checkout form not found' });
+      expect(prismaMock.webhookConfig.create).not.toHaveBeenCalled();
+      expect(prismaMock.webhookConfig.update).not.toHaveBeenCalled();
+    });
+
+    it('rejects a trackingFormId that is not a number or null', async () => {
+      prismaMock.webhookConfig.findUnique.mockResolvedValue({ id: 1, secret: 'x'.repeat(16), headers: {} } as any);
+      await expect(webhookService.updateWebhook(1, { trackingFormId: '7' as any }))
+        .rejects.toMatchObject({ statusCode: 400, errorCode: 'INVALID_TRACKING_FORM' });
+    });
+
+    it('saves a form of this tenant on create', async () => {
+      prismaMock.checkoutForm.findFirst.mockResolvedValue({ id: 7 } as any);
+      prismaMock.webhookConfig.create.mockResolvedValue({ id: 1, ...baseCreate, trackingFormId: 7, trackingForm: formRow } as any);
+
+      await webhookService.createWebhook({ ...baseCreate, trackingFormId: 7 });
+
+      expect(prismaMock.checkoutForm.findFirst).toHaveBeenCalledWith({ where: { id: 7 }, select: { id: true } });
+      expect((prismaMock.webhookConfig.create.mock.calls[0][0] as any).data.trackingFormId).toBe(7);
+    });
+
+    it('null clears the link on update without a form lookup', async () => {
+      prismaMock.webhookConfig.findUnique.mockResolvedValue({ id: 1, secret: 'x'.repeat(16), headers: {} } as any);
+      prismaMock.webhookConfig.update.mockResolvedValue({ id: 1, secret: 'x'.repeat(16), headers: {}, trackingFormId: null, trackingForm: null } as any);
+
+      const result = await webhookService.updateWebhook(1, { trackingFormId: null });
+
+      expect((prismaMock.webhookConfig.update.mock.calls[0][0] as any).data.trackingFormId).toBeNull();
+      expect(prismaMock.checkoutForm.findFirst).not.toHaveBeenCalled();
+      expect(result.trackingForm).toBeNull();
+    });
+
+    it('leaves the link alone when trackingFormId is not sent', async () => {
+      prismaMock.webhookConfig.findUnique.mockResolvedValue({ id: 1, secret: 'x'.repeat(16), headers: {} } as any);
+      prismaMock.webhookConfig.update.mockResolvedValue({ id: 1, secret: 'x'.repeat(16), headers: {}, trackingForm: null } as any);
+
+      await webhookService.updateWebhook(1, { name: 'Renamed' });
+
+      expect((prismaMock.webhookConfig.update.mock.calls[0][0] as any).data).not.toHaveProperty('trackingFormId');
+    });
+
+    it('reads return id, name and pixel id, never the token', async () => {
+      const row = { id: 1, secret: 'x'.repeat(16), headers: {}, trackingFormId: 7, trackingForm: formRow };
+      prismaMock.webhookConfig.findMany.mockResolvedValue([row] as any);
+      prismaMock.webhookConfig.findUnique.mockResolvedValue(row as any);
+
+      const list = await webhookService.getAllWebhooks();
+      const one = await webhookService.getWebhookById(1);
+
+      for (const w of [list[0], one]) {
+        expect(w.trackingForm).toEqual({ id: 7, name: 'Main form', facebookPixelId: '123456789' });
+        expect(JSON.stringify(w)).not.toContain('SECRET-TOKEN');
+      }
+      // the query selects only id, name and pixelConfig of the form
+      expect((prismaMock.webhookConfig.findMany.mock.calls[0][0] as any).include.trackingForm)
+        .toEqual({ select: { id: true, name: true, pixelConfig: true } });
+    });
+
+    it('shows a null pixel id when the form has no pixel set', async () => {
+      const row = { id: 1, secret: 'x'.repeat(16), headers: {}, trackingForm: { id: 8, name: 'Bare', pixelConfig: null } };
+      prismaMock.webhookConfig.findUnique.mockResolvedValue(row as any);
+
+      const one = await webhookService.getWebhookById(1);
+
+      expect(one.trackingForm).toEqual({ id: 8, name: 'Bare', facebookPixelId: null });
+    });
+  });
 });
 
 describe('WebhookService ad data capture (M8b)', () => {

@@ -11,6 +11,8 @@ export interface Webhook {
   apiKey?: string;
   productId?: number; // Foreign key to Product (nullable for backward compat)
   productName?: string; // Product name (populated from relation)
+  trackingFormId?: number | null; // Checkout form whose Meta pixel and token the webhook's orders use
+  trackingForm?: { id: number; name: string; facebookPixelId: string | null } | null;
   isActive: boolean;
   fieldMapping: Record<string, string>;
   headers?: Record<string, string>;
@@ -50,6 +52,7 @@ export interface WebhookFormData {
   secret: string;
   apiKey?: string;
   productId: number; // Required: which product this webhook is for
+  trackingFormId?: number | null; // null clears the link
   isActive: boolean;
   fieldMapping: Record<string, string>;
   headers?: Record<string, string>;

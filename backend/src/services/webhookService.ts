@@ -44,6 +44,35 @@ const toApi = <T extends { secret?: string | null; headers?: unknown }>(config: 
   headers: maskHeaders(config.headers),
 });
 
+/** Read shape of the linked tracking form: id, name and pixel id only. The CAPI token is never selected. */
+const TRACKING_FORM_SELECT = { select: { id: true, name: true, pixelConfig: true } } as const;
+
+/** The linked form as the API shows it: pixel id read from pixelConfig, no token. */
+const withTrackingForm = <T extends { trackingForm?: { id: number; name: string; pixelConfig: unknown } | null }>(config: T) => {
+  const { trackingForm, ...rest } = config;
+  return {
+    ...rest,
+    trackingForm: trackingForm
+      ? {
+          id: trackingForm.id,
+          name: trackingForm.name,
+          facebookPixelId: (trackingForm.pixelConfig as { facebookPixelId?: string } | null)?.facebookPixelId ?? null,
+        }
+      : null,
+  };
+};
+
+/** A tracking form id must be a whole number or null, and the form must exist in the current tenant. */
+async function checkTrackingForm(trackingFormId: unknown): Promise<number | null> {
+  if (trackingFormId === null) return null;
+  if (typeof trackingFormId !== 'number' || !Number.isInteger(trackingFormId)) {
+    throw new AppError('trackingFormId must be a checkout form id or null.', 400, 'INVALID_TRACKING_FORM');
+  }
+  const form = await prisma.checkoutForm.findFirst({ where: { id: trackingFormId }, select: { id: true } });
+  if (!form) throw new AppError('Checkout form not found', 400);
+  return form.id;
+}
+
 /** Headers to store: names and values must be text. A value that is the mask of the stored one is kept as stored. */
 function cleanHeaders(input: unknown, stored: unknown): Record<string, string> {
   if (input === null || typeof input !== 'object' || Array.isArray(input)) {
@@ -159,6 +188,8 @@ interface CreateWebhookData {
   requireSignature?: boolean;
   apiKey?: string;
   productId?: number;
+  /** Checkout form whose Meta pixel and token this webhook's orders use. Null clears it. */
+  trackingFormId?: number | null;
   fieldMapping: Record<string, string>;
   headers?: Record<string, string>;
 }
@@ -197,11 +228,12 @@ export class WebhookService {
             name: true,
             sku: true
           }
-        }
+        },
+        trackingForm: TRACKING_FORM_SELECT
       }
     });
 
-    return webhooks.map(toApi);
+    return webhooks.map((w) => toApi(withTrackingForm(w)));
   }
 
   /**
@@ -210,6 +242,7 @@ export class WebhookService {
   async createWebhook(data: CreateWebhookData) {
     checkSecret(data.secret);
     const headers = data.headers === undefined ? {} : cleanHeaders(data.headers, {});
+    const trackingFormId = data.trackingFormId === undefined ? undefined : await checkTrackingForm(data.trackingFormId);
 
     const webhook = await prisma.webhookConfig.create({
       data: {
@@ -219,11 +252,13 @@ export class WebhookService {
         requireSignature: data.requireSignature ?? false,
         apiKey: data.apiKey,
         productId: data.productId,
+        trackingFormId,
         fieldMapping: data.fieldMapping,
         headers,
       },
       include: {
-        product: true
+        product: true,
+        trackingForm: TRACKING_FORM_SELECT
       }
     });
 
@@ -233,7 +268,7 @@ export class WebhookService {
       productId: webhook.productId
     });
 
-    return toApi(webhook);
+    return toApi(withTrackingForm(webhook));
   }
 
   /**
@@ -251,6 +286,7 @@ export class WebhookService {
             sku: true
           }
         },
+        trackingForm: TRACKING_FORM_SELECT,
         logs: {
           orderBy: { processedAt: 'desc' },
           take: 10
@@ -262,7 +298,7 @@ export class WebhookService {
       throw new AppError('Webhook not found', 404);
     }
 
-    return toApi(webhook);
+    return toApi(withTrackingForm(webhook));
   }
 
   /**
@@ -288,6 +324,7 @@ export class WebhookService {
       data.secret = checkSecret(updateData.secret);
     }
     if (updateData.headers !== undefined) data.headers = cleanHeaders(updateData.headers, webhook.headers);
+    if (updateData.trackingFormId !== undefined) data.trackingFormId = await checkTrackingForm(updateData.trackingFormId);
 
     const updated = await prisma.webhookConfig.update({
       where: { id: webhookId },
@@ -299,12 +336,13 @@ export class WebhookService {
             name: true,
             sku: true
           }
-        }
+        },
+        trackingForm: TRACKING_FORM_SELECT
       }
     });
 
     logger.info('Webhook configuration updated', { webhookId });
-    return toApi(updated);
+    return toApi(withTrackingForm(updated));
   }
 
   /**
