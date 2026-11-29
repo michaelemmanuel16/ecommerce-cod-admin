@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { defineTool, registerToolDef } from './registry';
+import { moneyFormatter } from './previewText';
 import { partnerPayoutSchema } from '../validators/partnerPayoutSchema';
 import { previewPartnerPayout, recordPartnerPayout } from '../services/partnerSettlementService';
 
@@ -34,9 +35,10 @@ registerToolDef(defineTool({
         after: { partnerId: input.partnerId, reference: input.reference, alreadyRecorded: true },
       };
     }
-    const held = Number(p.heldAsUnapplied) > 0 ? ` ${p.heldAsUnapplied} ${p.currency} matches no open collection and is held as unapplied.` : '';
+    const fmt = await moneyFormatter();
+    const held = Number(p.heldAsUnapplied) > 0 ? ` ${fmt(p.heldAsUnapplied)} matches no open collection and is held as unapplied.` : '';
     return {
-      summary: `Record payout "${input.reference}" from ${p.partnerName}: ${p.payoutAmount} ${p.currency}. ${p.matchedLines.length} of ${input.lines.length} lines match an order (net ${p.matchedNet} ${p.currency}); ${p.unmatchedLines.length} do not (net ${p.unmatchedNet} ${p.currency}). ${p.appliedToCollections} ${p.currency} clears open collections.${held}`,
+      summary: `Record payout "${input.reference}" from ${p.partnerName}: ${fmt(p.payoutAmount)}. ${p.matchedLines.length} of ${input.lines.length} lines match an order (net ${fmt(p.matchedNet)}); ${p.unmatchedLines.length} do not (net ${fmt(p.unmatchedNet)}). ${fmt(p.appliedToCollections)} clears open collections.${held}`,
       before: { matchedOrdersOpenCash: p.matchedOrdersOpenCash },
       after: {
         partnerId: input.partnerId, reference: input.reference, payoutAmount: p.payoutAmount,

@@ -13,6 +13,7 @@ import '../../tools';
 import { clearAuthCache, disconnectPrisma } from '../../mcp/auth';
 import { confirm, reject, STALE_REASON } from '../../services/aiActionService';
 import { createTwoTenants, TwoTenants } from './helpers/twoTenants';
+import { expectPlainPreview } from './helpers/plainPreview';
 import { agentOf } from './helpers/aiAgent';
 import { cacheOf, levelAt, stockUp } from './helpers/stock';
 
@@ -37,6 +38,7 @@ async function propose(tool: string, input: Record<string, unknown>) {
   const agent = await keeper();
   const res = await runTool(tool as never, input, agent.ctx);
   if (res.status !== 'proposed') throw new Error(`expected proposed, got ${res.status}: ${JSON.stringify(res)}`);
+  expectPlainPreview(tool, res.preview);
   return { ...agent, actionId: res.actionId, preview: res.preview as { summary: string; before: any[]; after: any[] } };
 }
 
@@ -69,8 +71,9 @@ describe('stock_adjust', () => {
     const level0 = await levelAt(store, productId);
     const moves0 = await movements('adjustment');
     const { actionId, preview } = await propose('stock_adjust', input(level0 - 7));
-    expect(preview.before).toEqual([expect.objectContaining({ locationId: store, quantity: level0 })]);
-    expect(preview.after).toEqual([expect.objectContaining({ locationId: store, quantity: level0 - 7 })]);
+    // Words, not ids: "100 <product> at Main store"
+    expect(preview.before).toEqual([expect.stringMatching(new RegExp(`^${level0} .* at Main store$`))]);
+    expect(preview.after).toEqual([expect.stringMatching(new RegExp(`^${level0 - 7} .* at Main store$`))]);
     expect(preview.summary).toContain(`from ${level0} to ${level0 - 7}`);
     expect(await levelAt(store, productId)).toBe(level0);
     expect(await movements('adjustment')).toBe(moves0);
@@ -132,8 +135,8 @@ describe('stock_allocate', () => {
     const esi0 = await levelAt(esi, productId);
     const moves0 = await movements('allocation');
     const { actionId, preview, ctx } = await propose('stock_allocate', input(10));
-    expect(preview.before).toEqual([expect.objectContaining({ locationId: store, quantity: level0 }), expect.objectContaining({ locationId: esi, quantity: esi0 })]);
-    expect(preview.after).toEqual([expect.objectContaining({ locationId: store, quantity: level0 - 10 }), expect.objectContaining({ locationId: esi, quantity: esi0, inTransit: 10 })]);
+    expect(preview.before).toEqual([expect.stringMatching(new RegExp(`^${level0} .* at Main store$`)), expect.stringMatching(new RegExp(`^${esi0} .* at esi agent$`))]);
+    expect(preview.after).toEqual([expect.stringMatching(new RegExp(`^${level0 - 10} .* at Main store$`)), expect.stringMatching(new RegExp(`^${esi0} .* at esi agent, 10 in transit$`))]);
     expect(await levelAt(store, productId)).toBe(level0);
     expect(await movements('allocation')).toBe(moves0);
 
@@ -199,7 +202,7 @@ describe('stock_transfer', () => {
     const esi0 = await levelAt(esi, productId);
     const moves0 = await movements('agent_transfer');
     const { actionId, preview } = await propose('stock_transfer', input(4));
-    expect(preview.after[0]).toMatchObject({ locationId: kofi, quantity: kofi0 - 4 });
+    expect(preview.after[0]).toMatch(new RegExp(`^${kofi0 - 4} .* at kofi agent$`));
     expect(await levelAt(kofi, productId)).toBe(kofi0);
 
     const results = await Promise.allSettled([confirm(pair.a.id, actionId, APP()), confirm(pair.a.id, actionId, APP())]);

@@ -198,10 +198,10 @@ describe('F6: the status preview shows everything the call does', () => {
     expect(preview.summary).toContain('delivered on 2026-11-20');
     expect(preview.summary).toContain('runs order workflows');
     expect(preview.summary).toContain('Signed by Ama');
-    expect(preview.after).toMatchObject({ status: 'delivered', deliveryDate: '2026-11-20', runWorkflows: true, notes: 'Signed by Ama' });
+    expect(preview.after).toMatchObject({ Status: 'Delivered', 'Delivery date': '2026-11-20', 'Run workflows': 'Yes', Notes: 'Signed by Ama' });
     // A plain move shows none of them
     const plain = await runTool('orders_update_status', { orderId: id, status: 'failed_delivery' }, who.ctx);
-    expect((plain as { preview: { after: object } }).preview.after).not.toHaveProperty('deliveryDate');
+    expect((plain as { preview: { after: object } }).preview.after).not.toHaveProperty('Delivery date');
   });
 });
 

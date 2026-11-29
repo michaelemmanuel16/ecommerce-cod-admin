@@ -13,6 +13,7 @@ import { clearAuthCache, disconnectPrisma } from '../../mcp/auth';
 import { confirm, STALE_REASON } from '../../services/aiActionService';
 import { seedTenantDefaults } from '../../services/tenantDefaultsService';
 import { createTenant, deleteTenantRows, mkUser } from './helpers/twoTenants';
+import { expectPlainPreview } from './helpers/plainPreview';
 import { agentOf } from './helpers/aiAgent';
 import { runConfirmed } from './helpers/directWrite';
 import { levelAt, stockUp } from './helpers/stock';
@@ -41,6 +42,7 @@ async function propose(tool: 'shipment_create' | 'shipment_receive', input: unkn
   const who = agent ?? (await stockKeeper());
   const res = await runTool(tool, input, who.ctx);
   if (res.status !== 'proposed') throw new Error(`expected proposed, got ${res.status}: ${(res as any).error}`);
+  expectPlainPreview(tool, res.preview);
   return { ...who, actionId: res.actionId, preview: res.preview };
 }
 
@@ -75,8 +77,8 @@ describe('shipment_create', () => {
     const before = await shipmentCount();
     const { actionId, preview } = await propose('shipment_create', CREATE());
     expect(await shipmentCount()).toBe(before);
-    expect(preview.summary).toContain('8700.00');
-    expect(preview.after).toMatchObject({ quantity: 300, totalCost: '8700.00', landedCostPerUnit: '29.00' });
+    expect(preview.summary).toContain('GH₵8,700');
+    expect(preview.after).toMatchObject({ Quantity: 300, 'Total cost': 'GH₵8,700', 'Landed cost per unit': 'GH₵29' });
     expect(await prismaBase.aiAction.findUniqueOrThrow({ where: { id: actionId } })).toMatchObject({ tool: 'shipment_create', status: 'proposed' });
   });
 
@@ -127,7 +129,7 @@ describe('shipment_receive', () => {
     expect(await movementsOf(id)).toBe(0);
     expect((await prismaBase.inventoryShipment.findUniqueOrThrow({ where: { id } })).status).toBe('pending');
     expect(preview.summary).toContain('Receive 288 of 300 Copybook set into Swift 3PL');
-    expect(preview.after).toMatchObject({ status: 'received', counted: 288, short: 12, landedCostPerUnit: '30.21', totalCostStore: '8700.00', claimAmount: '324.00' });
+    expect(preview.after).toMatchObject({ Status: 'Received', Counted: 288, Short: 12, 'Landed cost per unit': 'GH₵30.21', 'Total cost in store currency': 'GH₵8,700', 'Claim amount': 'GH₵324' });
 
     const swiftBefore = await levelAt(swift, productId);
     const res = await confirm(tenantA, actionId, { id: ownerA.id, channel: 'app' });

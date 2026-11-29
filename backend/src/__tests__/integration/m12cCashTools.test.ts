@@ -15,6 +15,7 @@ import { confirm, STALE_REASON } from '../../services/aiActionService';
 import { seedTenantDefaults } from '../../services/tenantDefaultsService';
 import { createTenant, deleteTenantRows, mkUser } from './helpers/twoTenants';
 import { mkCustomer, mkDeliveredOrder, mkPartner, SettlementWorld } from './helpers/settlementFixtures';
+import { expectPlainPreview } from './helpers/plainPreview';
 import { agentOf } from './helpers/aiAgent';
 
 jest.setTimeout(180_000);
@@ -44,6 +45,7 @@ async function propose(tool: 'collection_verify' | 'deposit_create' | 'partner_p
   const who = await agent(roleName);
   const res = await runTool(tool, input, who.ctx);
   if (res.status !== 'proposed') throw new Error(`expected proposed, got ${res.status}: ${(res as any).error}`);
+  expectPlainPreview(tool, res.preview);
   return { ...who, actionId: res.actionId, preview: res.preview };
 }
 
@@ -72,10 +74,10 @@ describe('collection_verify', () => {
     expect(await balanceOf(partnerId)).toBe(400);
     const c = await collectionOf(orders[0]);
     const { preview, actionId } = await propose('collection_verify', { collectionId: c.id });
-    expect(preview.summary).toContain(`Verify collection ${c.id} (order ${orders[0]}) from cvkofi T: 200.00`);
-    expect(preview.summary).toContain('Their cash held goes from 400.00 to 200.00');
-    expect(preview.before).toEqual({ status: 'draft', cashHeld: '400.00' });
-    expect(preview.after).toMatchObject({ status: 'reconciled', cashHeld: '200.00', amount: '200.00', partnerId });
+    expect(preview.summary).toContain(`Verify collection ${c.id} (order ${orders[0]}) from cvkofi T: GH₵200`);
+    expect(preview.summary).toContain('Their cash held goes from GH₵400 to GH₵200');
+    expect(preview.before).toEqual({ Status: 'Draft', 'Cash held': 'GH₵400' });
+    expect(preview.after).toEqual({ Status: 'Reconciled', 'Cash held': 'GH₵200', Amount: 'GH₵200' });
     expect((await collectionOf(orders[0])).status).toBe('draft');
     expect(await balanceOf(partnerId)).toBe(400);
     expect(await prismaBase.aiAction.findUniqueOrThrow({ where: { id: actionId } })).toMatchObject({ tool: 'collection_verify', status: 'proposed' });
@@ -146,12 +148,12 @@ describe('deposit_create', () => {
     const { partnerId } = await mkPartnerWithCash('dpkofi', 2);
     const input = DEPOSIT(partnerId);
     const { preview } = await propose('deposit_create', input);
-    expect(preview.summary).toContain('Record and verify a bank transfer deposit of 300.00');
+    expect(preview.summary).toContain('Record and verify a bank transfer deposit of GH₵300');
     expect(preview.summary).toContain('from dpkofi T');
-    expect(preview.summary).toContain('Their cash held goes from 400.00 to 100.00');
+    expect(preview.summary).toContain('Their cash held goes from GH₵400 to GH₵100');
     expect(preview.summary).toContain('It clears 1 open collection.');
-    expect(preview.before).toEqual({ cashHeld: '400.00' });
-    expect(preview.after).toMatchObject({ status: 'verified', cashHeld: '100.00', coversOpenCollections: '300.00', excess: '0.00' });
+    expect(preview.before).toEqual({ 'Cash held': 'GH₵400' });
+    expect(preview.after).toMatchObject({ Status: 'Verified', 'Cash held': 'GH₵100', 'Covers open collections': 'GH₵300', Excess: 'GH₵0' });
     expect(await prismaBase.agentDeposit.count({ where: { agentId: partnerId } })).toBe(0);
     expect(await balanceOf(partnerId)).toBe(400);
   });
@@ -263,15 +265,14 @@ describe('partner_payout_record: the full preview', () => {
       ],
     };
     const { preview, actionId } = await propose('partner_payout_record', input);
-    expect(preview.summary).toContain('from pvkofi T: 200.00');
-    expect(preview.summary).toContain('1 of 2 lines match an order (net 200.00');
-    expect(preview.summary).toContain('1 do not (net 200.00');
+    expect(preview.summary).toContain('from pvkofi T: GH₵200');
+    expect(preview.summary).toContain('1 of 2 lines match an order (net GH₵200');
+    expect(preview.summary).toContain('1 do not (net GH₵200');
     // The open cash of the orders the lines match (one of the two)
-    expect(preview.before).toEqual({ matchedOrdersOpenCash: '200.00' });
+    expect(preview.before).toEqual({ 'Open cash on the matched orders': 'GH₵200' });
+    // The lines show as counts (the owner reads the summary for the detail); ids and the partner's raw refs stay out of the card
     expect(preview.after).toMatchObject({
-      matchedLines: [{ externalOrderRef: `#${orders[0]}`, orderId: orders[0], expAmount: '200.00', charge: '0.00' }],
-      unmatchedLines: [{ externalOrderRef: 'NOPE-1', expAmount: '200.00', charge: '0.00', reason: 'No order matches this line' }],
-      matchedNet: '200.00', unmatchedNet: '200.00', appliedToCollections: '200.00', heldAsUnapplied: '0.00',
+      'Matched lines': '1', 'Unmatched lines': '1', 'Matched net': 'GH₵200', 'Unmatched net': 'GH₵200', 'Applied to collections': 'GH₵200', 'Held as unapplied': 'GH₵0',
     });
     expect(await prismaBase.partnerSettlement.count({ where: { partnerId } })).toBe(0);
     expect(await balanceOf(partnerId)).toBe(400);
@@ -311,8 +312,8 @@ describe('orders_update_status: the accounting effect of leaving delivered', () 
     const partner = await mkPartner(tenantA, 'rvkofi');
     const orderId = await mkDeliveredOrder(world, partner.id, 200);
     const { preview } = await propose('orders_update_status', { orderId, status: 'returned' }, 'Stock keeper');
-    expect(preview.summary).toBe(`Move order ${orderId} from "delivered" to "returned". Reverses the 200.00 revenue entry and puts the stock back.`);
-    expect(preview.after).toMatchObject({ accounting: { revenue: 'reverse', amount: '200.00', stock: 'back' } });
+    expect(preview.summary).toBe(`Move order ${orderId} from delivered to returned. Reverses the GH₵200 revenue entry and puts the stock back.`);
+    expect(preview.after).toEqual({ Status: 'Returned' });
     expect((await prismaBase.order.findUniqueOrThrow({ where: { id: orderId } })).status).toBe('delivered');
   });
 });

@@ -7,6 +7,7 @@ import * as Money from '../utils/money';
 import orderService from '../services/orderService';
 import { deliveredRevenue } from '../services/kpi/revenue';
 import { rates } from '../services/kpi/rates';
+import { andList, moneyFormatter, words } from './previewText';
 import { cursorId, dateRangeOut, idField, limitField, moneyField, nextCursorOf, periodField, requesterOf, storeRange, withCurrency, ymdField, ymdToUtcDate } from './shared';
 
 /**
@@ -128,12 +129,13 @@ registerToolDef(defineTool({
     });
     if (!move.changed) {
       return {
-        summary: `Order ${input.orderId} is already "${input.status}". No change.`,
+        summary: `Order ${input.orderId} is already ${words(input.status)}. No change.`,
         before: { status: existing.status },
         after: { status: existing.status },
       };
     }
-    const { revenue, amount, stock } = move.accounting;
+    const { revenue, stock } = move.accounting;
+    const amount = (await moneyFormatter())(move.accounting.amount);
     const effect = revenue === 'post' ? ` Posts revenue of ${amount} to the ledger and takes the stock out; payment status becomes collected.`
       : revenue === 'reverse' ? ` Reverses the ${amount} revenue entry and puts the stock back.`
       : stock === 'out' ? ' Takes the stock out; payment status becomes collected.'
@@ -145,7 +147,7 @@ registerToolDef(defineTool({
       input.notes ? `saves the note "${input.notes.length > 60 ? `${input.notes.slice(0, 60)}...` : input.notes}"` : null,
     ].filter((x): x is string => x !== null);
     return {
-      summary: `Move order ${input.orderId} from "${move.from}" to "${input.status}"${extras.length ? `, ${extras.join('; ')}` : ''}.${effect}`,
+      summary: `Move order ${input.orderId} from ${words(move.from)} to ${words(input.status)}${extras.length ? `, ${extras.join('; ')}` : ''}.${effect}`,
       before: { status: move.from },
       after: {
         status: input.status, accounting: move.accounting,
@@ -231,6 +233,9 @@ const orderUpdateInput = z.object({
   confirmTotalChange: z.boolean().optional(),
 });
 
+/** A field of the edit in words for the summary: "totalAmount" -> "total", "deliveryState" -> "delivery state". */
+const fieldText = (field: string): string => (field === 'totalAmount' ? 'total' : words(field));
+
 /** The edit's fields: everything but the order id. The service decides which of them may change at the order's status. */
 const editFields = ({ orderId: _orderId, ...fields }: z.infer<typeof orderUpdateInput>) => fields;
 
@@ -258,7 +263,7 @@ registerToolDef(defineTool({
       return { summary: `Order ${input.orderId}: the values are already the same. No change.`, before: {}, after: {} };
     }
     return {
-      summary: `Change ${plan.changed.join(', ')} on order ${input.orderId} (${plan.status.replace(/_/g, ' ')}).`,
+      summary: `Change ${andList(plan.changed.map((f) => `the ${fieldText(f)}`))} on order ${input.orderId}. The order is ${words(plan.status)}.`,
       before: plan.before,
       after: plan.after,
     };

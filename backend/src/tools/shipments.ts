@@ -4,6 +4,7 @@ import { AppError } from '../middleware/errorHandler';
 import * as Money from '../utils/money';
 import * as shipments from '../services/shipmentService';
 import { COUNT_SOURCES } from '../services/stockCountService';
+import { moneyFormatter } from './previewText';
 import { fxRateField, idField, moneyField, QUANTITY_MAX, requesterOf } from './shared';
 
 /**
@@ -41,10 +42,17 @@ registerToolDef(defineTool({
   kind: 'write',
   preview: async (input) => {
     const p = await planOf(input);
+    const fmt = await moneyFormatter();
     const foreign = p.currency !== p.storeCurrency;
     return {
-      summary: `Add a pending shipment of ${p.quantity} x ${p.productName}: total ${p.totalCost} ${p.currency}${foreign ? ` (${p.totalCostStore} ${p.storeCurrency})` : ''}, about ${p.landedCostPerUnit} ${p.storeCurrency} a unit if all arrive. No stock moves until it is received.`,
-      after: p,
+      summary: `Add a pending shipment of ${p.quantity} x ${p.productName}: total ${fmt(p.totalCost, p.currency)}${foreign ? ` (${fmt(p.totalCostStore, p.storeCurrency)})` : ''}, about ${fmt(p.landedCostPerUnit, p.storeCurrency)} a unit if all arrive. No stock moves until it is received.`,
+      // The owner reads the product, the count and the cost; a cost in another currency carries its own code
+      after: {
+        product: p.productName, quantity: p.quantity,
+        totalCost: foreign ? fmt(p.totalCost, p.currency) : p.totalCost,
+        totalCostStore: foreign ? p.totalCostStore : undefined,
+        landedCostPerUnit: p.landedCostPerUnit,
+      },
     };
   },
   // A create-type tool compares its target: the product the shipment is for, and what its cost in store currency depends on (the currency and rate).
@@ -103,9 +111,10 @@ registerToolDef(defineTool({
       };
     }
     const p = await shipments.previewReceive(input.shipmentId, input as shipments.ReceiveInput);
-    const claim = p.short > 0 ? ` ${p.short} short: supplier claim ${p.claimAmount} ${p.storeCurrency}.` : '';
+    const fmt = await moneyFormatter();
+    const claim = p.short > 0 ? ` ${p.short} short: supplier claim ${fmt(p.claimAmount, p.storeCurrency)}.` : '';
     return {
-      summary: `Receive ${p.counted} of ${p.shipped} ${p.productName} into ${p.locationName}. Landed cost ${p.landedCostPerUnit ?? 'none'} ${p.storeCurrency} per counted unit (total ${p.totalCostStore} / ${p.counted}).${claim}`,
+      summary: `Receive ${p.counted} of ${p.shipped} ${p.productName} into ${p.locationName}. Landed cost ${p.landedCostPerUnit ? fmt(p.landedCostPerUnit, p.storeCurrency) : 'none'} per counted unit (total ${fmt(p.totalCostStore, p.storeCurrency)} / ${p.counted}).${claim}`,
       before: { status: current.status, shipped: p.shipped },
       after: { status: 'received', counted: p.counted, short: p.short, landedCostPerUnit: p.landedCostPerUnit, totalCostStore: p.totalCostStore, claimAmount: p.claimAmount, locationId: p.locationId },
     };

@@ -3,6 +3,7 @@ import { defineTool, registerToolDef } from './registry';
 import { EXPENSE_CATEGORIES, EXPENSE_PAID_FROM } from '../config/expenseCategories';
 import financialService, { CLOSED_MONTH_NOTICE, closedBefore } from '../services/financialService';
 import * as Money from '../utils/money';
+import { moneyFormatter } from './previewText';
 import { requesterOf, withCurrency, ymdField, ymdToUtcDate } from './shared';
 
 /**
@@ -37,10 +38,11 @@ registerToolDef(defineTool({
   preview: async (input) => {
     ymdToUtcDate(input.expenseDate, 'expenseDate');
     const amount = Money.toApi(input.amount);
-    return withCurrency({
-      summary: `Record an expense of ${amount}: ${input.category}, "${input.description}", dated ${input.expenseDate}${input.paidFrom ? `, paid from ${input.paidFrom}` : ''}. It posts to the ledger once.${input.expenseDate < closedBefore() ? ` ${CLOSED_MONTH_NOTICE}.` : ''}`,
-      after: { category: input.category, amount, description: input.description, expenseDate: input.expenseDate, paidFrom: input.paidFrom ?? null, source: 'ai' },
-    });
+    const fmt = await moneyFormatter();
+    return {
+      summary: `Record an expense of ${fmt(amount)} for ${input.category.toLowerCase()}, "${input.description}", dated ${input.expenseDate}${input.paidFrom ? `, paid from ${input.paidFrom}` : ''}. It posts to the ledger once.${input.expenseDate < closedBefore() ? ` ${CLOSED_MONTH_NOTICE}.` : ''}`,
+      after: { category: input.category, amount, description: input.description, expenseDate: input.expenseDate, paidFrom: input.paidFrom ?? null },
+    };
   },
   // A create-type tool: the targets are the values it will post, and whether the date falls in a closed month (the P&L then changes).
   staleKey: (input) => ({

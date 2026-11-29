@@ -1,13 +1,13 @@
 import { z } from 'zod';
 import { defineTool, registerToolDef } from './registry';
 import { AppError } from '../middleware/errorHandler';
-import { getCurrency } from '../utils/currency';
 import { isUniqueViolation } from '../utils/prismaErrors';
 import * as Money from '../utils/money';
 import agentReconciliationService from '../services/agentReconciliationService';
 import { loadPartner } from '../services/deliveryPartnerAdminService';
 import { outstandingOf } from '../utils/collectionCash';
 import { fullName } from '../utils/nameUtils';
+import { moneyFormatter } from './previewText';
 import { idField } from './shared';
 
 /**
@@ -41,9 +41,9 @@ registerToolDef(defineTool({
     const outstanding = outstandingOf(c);
     const held = await heldOf(c.agentId);
     if (held.lt(outstanding)) throw new AppError('Verification failed: the collection amount exceeds the partner cash held', 400);
-    const currency = await getCurrency();
+    const fmt = await moneyFormatter();
     return {
-      summary: `Verify collection ${c.id} (order ${c.orderId}) from ${nameOf(c.agent)}: ${Money.toApi(outstanding)} ${currency}. Their cash held goes from ${Money.toApi(held)} to ${Money.toApi(held.minus(outstanding))}. The order's payment status becomes reconciled. No ledger entry: the cash moves when a deposit is verified.`,
+      summary: `Verify collection ${c.id} (order ${c.orderId}) from ${nameOf(c.agent)}: ${fmt(Money.toApi(outstanding))}. Their cash held goes from ${fmt(Money.toApi(held))} to ${fmt(Money.toApi(held.minus(outstanding)))}. The order's payment status becomes reconciled. No ledger entry: the cash moves when a deposit is verified.`,
       before: { status: c.status, cashHeld: Money.toApi(held) },
       after: { status: 'reconciled', cashHeld: Money.toApi(held.minus(outstanding)), amount: Money.toApi(outstanding), partnerId: c.agentId, orderId: c.orderId },
     };
@@ -113,11 +113,11 @@ registerToolDef(defineTool({
       };
     }
     const p = await agentReconciliationService.previewDeposit(input.partnerId, input.amount);
-    const currency = await getCurrency();
+    const fmt = await moneyFormatter();
     const amount = Money.parse(input.amount);
-    const excess = p.excess.gt(0) ? ` ${Money.toApi(p.excess)} is more than their open collections: it is kept as an excess deposit and a Finding is opened.` : '';
+    const excess = p.excess.gt(0) ? ` ${fmt(Money.toApi(p.excess))} is more than their open collections: it is kept as an excess deposit and a Finding is opened.` : '';
     return {
-      summary: `Record and verify a ${input.depositMethod.replace(/_/g, ' ')} deposit of ${Money.toApi(amount)} ${currency} from ${name} (ref ${input.referenceNumber}). Their cash held goes from ${Money.toApi(p.cashHeld)} to ${Money.toApi(p.cashHeld.minus(amount))}. It clears ${p.collectionsCleared} open collection${p.collectionsCleared === 1 ? '' : 's'}. One ledger entry is posted.${excess}`,
+      summary: `Record and verify a ${input.depositMethod.replace(/_/g, ' ')} deposit of ${fmt(Money.toApi(amount))} from ${name} (ref ${input.referenceNumber}). Their cash held goes from ${fmt(Money.toApi(p.cashHeld))} to ${fmt(Money.toApi(p.cashHeld.minus(amount)))}. It clears ${p.collectionsCleared} open collection${p.collectionsCleared === 1 ? '' : 's'}. One ledger entry is posted.${excess}`,
       before: { cashHeld: Money.toApi(p.cashHeld) },
       after: {
         partnerId: input.partnerId, amount: Money.toApi(amount), referenceNumber: input.referenceNumber, status: 'verified',

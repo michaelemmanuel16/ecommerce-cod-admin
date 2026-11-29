@@ -4,6 +4,7 @@ import { NOTE_SUBJECT_TYPES, assertSubjectVisible } from '../services/inbox/subj
 import { assertAssignable, assertDueAtValid, createReminder } from '../services/reminderService';
 import { COMMENT_MAX_LENGTH, addComment } from '../services/threadService';
 import { AppError } from '../middleware/errorHandler';
+import { getStoreTimeZone } from '../services/kpi/dates';
 import { idField, requesterOf } from './shared';
 
 /**
@@ -21,6 +22,9 @@ async function subjectOpen(type: (typeof NOTE_SUBJECT_TYPES)[number] | undefined
   if (!type || !subjectId) return null;
   return visible(assertSubjectVisible(type, subjectId, requesterOf(ctx)));
 }
+
+/** "2 Dec 2026, 09:00" in the store's time zone. */
+const dueText = (iso: string) => new Intl.DateTimeFormat('en-GB', { timeZone: getStoreTimeZone(), day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso));
 
 const personActive = (id: number) => visible(assertAssignable(id));
 
@@ -40,11 +44,12 @@ registerToolDef(defineTool({
   kind: 'write',
   preview: async (input, ctx) => {
     assertDueAtValid(new Date(input.dueAt));
-    await assertAssignable(input.assignedToId);
+    const person = await assertAssignable(input.assignedToId);
     if (input.subjectType && input.subjectId) await assertSubjectVisible(input.subjectType, input.subjectId, requesterOf(ctx));
+    const about = input.subjectType && input.subjectId ? ` about ${input.subjectType} ${input.subjectId}` : '';
     return {
-      summary: `Remind person ${input.assignedToId} on ${input.dueAt}: "${input.note}".`,
-      after: { assignedToId: input.assignedToId, dueAt: input.dueAt, note: input.note, subjectType: input.subjectType ?? null, subjectId: input.subjectId ?? null },
+      summary: `Remind ${person.name} on ${dueText(input.dueAt)}${about}: "${input.note}".`,
+      after: { assignedTo: person.name, dueAt: dueText(input.dueAt), note: input.note },
     };
   },
   // A create-type tool: its targets are the person and the record it points at, and whether each can still receive it.
@@ -80,9 +85,9 @@ registerToolDef(defineTool({
     if (input.body.trim().length === 0) throw new AppError('Write a comment', 400);
     await assertSubjectVisible(input.subjectType, input.subjectId, requesterOf(ctx));
     return {
-      summary: `Add a comment to ${input.subjectType} ${input.subjectId}: "${input.body.length > 120 ? `${input.body.slice(0, 120)}...` : input.body}"` +
-        (input.mentionIds?.length ? ` It notifies person ${input.mentionIds.join(', ')}.` : ''),
-      after: { subjectType: input.subjectType, subjectId: input.subjectId, body: input.body, parentId: input.parentId ?? null, mentionIds: input.mentionIds ?? [] },
+      summary: `Add a comment on ${input.subjectType} ${input.subjectId}: "${input.body.length > 120 ? `${input.body.slice(0, 120)}...` : input.body}"` +
+        (input.mentionIds?.length ? ` It notifies ${input.mentionIds.length === 1 ? '1 person' : `${input.mentionIds.length} people`}.` : ''),
+      after: { comment: input.body },
     };
   },
   staleKey: async (input, ctx) => ({

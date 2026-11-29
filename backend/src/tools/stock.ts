@@ -5,6 +5,7 @@ import { AppError } from '../middleware/errorHandler';
 import { LevelView, levelView } from '../services/stockService';
 import { ADJUST_REASONS, CreateTransferInput, RETURN_REASONS, adjustStock, assertTransferRoute, createTransfer } from '../services/transferService';
 import { idField, QUANTITY_MAX, requesterOf } from './shared';
+import { words } from './previewText';
 
 /**
  * M12-T05: the three stock write tools. Destructive: stock moves are hard to undo, so they always wait for a confirm.
@@ -40,7 +41,7 @@ registerToolDef(defineTool({
     if (view.locationType === 'in_transit') throw new AppError('The in-transit location holds no stock to adjust', 400);
     if (view.onHand === input.newQuantity) throw new AppError('No change', 400);
     return {
-      summary: `Set ${view.productName} at ${view.locationName} from ${view.onHand} to ${input.newQuantity} (${input.reason}).`,
+      summary: `Set the stock of ${view.productName} at ${view.locationName} from ${view.onHand} to ${input.newQuantity}. Reason: ${words(input.reason)}.`,
       before: quantityOf([view]),
       after: [{ ...shown(view), quantity: input.newQuantity }],
     };

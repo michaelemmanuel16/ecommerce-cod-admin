@@ -125,7 +125,7 @@ export function describeValue(v: unknown): string {
   if (v === null || v === undefined || v === '') return '-';
   if (Array.isArray(v)) return v.length === 0 ? '-' : v.map(describeValue).join(', ');
   if (typeof v === 'object') {
-    const parts = Object.entries(v as Record<string, unknown>).map(([k, x]) => `${k.replace(/([A-Z])/g, ' $1').replace(/_/g, ' ').toLowerCase()}: ${describeValue(x)}`);
+    const parts = Object.entries(v as Record<string, unknown>).map(([k, x]) => `${k.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/_/g, ' ').toLowerCase()}: ${describeValue(x)}`);
     return parts.length === 0 ? '-' : parts.join(', ');
   }
   return String(v);

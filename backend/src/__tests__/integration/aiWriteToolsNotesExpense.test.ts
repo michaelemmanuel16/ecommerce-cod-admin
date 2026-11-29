@@ -13,7 +13,8 @@ import '../../tools';
 import { clearAuthCache, disconnectPrisma } from '../../mcp/auth';
 import { confirm, reject, STALE_REASON } from '../../services/aiActionService';
 import { createTwoTenants, TwoTenants } from './helpers/twoTenants';
-import { agentOf } from './helpers/aiAgent';
+import { expectPlainPreview } from './helpers/plainPreview';
+import { agentOf, roleByName } from './helpers/aiAgent';
 
 jest.setTimeout(90_000);
 
@@ -27,7 +28,9 @@ const APP = () => ({ id: ownerUserId, channel: 'app' as const });
 const rowOf = (id: string) => prismaBase.aiAction.findUniqueOrThrow({ where: { id } });
 const auditOf = (actionId: string) => prismaBase.auditLog.findMany({ where: { aiActionId: actionId }, orderBy: { id: 'asc' } });
 const statuses = (rows: Array<{ metadata: unknown }>) => rows.map((a) => (a.metadata as { status: string }).status);
-const keeper = () => agentOf(pair.a.id, { slug: `ntx-${seq++}`, roleName: 'Stock keeper' });
+// D10: every seeded non-admin role runs comment_add and reminder_create at once. A role with the toggle turned back on (an empty no-confirm list) proposes.
+let confirmOnRoleId: number;
+const keeper = () => agentOf(pair.a.id, { slug: `ntx-${seq++}`, roleId: confirmOnRoleId });
 const callRep = () => agentOf(pair.a.id, { slug: `ntx-${seq++}`, roleName: 'Call rep' });
 const commentsOn = () => prismaBase.comment.count({ where: { tenantId: pair.a.id, thread: { subjectType: 'order', subjectId: orderId } } });
 const remindersFor = () => prismaBase.reminder.count({ where: { tenantId: pair.a.id, assignedToId: personId } });
@@ -40,6 +43,7 @@ async function proposeAs(make: typeof keeper, tool: string, input: Record<string
   const agent = await make();
   const res = await runTool(tool as never, input, agent.ctx);
   if (res.status !== 'proposed') throw new Error(`expected proposed, got ${res.status}: ${JSON.stringify(res)}`);
+  expectPlainPreview(tool, res.preview);
   return { ...agent, actionId: res.actionId, preview: res.preview };
 }
 
@@ -48,6 +52,10 @@ beforeAll(async () => {
   orderId = pair.a.ids.order;
   ownerUserId = pair.a.ids.ownerUser;
   personId = pair.a.users.admin.id;
+  const stockKeeper = await roleByName(pair.a.id, 'Stock keeper');
+  confirmOnRoleId = (await prismaBase.role.create({
+    data: { tenantId: pair.a.id, name: 'Stock keeper confirm on', presetRole: stockKeeper.presetRole, permissions: stockKeeper.permissions as object, confirmFreeTools: [] },
+  })).id;
 }, 90_000);
 
 afterAll(async () => {

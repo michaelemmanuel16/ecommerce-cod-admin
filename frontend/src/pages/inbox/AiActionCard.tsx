@@ -3,6 +3,8 @@ import { Button } from '../../components/ui-v2';
 import type { InboxItem } from '../../services/inbox.service';
 import { aiActionOf, describeValue } from './model';
 
+const hasValue = (v: unknown): boolean => describeValue(v) !== '-';
+
 interface Props {
   item: InboxItem;
   /** false when the owner reads everyone's rows (not theirs to decide) or the row is not open: the preview shows, the buttons do not. */
@@ -30,10 +32,13 @@ export function AiActionCard({ item, canDecide, onConfirm, onReject }: Props) {
   return (
     <div className="aiact" data-testid="ai-action">
       <p className="aisum">{action.summary}</p>
-      <dl className="aidiff">
-        <div><dt>Before</dt><dd>{describeValue(action.before)}</dd></div>
-        <div><dt>After</dt><dd>{describeValue(action.after)}</dd></div>
-      </dl>
+      {/* B1 (M12-T15): a side with nothing to show (a create has no "before") is left out, never printed as "-" */}
+      {(hasValue(action.before) || hasValue(action.after)) && (
+        <dl className="aidiff">
+          {hasValue(action.before) && <div><dt>Before</dt><dd>{describeValue(action.before)}</dd></div>}
+          {hasValue(action.after) && <div><dt>After</dt><dd>{describeValue(action.after)}</dd></div>}
+        </dl>
+      )}
       {canDecide && !rejecting && (
         <div className="aibtns">
           <Button size="mini" variant="primary" disabled={busy} onClick={() => void run(() => onConfirm(item))}>Confirm</Button>

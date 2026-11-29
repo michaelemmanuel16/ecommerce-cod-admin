@@ -11,6 +11,7 @@ import * as Money from '../utils/money';
 import { runInTenant } from '../utils/tenantContext';
 import logger from '../utils/logger';
 import { formatIssues } from './shared';
+import { moneyFormatter, plainPreview } from './previewText';
 
 /**
  * M2-T04: the tool registry. Every action by a person, an AI agent, a partner or the system goes
@@ -53,7 +54,7 @@ export interface AuditTrace {
 }
 
 /** What a write would change, shown before it runs. `summary` is one plain sentence; before and after are the exact values. */
-interface ToolPreview {
+export interface ToolPreview {
   summary: string;
   before?: unknown;
   after?: unknown;
@@ -203,8 +204,9 @@ async function gate(def: ToolDef, input: unknown, rawInput: unknown, ctx: ToolCo
   }
   if (!needsConfirm(def, facts.confirm, input)) return null;
   if (!def.preview || !def.staleKey) throw new Error(`Write tool ${def.name} has no preview or stale key`);
-  const [preview, staleKey] = await Promise.all([def.preview(input, ctx), def.staleKey(input, ctx)]);
-  const previewJson = Money.plainJson(preview);
+  const [rawPreview, staleKey] = await Promise.all([def.preview(input, ctx), def.staleKey(input, ctx)]);
+  // M12-T15 (B1): one place turns every preview into plain words (no ids, money with the currency sign), for the card and for the chat agent
+  const previewJson = Money.plainJson(plainPreview(rawPreview, await moneyFormatter()));
   // F9: a key cannot pile up proposals without end
   if ((await countOpenProposals(ctx.keyId ?? null, ctx.actorId)) >= MAX_OPEN_PROPOSALS) {
     return { status: 'error', error: `This key has ${MAX_OPEN_PROPOSALS} changes waiting. Confirm or reject some first.` };

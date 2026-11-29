@@ -13,6 +13,7 @@ import '../../tools';
 import { clearAuthCache, disconnectPrisma } from '../../mcp/auth';
 import { confirm, STALE_REASON } from '../../services/aiActionService';
 import { createTwoTenants, TwoTenants } from './helpers/twoTenants';
+import { expectPlainPreview } from './helpers/plainPreview';
 import { agentOf } from './helpers/aiAgent';
 
 jest.setTimeout(120_000);
@@ -39,6 +40,7 @@ async function propose(tool: 'order_update' | 'order_assign' | 'orders_update_st
   const who = await agent(roleName);
   const res = await runTool(tool, input, who.ctx);
   if (res.status !== 'proposed') throw new Error(`expected proposed, got ${res.status}: ${(res as any).error}`);
+  expectPlainPreview(tool, res.preview);
   return { ...who, actionId: res.actionId, preview: res.preview };
 }
 
@@ -56,10 +58,10 @@ afterAll(async () => {
 describe('order_update', () => {
   it('propose changes nothing; confirm changes it once; the audit row has before, after and the action id', async () => {
     const id = await mkOrder();
-    const { actionId, ctx, preview } = await propose('order_update', { orderId: id, notes: 'Call before 5pm', deliveryState: 'Ashanti' }, 'Manager');
-    expect(preview.summary).toBe(`Change deliveryState, notes on order ${id} (confirmed).`);
-    expect(preview.before).toEqual({ deliveryState: 'Greater Accra', notes: 'orig' });
-    expect(preview.after).toEqual({ deliveryState: 'Ashanti', notes: 'Call before 5pm' });
+    const { actionId, ctx, preview } = await propose('order_update', { orderId: id, notes: 'Call before 5pm', deliveryState: 'Ashanti' }, 'Admin');
+    expect(preview.summary).toBe(`Change the delivery state and the notes on order ${id}. The order is confirmed.`);
+    expect(preview.before).toEqual({ 'Delivery state': 'Greater Accra', Notes: 'orig' });
+    expect(preview.after).toEqual({ 'Delivery state': 'Ashanti', Notes: 'Call before 5pm' });
     expect(await rowOf(id)).toMatchObject({ notes: 'orig', deliveryState: 'Greater Accra' });
 
     const res = await confirm(pair.a.id, actionId, OWNER());
@@ -75,14 +77,14 @@ describe('order_update', () => {
 
   it('values that are already the same change nothing and say so', async () => {
     const id = await mkOrder();
-    const { actionId, preview } = await propose('order_update', { orderId: id, notes: 'orig' }, 'Manager');
+    const { actionId, preview } = await propose('order_update', { orderId: id, notes: 'orig' }, 'Admin');
     expect(preview.summary).toBe(`Order ${id}: the values are already the same. No change.`);
     expect(await confirm(pair.a.id, actionId, OWNER())).toMatchObject({ status: 'done', data: { updated: false } });
   });
 
   it('a change to the order since the proposal fails the confirm with "This changed. Review again."', async () => {
     const id = await mkOrder();
-    const { actionId } = await propose('order_update', { orderId: id, notes: 'from the agent' }, 'Manager');
+    const { actionId } = await propose('order_update', { orderId: id, notes: 'from the agent' }, 'Admin');
     await prismaBase.order.update({ where: { id }, data: { notes: 'someone else', updatedAt: new Date(Date.now() + 1000) } });
     expect(await confirm(pair.a.id, actionId, OWNER())).toEqual({ actionId, status: 'failed', reason: STALE_REASON });
     expect((await rowOf(id)).notes).toBe('someone else');
@@ -107,14 +109,14 @@ describe('order_update', () => {
     const id = await mkOrder();
     const b = await agent('Manager', 'b');
     expect(await runTool('order_update', { orderId: id, notes: 'x' }, b.ctx)).toMatchObject({ status: 'error', error: expect.stringMatching(/^Order( \d+)? not found$/) });
-    const { actionId } = await propose('order_update', { orderId: id, notes: 'x' }, 'Manager');
+    const { actionId } = await propose('order_update', { orderId: id, notes: 'x' }, 'Admin');
     await expect(confirm(pair.b.id, actionId, { id: pair.b.ids.ownerUser, channel: 'app' })).rejects.toMatchObject({ statusCode: 404 });
     expect((await rowOf(id)).notes).toBe('orig');
   });
 
   it('a field the route does not allow is dropped by the schema: the status cannot be set here', async () => {
     const id = await mkOrder();
-    const who = await agent('Manager');
+    const who = await agent('Admin');
     const res = await runTool('order_update', { orderId: id, status: 'delivered' }, who.ctx);
     // The unknown key is dropped, so there is nothing to change
     expect(res).toMatchObject({ status: 'proposed', preview: { summary: `Order ${id}: the values are already the same. No change.` } });
@@ -201,8 +203,8 @@ describe('orders_update_status: the full preview', () => {
   it('shows the accounting effect of delivered: revenue posted, stock out, payment collected', async () => {
     const id = await mkOrder({ deliveryAgentId: pair.a.users.deliveryAgent.id });
     const { preview, actionId } = await propose('orders_update_status', STATUS(id, 'delivered'), 'Stock keeper');
-    expect(preview.summary).toBe(`Move order ${id} from "confirmed" to "delivered". Posts revenue of 100.00 to the ledger and takes the stock out; payment status becomes collected.`);
-    expect(preview.after).toMatchObject({ status: 'delivered', accounting: { revenue: 'post', amount: '100.00', stock: 'out', paymentStatus: 'collected' } });
+    expect(preview.summary).toBe(`Move order ${id} from confirmed to delivered. Posts revenue of GH₵100 to the ledger and takes the stock out; payment status becomes collected.`);
+    expect(preview.after).toEqual({ Status: 'Delivered' });
     expect((await rowOf(id)).status).toBe('confirmed');
     // Confirm runs the move once
     expect((await confirm(pair.a.id, actionId, OWNER())).status).toBe('done');
@@ -212,9 +214,9 @@ describe('orders_update_status: the full preview', () => {
   it('a move out of delivered says the stock goes back; the same status says no change', async () => {
     const id = await mkOrder({ status: 'delivered', deliveryAgentId: pair.a.users.deliveryAgent.id });
     const back = await propose('orders_update_status', STATUS(id, 'returned'), 'Stock keeper');
-    expect(back.preview.summary).toBe(`Move order ${id} from "delivered" to "returned". Puts the stock back.`);
+    expect(back.preview.summary).toBe(`Move order ${id} from delivered to returned. Puts the stock back.`);
     const same = await propose('orders_update_status', STATUS(id, 'delivered'), 'Stock keeper');
-    expect(same.preview.summary).toBe(`Order ${id} is already "delivered". No change.`);
+    expect(same.preview.summary).toBe(`Order ${id} is already delivered. No change.`);
   });
 
   it('a change of the status version since the proposal fails the confirm', async () => {

@@ -53,6 +53,18 @@ describe('Inbox: AI action waiting', () => {
     expect(within(card).getByRole('button', { name: 'Reject' })).toBeInTheDocument();
   });
 
+  it('B1: a side with nothing to show is left out, and a labelled field reads without a leading space', async () => {
+    inbox.list.mockResolvedValue({
+      items: [waiting(1, 'a-9', { data: { aiActionId: 'a-9', summary: 'Add a comment on order 1', before: null, after: { 'Total amount': 'GH₵200', 'Cash held': 'GH₵10' }, agentName: 'Stock bot' } })],
+      nextCursor: null,
+    });
+    renderPage();
+    const card = within((await screen.findAllByTestId('inbox-row'))[0]).getByTestId('ai-action');
+    expect(within(card).queryByText('Before')).toBeNull();
+    expect(within(card).getByText('After')).toBeInTheDocument();
+    expect(within(card).getByText('total amount: GH₵200, cash held: GH₵10')).toBeInTheDocument();
+  });
+
   it('Confirm calls the API, takes the row away and says it ran', async () => {
     ai.confirm.mockResolvedValue({ actionId: 'a-1', status: 'done' });
     renderPage();
