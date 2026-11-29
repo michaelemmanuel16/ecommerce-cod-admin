@@ -4,7 +4,7 @@ import type { AuditTrace } from './registry';
 import { AppError } from '../middleware/errorHandler';
 import { LevelView, levelView } from '../services/stockService';
 import { ADJUST_REASONS, CreateTransferInput, RETURN_REASONS, adjustStock, assertTransferRoute, createTransfer } from '../services/transferService';
-import { idField, requesterOf } from './shared';
+import { idField, QUANTITY_MAX, requesterOf } from './shared';
 
 /**
  * M12-T05: the three stock write tools. Destructive: stock moves are hard to undo, so they always wait for a confirm.
@@ -31,7 +31,7 @@ registerToolDef(defineTool({
   description:
     'Set the on-hand quantity of one product at one stock location to a counted number (writes one adjustment movement). Input: locationId, productId, ' +
     `newQuantity (whole number, 0 or more), reason (${ADJUST_REASONS.join(', ')}), note (required when the reason is other). Use it to correct a count, not to move stock between locations.`,
-  input: z.object({ locationId: idField, productId: idField, newQuantity: z.number().int().min(0), reason: z.enum(ADJUST_REASONS), note }),
+  input: z.object({ locationId: idField, productId: idField, newQuantity: z.number().int().min(0).max(QUANTITY_MAX), reason: z.enum(ADJUST_REASONS), note }),
   kind: 'write',
   destructive: true,
   preview: async (input) => {
@@ -57,7 +57,7 @@ registerToolDef(defineTool({
 
 const ALLOCATE_FIELDS = {
   productId: idField,
-  quantity: z.number().int().positive(),
+  quantity: z.number().int().positive().max(QUANTITY_MAX),
   fromLocationId: idField,
   toLocationId: idField,
   note,

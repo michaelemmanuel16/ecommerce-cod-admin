@@ -4,7 +4,7 @@ import { AppError } from '../middleware/errorHandler';
 import * as Money from '../utils/money';
 import * as shipments from '../services/shipmentService';
 import { COUNT_SOURCES } from '../services/stockCountService';
-import { fxRateField, idField, moneyField, requesterOf } from './shared';
+import { fxRateField, idField, moneyField, QUANTITY_MAX, requesterOf } from './shared';
 
 /**
  * M12-T06: shipment write tools. They call the shipment service the /api/shipments routes call (cost, landed cost, stock receipt, ledger entry,
@@ -27,7 +27,7 @@ registerToolDef(defineTool({
   description: 'Record an incoming shipment of one product from one supplier (status pending, no stock moves yet). Input: productId, quantity (units shipped), optional unitCost, shippingCost, customsDuties, otherCosts (all in the shipment currency), currency (3-letter code, default the store currency), fxRate (store currency per 1 unit of the shipment currency; needed when no stored rate exists), supplier, notes, expectedArrivalDate (YYYY-MM-DD). The landed cost per unit is worked out when the shipment is received. Use shipment_receive when the goods arrive.',
   input: z.object({
     productId: idField,
-    quantity: z.number().int().min(1),
+    quantity: z.number().int().min(1).max(QUANTITY_MAX),
     unitCost: moneyField.optional(),
     shippingCost: moneyField.optional(),
     customsDuties: moneyField.optional(),
@@ -74,7 +74,7 @@ const receiveInput = z.object({
   shipmentId: idField,
   locationId: idField,
   receivedAt: z.string().trim().min(1),
-  quantityCounted: z.number().int().min(0),
+  quantityCounted: z.number().int().min(0).max(QUANTITY_MAX),
   countSource: z.enum(COUNT_SOURCES as unknown as [string, ...string[]]),
   note: z.string().trim().max(500).optional(),
   fxRate: fxRateField.optional(),

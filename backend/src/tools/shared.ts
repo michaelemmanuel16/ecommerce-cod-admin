@@ -2,6 +2,7 @@ import { z, ZodError } from 'zod';
 import type { UserRole } from '@prisma/client';
 import { AppError } from '../middleware/errorHandler';
 import { getCurrency } from '../utils/currency';
+import * as Money from '../utils/money';
 import { endOfDay, getStoreTimeZone, localDate, monthRange, parseBound, parseYmd, shiftYmd, startOfDay } from '../services/kpi/dates';
 
 /**
@@ -108,16 +109,26 @@ export function dateRangeOut(from: Date, to: Date): { from: string; to: string }
   return { from: from.toISOString(), to: new Date(to.getTime() - 1).toISOString() };
 }
 
-/** Money input of a write tool: a number or a plain decimal string, 0 or more. The service parses it again (Money.tryParse). */
-export const moneyField = z.union([z.number().min(0), z.string().trim().regex(/^\d+(\.\d+)?$/, 'must be a number, 0 or more')]);
+/**
+ * Money input of a write tool: a number or a plain decimal string, 0 or more, inside the money range. The service parses it again
+ * (Money.tryParse), which reads a value out of range as "nothing sent": the range check here keeps a huge cost from becoming a silent 0.
+ */
+export const moneyField = z.union([z.number().min(0), z.string().trim().regex(/^\d+(\.\d+)?$/, 'must be a number, 0 or more')])
+  .refine((v) => Money.tryParse(typeof v === 'string' ? v.trim() : v) !== null, 'must be a number below 1e15');
 
 /** The signed-in-user shape the order and stock services want, for an agent's call. The role is the agent user's base role (the tool's permission cell was checked already). */
 export function requesterOf(ctx: { actorId: number; access?: { baseRole: string | null } }): { id: number; role: UserRole } {
   return { id: ctx.actorId, role: (ctx.access?.baseRole ?? 'admin') as UserRole };
 }
 
+/** The largest value of a database Int column. A bigger id is refused here, with a plain message, instead of failing in the query. */
+export const INT_MAX = 2147483647;
+
 /** A database id in a tool input. */
-export const idField = z.number().int().positive();
+export const idField = z.number().int().positive().max(INT_MAX);
+
+/** A unit count in a tool input (stock, shipment). Capped well under the Int column, so adding it to a level cannot overflow. */
+export const QUANTITY_MAX = 100_000_000;
 
 /** An exchange rate in a tool input: store currency per 1 unit of the other currency. */
 export const fxRateField = z.union([z.number().gt(0), z.string().trim().regex(/^\d+(\.\d+)?$/)]);
