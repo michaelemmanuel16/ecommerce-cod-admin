@@ -246,7 +246,7 @@ registerToolDef(defineTool({
   description: 'Edit an order\'s details: customerName, customerEmail, customerPhone, alternatePhone, deliveryAddress, deliveryState, deliveryArea, notes, discount, totalAmount. Which fields may change depends on the order\'s status, as in the app: before dispatch all of them, on the road contact, address and notes, once delivered or closed notes only (a refused field returns an error that says so). A new customerPhone that is also on the customer\'s other orders needs confirmPhoneChange: true; a new total on a confirmed order needs confirmTotalChange: true. Changes nothing when the values are already the same. To move the status use orders_update_status.',
   input: orderUpdateInput,
   kind: 'write',
-  // F1 (M12-T15): the edit can change totalAmount and discount, and it shares the update_order_status switch, so it is a money tool: the switch cannot be freed.
+  // F1 (M12-T15): the edit can change totalAmount and discount, so it is a money tool: its own switch (edit_orders) cannot be freed. The status switch is separate and stays freeable.
   money: true,
   // The service's own planEdit runs here with no write: a locked field, a phone of another customer or an unconfirmed total throw as the edit would.
   preview: async (input, ctx) => {

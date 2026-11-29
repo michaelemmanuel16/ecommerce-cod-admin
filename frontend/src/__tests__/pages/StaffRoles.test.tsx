@@ -100,11 +100,11 @@ describe('Staff page: role cards', () => {
     expect(call.getByText('Human')).toBeInTheDocument();
     expect(call.getByText('AI agent')).toBeInTheDocument();
     expect(call.getByText('723 confirmed and delivered')).toBeInTheDocument();
-    expect(call.getByText('2 of 16 tools allowed')).toBeInTheDocument();
+    expect(call.getByText('2 of 17 tools allowed')).toBeInTheDocument();
     const delivery = within(cardOf('Delivery'));
     expect(delivery.getByText('Logiswift')).toBeInTheDocument();
     expect(delivery.getByText('Company')).toBeInTheDocument();
-    expect(delivery.getByText('4 of 16 tools allowed')).toBeInTheDocument();
+    expect(delivery.getByText('4 of 17 tools allowed')).toBeInTheDocument();
     expect(delivery.getByText('No target set')).toBeInTheDocument();
   });
 
@@ -172,11 +172,11 @@ describe('Staff page: role detail and history', () => {
     expect(await screen.findByText('Nobody has left this role.')).toBeInTheDocument();
   });
 
-  it('shows the tools count and the 16 switches (the switches are tested in StaffRoleTools)', async () => {
+  it('shows the tools count and the 17 switches (the switches are tested in StaffRoleTools)', async () => {
     renderPage();
     await screen.findByRole('button', { name: 'Call rep role' });
-    expect(within(detail()).getByText('2 of 16 on')).toBeInTheDocument();
-    expect(within(detail()).getAllByRole('switch', { name: /^(View|Export|Update|Assign|Call|Message|Edit|Adjust|Record|Manage) / })).toHaveLength(16);
+    expect(within(detail()).getByText('2 of 17 on')).toBeInTheDocument();
+    expect(within(detail()).getAllByRole('switch', { name: /^(View|Export|Update|Assign|Call|Message|Edit|Adjust|Record|Manage) / })).toHaveLength(17);
   });
 
   it('Remove asks first, then ends the assignment and asks again', async () => {

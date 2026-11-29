@@ -27,7 +27,7 @@ describe('ToolSwitches: "Needs confirm"', () => {
     expect(screen.getAllByRole('checkbox', { name: /^Needs confirm: / })).toHaveLength(WRITE_LABELS.length);
     for (const label of WRITE_LABELS) expect(confirmBox(label)).toBeInTheDocument();
     expect(screen.queryByRole('checkbox', { name: 'Needs confirm: View orders' })).not.toBeInTheDocument();
-    // The 16 tool switches are unchanged
+    // The tool switches are unchanged
     expect(screen.getAllByRole('switch')).toHaveLength(TOOL_CATALOG.length);
   });
 
@@ -48,6 +48,14 @@ describe('ToolSwitches: "Needs confirm"', () => {
     expect(confirmBox('Assign orders')).toBeEnabled();
     await userEvent.click(confirmBox('Record payout'));
     expect(svc.setConfirmFree).not.toHaveBeenCalled();
+  });
+
+  it('the edit switch is locked and the status switch is freeable (M12-T15 split)', () => {
+    render_(roleCard(CALL, { confirmLocked: ['edit_orders'], confirmFreeTools: ['update_order_status'] }));
+    expect(confirmBox('Edit orders').checked).toBe(true);
+    expect(confirmBox('Edit orders')).toBeDisabled();
+    expect(confirmBox('Update order status')).toBeEnabled();
+    expect(confirmBox('Update order status').checked).toBe(false);
   });
 
   it('the lock comes from the role view: a switch is locked only when the server lists it', () => {

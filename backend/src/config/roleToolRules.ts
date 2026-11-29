@@ -4,12 +4,14 @@ import { PermissionGrid } from './defaultRolePermissions';
 import { isAdminAgentRole, isPositionRole, roleToolList } from './defaultRoles';
 
 /**
- * M6-T04 (F-1153): the 16 tool switches of a role. `Role.tools` stores the keys of the switches that are on. Each switch is a
+ * M6-T04 (F-1153): the tool switches of a role (19). `Role.tools` stores the keys of the switches that are on. Each switch is a
  * preset of matrix cells ("resource:action"): on means all its cells are granted. A write switch needs the read switch named in
  * `requires`. This is the one table; the count, the dependency rule and the cell sync all read it.
  *
- * Deviation from the PRD text: "Update order status" grants `orders:update` (PRD) and `orders:update_status` (the cell the
- * registry tool `orders_update_status` and the status endpoints check), so a role with the switch can use both.
+ * Deviation from the PRD text: the PRD has one switch for both. "Update order status" grants only `orders:update_status` (the cell the
+ * registry tool `orders_update_status` and the status endpoints check). "Edit orders" grants `orders:update` (the tool `order_update`,
+ * which can change the total, so it is a money tool and its switch stays locked on Needs confirm). The split (M12-T15) keeps the
+ * status switch freeable. A role that had the PRD switch has both cells in its grid, so both switches read on.
  */
 export interface RoleTool { key: string; label: string; kind: 'read' | 'write'; cells: readonly string[]; requires?: string }
 
@@ -21,7 +23,8 @@ export const ROLE_TOOLS: readonly RoleTool[] = [
   { key: 'view_reports', label: 'View reports', kind: 'read', cells: ['analytics:view'] },
   { key: 'view_targets', label: 'View targets', kind: 'read', cells: ['targets:view'] },
   { key: 'export_data', label: 'Export data', kind: 'read', cells: ['analytics:export'] },
-  { key: 'update_order_status', label: 'Update order status', kind: 'write', cells: ['orders:update', 'orders:update_status'], requires: 'view_orders' },
+  { key: 'update_order_status', label: 'Update order status', kind: 'write', cells: ['orders:update_status'], requires: 'view_orders' },
+  { key: 'edit_orders', label: 'Edit orders', kind: 'write', cells: ['orders:update'], requires: 'view_orders' },
   { key: 'assign_orders', label: 'Assign orders', kind: 'write', cells: ['orders:assign'], requires: 'view_orders' },
   { key: 'call_customers', label: 'Call customers', kind: 'write', cells: ['calls:create'], requires: 'view_customers' },
   { key: 'message_customers', label: 'Message customers', kind: 'write', cells: ['messages:create'], requires: 'view_customers' },

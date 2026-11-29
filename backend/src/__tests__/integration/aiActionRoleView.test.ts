@@ -50,8 +50,9 @@ describe('role view', () => {
     }
     // The locked keys come from the tools' money and destructive flags: the payout switch holds partner_payout_record (money)
     expect(byName('Owner').confirmLocked).toEqual(expect.arrayContaining(['record_payout']));
-    // M12-T15 (F1): order_update can change the total, so the status switch it shares is locked too
-    expect(byName('Owner').confirmLocked).toEqual(expect.arrayContaining(['update_order_status']));
+    // M12-T15 (F1): order_update can change the total, so its switch (edit_orders) is locked; the status switch is not
+    expect(byName('Owner').confirmLocked).toEqual(expect.arrayContaining(['edit_orders']));
+    expect(byName('Owner').confirmLocked).not.toContain('update_order_status');
     // A switch that holds no money or destructive tool is not locked
     expect(byName('Owner').confirmLocked).not.toContain('comment_add');
     expect(byName('Call rep').confirmFreeTools).toEqual(expect.arrayContaining(['comment_add', 'reminder_create']));
@@ -84,12 +85,11 @@ describe('PUT /api/roles/:id/confirm-free', () => {
 
   it('turning "Needs confirm" off for a switch makes the next call of a key of the role run at once, and the view shows it', async () => {
     const { key } = await agentOf(pair.a.id, { slug: 'airole-k', roleId });
-    // comment_add: the status switch is locked since F1 (order_update edits money), so this uses a switch that is not
     const call = async () => runTool('comment_add', { subjectType: 'order', subjectId: pair.a.ids.order, body: 'confirm-free check' }, await contextOfKey(pair.a.id, key));
     expect((await call()).status).toBe('proposed');
 
-    // The status switch cannot be turned off on a custom role any more
-    const locked = await put(roleId, ['update_order_status']);
+    // The edit switch cannot be turned off on a custom role (order_update can change the total)
+    const locked = await put(roleId, ['edit_orders']);
     expect(locked.status).toBe(400);
     expect(locked.body.code).toBe('LOCKED_TOOL');
 
@@ -102,5 +102,16 @@ describe('PUT /api/roles/:id/confirm-free', () => {
     // And back on: the next call proposes again
     await put(roleId, []);
     expect((await call()).status).toBe('proposed');
+  });
+
+  it('the status switch can be turned off (saved and shown), but not together with the locked edit switch', async () => {
+    const ok = await put(roleId, ['update_order_status']);
+    expect(ok.status).toBe(200);
+    expect(ok.body.confirmFreeTools).toEqual(['update_order_status']);
+    expect((await request(app).get(`/api/roles/${roleId}`).set(bearer(ownerToken))).body.role.confirmFreeTools).toEqual(['update_order_status']);
+    const mixed = await put(roleId, ['update_order_status', 'edit_orders']);
+    expect(mixed.status).toBe(400);
+    expect(mixed.body.code).toBe('LOCKED_TOOL');
+    await put(roleId, []);
   });
 });
