@@ -1,7 +1,7 @@
 import Bull from 'bull';
 import logger from '../utils/logger';
 import { forEachTenant } from '../utils/tenantLoop';
-import { sendPendingCapiEvents, purgeOldCapiEvents } from '../services/metaCapiEventSender';
+import { sendPendingCapiEvents, purgeOldCapiEvents, clearOldBuyerNetworkData } from '../services/metaCapiEventSender';
 
 const redisConfig = {
     host: process.env.REDIS_HOST || 'localhost',
@@ -38,7 +38,11 @@ metaCapiEventQueue.process('send-meta-capi-events', processMetaCapiEvents);
 export const META_CAPI_PURGE_REPEAT = { cron: '30 3 * * *' };
 export const processMetaCapiPurge = async () => {
     await forEachTenant('Meta CAPI outbox purge', async (tenantId) => {
-        await purgeOldCapiEvents(tenantId);
+        // One failing step must not stop the other for this tenant; the job still ends failed so it shows in the queue.
+        let failed: unknown;
+        try { await purgeOldCapiEvents(tenantId); } catch (err) { failed = err; logger.error('Meta CAPI outbox purge failed', { tenantId, err }); }
+        try { await clearOldBuyerNetworkData(tenantId); } catch (err) { failed ??= err; logger.error('Buyer network data clear failed', { tenantId, err }); }
+        if (failed) throw failed;
     });
 };
 metaCapiEventQueue.process('purge-meta-capi-events', processMetaCapiPurge);

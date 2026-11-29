@@ -22,6 +22,9 @@ const TOKEN_INVALID_CODE = 190;
 /** COD-226: a row in a final status is kept this many days after its last update, then purged. `pending` rows are never purged. */
 export const CAPI_OUTBOX_RETENTION_DAYS = 90;
 
+/** COD-226: an order in one of these statuses (or a soft-deleted order) is finished; its buyer IP and browser text may be cleared. */
+const FINISHED_ORDER_STATUSES = ['delivered', 'digital_delivered', 'returned', 'cancelled', 'failed_delivery', 'payment_failed'];
+
 /** Wait before the next try after the n-th failed try (n = 1..4): 1, 2, 4, 8 minutes. */
 export const backoffMs = (failedTries: number): number => 2 ** (failedTries - 1) * 60_000;
 
@@ -200,4 +203,29 @@ export async function purgeOldCapiEvents(tenantId: string, now: Date = new Date(
   });
   if (count > 0) logger.info(`Meta CAPI outbox purge: ${count} old row(s) deleted`, { tenantId });
   return count;
+}
+
+/**
+ * COD-226: clears the buyer IP and browser text (user agent) on finished orders and their form submissions
+ * after CAPI_OUTBOX_RETENTION_DAYS (the same 90-day rule as the outbox purge). Open orders keep them.
+ * Raw SQL on purpose: Prisma updateMany would also set `updated_at`, and KPI, profit and commission code read
+ * order `updated_at` as the date for old rows, and the status edit uses it as a version check. This UPDATE
+ * touches only the two columns. A cleared row no longer matches the filter, so it is not picked twice.
+ * Only the counts are logged, never the values.
+ */
+export async function clearOldBuyerNetworkData(tenantId: string, now: Date = new Date()): Promise<{ orders: number; submissions: number }> {
+  const cutoff = new Date(now.getTime() - CAPI_OUTBOX_RETENTION_DAYS * 24 * 60 * 60 * 1000);
+  const finished = Prisma.sql`(o.deleted_at IS NOT NULL OR o.status::text IN (${Prisma.join(FINISHED_ORDER_STATUSES)}))`;
+  const orders = await prisma.$executeRaw`
+    UPDATE orders o SET client_ip = NULL, client_user_agent = NULL
+    WHERE o.tenant_id = ${tenantId} AND o.updated_at < ${cutoff}
+      AND (o.client_ip IS NOT NULL OR o.client_user_agent IS NOT NULL)
+      AND ${finished}`;
+  const submissions = await prisma.$executeRaw`
+    UPDATE form_submissions s SET ip_address = NULL, user_agent = NULL
+    WHERE s.tenant_id = ${tenantId} AND s.created_at < ${cutoff}
+      AND (s.ip_address IS NOT NULL OR s.user_agent IS NOT NULL)
+      AND (s.order_id IS NULL OR EXISTS (SELECT 1 FROM orders o WHERE o.id = s.order_id AND ${finished}))`;
+  if (orders > 0 || submissions > 0) logger.info(`Buyer network data cleared: ${orders} order(s), ${submissions} form submission(s)`, { tenantId });
+  return { orders, submissions };
 }
