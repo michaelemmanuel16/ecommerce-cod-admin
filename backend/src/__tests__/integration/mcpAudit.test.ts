@@ -220,7 +220,9 @@ describe.each(TRANSPORTS)('Done when 1: one audit row per call over %s', (transp
 
 describe.each(TRANSPORTS)('Done when 2: a key that may not use a tool, over %s', (transport, connect) => {
   // the registry tools whose cell the Call rep grid grants (F-1153)
-  const CALL_REP_TOOLS = registryToolsForGrid(defaultRolePermissions().sales_rep);
+  // (comment_add and reminder_create have a cell and a switch, but no registered tool until M12-T04)
+  const REGISTERED = new Set(listTools().map((t) => t.name));
+  const CALL_REP_TOOLS = registryToolsForGrid(defaultRolePermissions().sales_rep).filter((t) => REGISTERED.has(t as never));
 
   it("role: the Call rep key lists only the role's tools, and another tool is denied", async () => {
     const { key, user, roleId } = await makeKey(`rolekey-${transport === 'stdio' ? 's' : 'h'}`, 'admin', 'Call rep');

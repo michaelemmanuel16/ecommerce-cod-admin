@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'crypto';
 import { PrismaClient, UserKind } from '@prisma/client';
 import type { AccessFacts } from '../services/toolAccessService';
-import { registryToolsOfRole } from '../config/roleToolRules';
+import { confirmFactsOfRole, registryToolsOfRole } from '../config/roleToolRules';
 import { getTenantMatrix } from '../services/permissionService';
 import { MCP_CONFIG } from './config';
 
@@ -73,7 +73,7 @@ export async function validateKey(apiKey: string): Promise<McpPrincipal> {
     where: { keyHash },
     include: {
       user: { select: { id: true, kind: true, isActive: true, tenantId: true, role: true } },
-      role: { select: { name: true, tools: true, isSystem: true, permissions: true, presetRole: true } },
+      role: { select: { name: true, tools: true, isSystem: true, permissions: true, presetRole: true, confirmFreeTools: true } },
     },
   });
 
@@ -122,6 +122,7 @@ export async function validateKey(apiKey: string): Promise<McpPrincipal> {
     access: {
       baseRole: mcpKey.user.role,
       roleTools: registryToolsOfRole(mcpKey.role, await getTenantMatrix(mcpKey.tenantId)),
+      confirm: confirmFactsOfRole(mcpKey.role),
     },
   };
   if (authCache.size >= AUTH_CACHE_MAX) authCache.delete(authCache.keys().next().value!);

@@ -30,6 +30,8 @@ export const TENANT_SCOPED_MODELS = new Set([
   'Reminder', 'Thread', 'Comment', 'ThreadRead',
   'NotificationPreference', 'RoleNotificationDefault',
   'WorkflowTriggerOutbox', 'ConnectionEvent',
+  // M12
+  'AiAction',
 ]);
 
 /**

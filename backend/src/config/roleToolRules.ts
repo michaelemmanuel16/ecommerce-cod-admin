@@ -1,7 +1,7 @@
 import { UserRole } from '@prisma/client';
-import { ALL_TOOL_NAMES, TOOL_PERMISSIONS } from './toolPermissions';
+import { ALL_TOOL_NAMES, TOOL_PERMISSIONS, ToolName } from './toolPermissions';
 import { PermissionGrid } from './defaultRolePermissions';
-import { isPositionRole, roleToolList } from './defaultRoles';
+import { isAdminAgentRole, isPositionRole, roleToolList } from './defaultRoles';
 
 /**
  * M6-T04 (F-1153): the 16 tool switches of a role. `Role.tools` stores the keys of the switches that are on. Each switch is a
@@ -28,12 +28,19 @@ export const ROLE_TOOLS: readonly RoleTool[] = [
   { key: 'edit_products', label: 'Edit products', kind: 'write', cells: ['products:create', 'products:update'], requires: 'view_stock' },
   { key: 'adjust_stock', label: 'Adjust stock', kind: 'write', cells: ['products:update_stock'], requires: 'view_stock' },
   { key: 'record_payout', label: 'Record payout', kind: 'write', cells: ['payouts:create'], requires: 'view_payouts' },
+  // M12-T03 (OV4): the write tools comment_add and reminder_create get a switch, so the no-confirm list has one key space (switch keys).
+  { key: 'comment_add', label: 'Add comments', kind: 'write', cells: ['comments:create'], requires: 'view_orders' },
+  { key: 'reminder_create', label: 'Create reminders', kind: 'write', cells: ['reminders:create'], requires: 'view_orders' },
   { key: 'edit_targets', label: 'Edit targets', kind: 'write', cells: ['targets:update'], requires: 'view_targets' },
   // No read switch for the team list: the cells users:create and users:update stand alone.
   { key: 'manage_team', label: 'Manage team', kind: 'write', cells: ['users:create', 'users:update'] },
 ];
 
 export const ROLE_TOOL_TOTAL = ROLE_TOOLS.length;
+
+/** The switch whose cells include the tool's permission cell: the key the no-confirm list stores for the tool. Null when no switch owns it. */
+export const switchKeyOfTool = (tool: ToolName): string | null =>
+  ROLE_TOOLS.find((t) => t.cells.includes(TOOL_PERMISSIONS[tool]))?.key ?? null;
 
 /** What a screen needs to draw the switches: key, label and kind, in table order. The cells and `requires` stay on the server. */
 export const ROLE_TOOL_CATALOG: ReadonlyArray<Pick<RoleTool, 'key' | 'label' | 'kind'>> = ROLE_TOOLS.map(({ key, label, kind }) => ({ key, label, kind }));
@@ -130,3 +137,12 @@ export function registryToolsOfRole(role: GridSource & { isSystem: boolean; tool
   if (role.isSystem) return roleToolList(role.tools).filter((t) => t in TOOL_PERMISSIONS);
   return registryToolsForGrid(gridOfRole(role, matrix));
 }
+
+/**
+ * What the confirm gate reads of a role (M12-T03): is a key of this role an Admin agent, and which switches run with no confirm.
+ * The Legacy role's list is the stored one, set in code and by the backfill only (OV3).
+ */
+export const confirmFactsOfRole = (role: { name: string; presetRole: UserRole | null; isSystem: boolean; confirmFreeTools: readonly string[] }) => ({
+  admin: isAdminAgentRole(role),
+  free: role.confirmFreeTools,
+});

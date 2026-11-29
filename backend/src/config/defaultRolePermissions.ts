@@ -28,6 +28,8 @@ export function defaultRolePermissions() {
       audit: ['view'],
       targets: ['view', 'update'],
       messages: ['view', 'create'],
+      comments: ['create'],
+      reminders: ['create'],
     },
     admin: {
       users: ['create', 'view', 'update', 'delete'],
@@ -46,6 +48,8 @@ export function defaultRolePermissions() {
       audit: ['view'],
       targets: ['view', 'update'],
       messages: ['view', 'create'],
+      comments: ['create'],
+      reminders: ['create'],
     },
     manager: {
       users: [],
@@ -63,6 +67,8 @@ export function defaultRolePermissions() {
       expenses: ['view_all'],
       targets: ['view'],
       messages: ['view', 'create'],
+      comments: ['create'],
+      reminders: ['create'],
     },
     sales_rep: {
       users: [],
@@ -79,6 +85,8 @@ export function defaultRolePermissions() {
       payouts: [],
       targets: ['view'],
       messages: ['view', 'create'],
+      comments: ['create'],
+      reminders: ['create'],
     },
     inventory_manager: {
       users: [],
@@ -95,6 +103,8 @@ export function defaultRolePermissions() {
       payouts: [],
       targets: ['view'],
       messages: ['view'],
+      comments: ['create'],
+      reminders: ['create'],
     },
     delivery_agent: {
       users: [],
@@ -111,6 +121,8 @@ export function defaultRolePermissions() {
       payouts: [],
       targets: ['view'],
       messages: ['view'],
+      comments: ['create'],
+      reminders: ['create'],
     },
     accountant: {
       users: [],
@@ -129,6 +141,8 @@ export function defaultRolePermissions() {
       expenses: ['view_all', 'edit', 'delete'],
       targets: ['view'],
       messages: ['view'],
+      comments: ['create'],
+      reminders: ['create'],
     },
   };
 }
@@ -183,4 +197,6 @@ export const PERMISSION_CATALOG: Readonly<Record<string, readonly string[]>> = {
   audit: ['view'],
   targets: ['view', 'update'],
   messages: ['view', 'create'],
+  comments: ['create'],
+  reminders: ['create'],
 };

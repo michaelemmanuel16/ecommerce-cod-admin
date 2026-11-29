@@ -142,6 +142,7 @@ import { setupStockCheckCron } from './queues/stockCheckQueue';
 import { setupPeriodCloseCron } from './queues/periodCloseQueue';
 import { setupMessageCleanupCron } from './queues/messageCleanupQueue';
 import { setupConnectionEventCleanupCron } from './queues/connectionEventCleanupQueue';
+import { setupAiActionCron } from './queues/aiActionQueue';
 import { setupReminderCron } from './queues/reminderQueue';
 import { setupPendingCheckoutCleanupCron } from './queues/pendingCheckoutCleanupQueue';
 import * as Money from './utils/money';
@@ -440,6 +441,9 @@ if (process.env.NODE_ENV !== 'test') {
     // Setup Message Log Cleanup Cron Job
     await setupMessageCleanupCron();
     await setupConnectionEventCleanupCron();
+
+    // Expire old AI proposals and stuck confirms, hourly (M12-T02)
+    await setupAiActionCron();
 
     // Setup reminder due job: every minute (M9-T18)
     await setupReminderCron();

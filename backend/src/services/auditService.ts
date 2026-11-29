@@ -78,7 +78,8 @@ export function redactSecrets(value: unknown, depth = 0): Prisma.JsonValue {
   return null;
 }
 
-export type ToolCallStatus = 'ok' | 'denied' | 'invalid' | 'error';
+/** `proposed`: a write that waits for a confirm (M12). It is not a done change, so reports must not count it as `ok`. */
+export type ToolCallStatus = 'ok' | 'denied' | 'invalid' | 'error' | 'proposed';
 
 export interface AuditRecordInput {
   /** Defaults to the tenant of the current context. */
