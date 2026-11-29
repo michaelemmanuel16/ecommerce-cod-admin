@@ -3,11 +3,15 @@
  * the generic "The tool failed" (an Int column overflow) and never a silent 0 (a money value out of range was read as nothing).
  * Walks the live registry, so the table below must name every write tool that takes an id, a count or money (a missing row fails).
  */
-import { describe, it, expect } from '@jest/globals';
+import { describe, it, expect, beforeAll, afterAll } from '@jest/globals';
 import '../mocks/logger.mock';
 import '../mocks/socketInstance.mock';
-import { listTools } from '../../tools/registry';
+import { listTools, runTool } from '../../tools/registry';
 import '../../tools';
+import { prismaBase } from '../../utils/prisma';
+import { clearAuthCache, disconnectPrisma } from '../../mcp/auth';
+import { createTwoTenants, TwoTenants } from './helpers/twoTenants';
+import { agentOf } from './helpers/aiAgent';
 
 const INT32_OVER = 2147483648;
 const OVER_MONEY = '99999999999999999999';
@@ -64,5 +68,30 @@ describe('M12-T15: bounds on write tool input', () => {
     expect(parse(tool, { ...TABLE[tool].valid, [field]: OVER_MONEY }).success).toBe(false);
     expect(parse(tool, { ...TABLE[tool].valid, [field]: 1e21 }).success).toBe(false);
     expect(parse(tool, { ...TABLE[tool].valid, [field]: '12.50' }).success).toBe(true);
+  });
+});
+
+/** A text field with a null character (U+0000) cannot be stored in the database: refuse it with a plain message, not "The tool failed". */
+describe('M12-T15: a null character in text', () => {
+  let pair: TwoTenants;
+  beforeAll(async () => { pair = await createTwoTenants('qainput'); });
+  afterAll(async () => { await pair.cleanup(); clearAuthCache(); await disconnectPrisma(); await prismaBase.$disconnect(); });
+
+  const NUL = 'a\u0000b';
+  const TEXT_CASES: Array<[string, Record<string, unknown>]> = [
+    ['order_update', { orderId: 1, notes: NUL }],
+    ['comment_add', { subjectType: 'order', subjectId: 1, body: NUL }],
+    ['reminder_create', { note: NUL, dueAt: due, assignedToId: 1 }],
+    ['expense_add', { category: 'Software', amount: 1, description: NUL, expenseDate: '2026-11-29' }],
+    ['deposit_create', { partnerId: 1, amount: 5, depositMethod: 'cash', referenceNumber: NUL }],
+    ['orders_update_status', { orderId: 1, status: 'confirmed', notes: NUL }],
+  ];
+
+  it.each(TEXT_CASES)('%s: refused as invalid input, nothing saved', async (tool, input) => {
+    const who = await agentOf(pair.a.id, { slug: `nul-${tool}`, roleName: 'Admin' });
+    const res = await runTool(tool as never, input, who.ctx);
+    expect(res.status).toBe('invalid');
+    expect((res as { error: string }).error).toMatch(/null character/i);
+    expect(await prismaBase.aiAction.count({ where: { tenantId: pair.a.id, proposerId: who.userId as number } })).toBe(0);
   });
 });

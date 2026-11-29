@@ -249,6 +249,8 @@ export async function runTool<R = unknown>(tool: ToolDef<any, R> | ToolName, raw
       }
       const parsed = def.input.safeParse(rawInput ?? {});
       if (!parsed.success) return { status: 'invalid', error: formatIssues(parsed.error), issues: parsed.error.issues };
+      // M12-T15: the database cannot store U+0000 in text. Refuse it here with a plain message, for every tool, instead of a generic failure later.
+      if (hasNullChar(parsed.data)) return { status: 'invalid', error: 'input: text cannot contain a null character' };
       let facts: AccessFacts;
       try {
         const checked = await checkToolAccess(def, ctx);
@@ -304,5 +306,12 @@ export async function runTool<R = unknown>(tool: ToolDef<any, R> | ToolName, raw
     return result;
   });
 }
+
+/** True when a string anywhere in the value (or a key) holds a null character (U+0000). */
+const hasNullChar = (v: unknown): boolean =>
+  typeof v === 'string' ? v.includes('\u0000')
+  : Array.isArray(v) ? v.some(hasNullChar)
+  : v !== null && typeof v === 'object' ? Object.entries(v).some(([k, x]) => k.includes('\u0000') || hasNullChar(x))
+  : false;
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
