@@ -29,9 +29,11 @@ import { getTenantId } from '../../utils/tenantContext';
 
 const mockSend = jest.fn<(tenantId: string) => Promise<unknown>>();
 const mockPurge = jest.fn<(tenantId: string) => Promise<unknown>>();
+const mockClear = jest.fn<(tenantId: string) => Promise<unknown>>();
 jest.mock('../../services/metaCapiEventSender', () => ({
   sendPendingCapiEvents: (t: string) => mockSend(t),
   purgeOldCapiEvents: (t: string) => mockPurge(t),
+  clearOldBuyerNetworkData: (t: string) => mockClear(t),
 }));
 
 import { setupMetaCapiEventCron, META_CAPI_EVENT_REPEAT, metaCapiEventQueue } from '../../queues/metaCapiEventQueue';
@@ -80,5 +82,20 @@ describe('metaCapiEventQueue', () => {
     mockPurge.mockImplementation(async (t) => { seen.push(`${t}:${getTenantId()}`); return 0; });
     await purgeCallback();
     expect(seen).toEqual(['t1:t1', 't2:t2']);
+  });
+
+  it('the daily purge also clears buyer network data per tenant, and one failing step does not stop the other', async () => {
+    (prismaMock.tenant.findMany as any).mockResolvedValue([{ id: 't1' }, { id: 't2' }]);
+    mockPurge.mockResolvedValue(0);
+    mockClear.mockResolvedValue({ orders: 0, submissions: 0 });
+    await purgeCallback();
+    expect(mockPurge.mock.calls.map((c) => c[0])).toEqual(['t1', 't2']);
+    expect(mockClear.mock.calls.map((c) => c[0])).toEqual(['t1', 't2']);
+
+    jest.clearAllMocks();
+    mockPurge.mockRejectedValue(new Error('purge down'));
+    mockClear.mockResolvedValue({ orders: 0, submissions: 0 });
+    await expect(purgeCallback()).rejects.toThrow(/failed for 2\/2 tenants/);
+    expect(mockClear).toHaveBeenCalledTimes(2);
   });
 });
