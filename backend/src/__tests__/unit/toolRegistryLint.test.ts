@@ -69,7 +69,16 @@ describe('write tools (M12)', () => {
   it('every kind:write tool defines a preview and a stale key, so the confirm gate can propose it', () => {
     const writes = listTools().filter((t) => t.kind === 'write');
     expect(writes.map((t) => t.name)).toEqual(expect.arrayContaining(['orders_update_status', 'partner_payout_record']));
-    const missing = writes.filter((t) => typeof t.preview !== 'function' || typeof t.staleKey !== 'function').map((t) => t.name);
+    // A tool that settles an AiAction (T09) is never held by the gate, so it has no preview; the data write tools all do
+    const missing = writes.filter((t) => !t.settles).filter((t) => typeof t.preview !== 'function' || typeof t.staleKey !== 'function').map((t) => t.name);
     expect(missing).toEqual([]);
+  });
+
+  it('only the four AiAction tools settle actions, and none of them is money or destructive', () => {
+    const settling = listTools().filter((t) => t.settles);
+    expect(settling.map((t) => t.name).sort()).toEqual(['ai_action_confirm', 'ai_action_list', 'ai_action_reject', 'ai_action_status']);
+    expect(settling.filter((t) => t.money || t.destructive)).toEqual([]);
+    // Confirm and reject are the writes among them, and only an Admin agent may call them
+    expect(settling.filter((t) => t.kind === 'write').map((t) => [t.name, t.settles]).sort()).toEqual([['ai_action_confirm', 'admin'], ['ai_action_reject', 'admin']]);
   });
 });

@@ -7,9 +7,9 @@ import '../../tools';
 describe('TOOL_PERMISSIONS', () => {
   const registered = () => listTools().map((t) => t.name);
 
-  it('has a permission cell for each registry tool (15 read tools plus the M12 write tools of batches 1 and 2), and no extras', () => {
+  it('has a permission cell for each registry tool (15 read tools plus the M12 write tools of batches 1 and 2 and the 4 AiAction tools), and no extras', () => {
     const tools = registered();
-    expect(tools).toEqual(expect.arrayContaining(['comment_add', 'reminder_create', 'expense_add', 'stock_adjust', 'stock_transfer', 'stock_allocate']));
+    expect(tools).toEqual(expect.arrayContaining(['comment_add', 'reminder_create', 'expense_add', 'stock_adjust', 'stock_transfer', 'stock_allocate', 'ai_action_list', 'ai_action_status', 'ai_action_confirm', 'ai_action_reject']));
     expect(Object.keys(TOOL_PERMISSIONS).sort()).toEqual([...tools].sort());
     for (const cell of Object.values(TOOL_PERMISSIONS)) expect(cell).toMatch(/^[a-z_]+:[a-z_]+$/);
   });

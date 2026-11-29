@@ -23,7 +23,7 @@ import { prismaBase } from '../../utils/prisma';
 import { createMcpServer } from '../../mcp/createServer';
 import { clearAuthCache, disconnectPrisma } from '../../mcp/auth';
 import { DEFAULT_ROLES, LEGACY_MCP_ROLE_NAME } from '../../config/defaultRoles';
-import { listTools } from '../../tools/registry';
+import { getTool, listTools } from '../../tools/registry';
 import '../../tools';
 import { createTwoTenants, TwoTenants } from './helpers/twoTenants';
 import { makeMcpKey } from './helpers/mcpKey';
@@ -223,7 +223,8 @@ describe.each(TRANSPORTS)('Done when 2: a key that may not use a tool, over %s',
   // the registry tools whose cell the Call rep grid grants (F-1153)
   // (comment_add and reminder_create have a cell and a switch, but no registered tool until M12-T04)
   const REGISTERED = new Set(listTools().map((t) => t.name));
-  const CALL_REP_TOOLS = registryToolsForGrid(defaultRolePermissions().sales_rep).filter((t) => REGISTERED.has(t as never));
+  // confirm and reject (M12-T09) are listed for an Admin agent only
+  const CALL_REP_TOOLS = registryToolsForGrid(defaultRolePermissions().sales_rep).filter((t) => REGISTERED.has(t as never) && getTool(t)?.settles !== 'admin');
 
   it("role: the Call rep key lists only the role's tools, and another tool is denied", async () => {
     const { key, user, roleId } = await makeKey(`rolekey-${transport === 'stdio' ? 's' : 'h'}`, 'admin', 'Call rep');

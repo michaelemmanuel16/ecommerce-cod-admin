@@ -1,11 +1,12 @@
-import { AuditChannel } from '@prisma/client';
+import { AiAction, AiActionStatus, AuditChannel, Prisma } from '@prisma/client';
 import prisma from '../utils/prisma';
 import { AppError } from '../middleware/errorHandler';
-import { runInTenant } from '../utils/tenantContext';
+import { getTenantId, runInTenant } from '../utils/tenantContext';
 import * as Money from '../utils/money';
 import logger from '../utils/logger';
 import { getTool, runTool, ToolContext } from '../tools/registry';
 import { loadAccessFacts } from './toolAccessService';
+import { resolveInboxItems } from './aiActionInbox';
 
 /**
  * M12-T02: what happens to an AiAction after the gate in runTool saved it. States: proposed -> confirmed -> done | failed,
@@ -55,6 +56,7 @@ const findAction = async (id: string) => {
 /** End a confirmed action as failed. Conditional: a sweep that got there first stays the answer. */
 const fail = async (id: string, reason: string): Promise<ConfirmResult> => {
   await prisma.aiAction.updateMany({ where: { id, status: 'confirmed' }, data: { status: 'failed', reason, finishedAt: new Date() } });
+  await resolveInboxItems(getTenantId() as string, [id]);
   return { actionId: id, status: 'failed', reason };
 };
 
@@ -74,6 +76,7 @@ export async function confirm(tenantId: string, actionId: string, by: Decider): 
       // Read again: a confirm that won a moment ago has moved it on. Still proposed means it is past 24 h and the sweep has not run yet.
       if ((await findAction(actionId)).status === 'proposed') {
         await prisma.aiAction.updateMany({ where: { id: actionId, status: 'proposed' }, data: { status: 'expired', finishedAt: now } });
+        await resolveInboxItems(tenantId, [actionId]);
         throw new AppError('This request expired. Ask for it again.', 409, 'ACTION_EXPIRED');
       }
       throw new AppError('This action was already handled.', 409, 'ALREADY_HANDLED');
@@ -108,6 +111,7 @@ export async function confirm(tenantId: string, actionId: string, by: Decider): 
       const res = await runTool(def, row.input, ctx);
       if (res.status !== 'ok') return await fail(actionId, res.status === 'proposed' ? GENERIC_REASON : res.error);
       await prisma.aiAction.updateMany({ where: { id: actionId, status: 'confirmed' }, data: { status: 'done', finishedAt: new Date() } });
+      await resolveInboxItems(tenantId, [actionId]);
       return { actionId, status: 'done', data: res.data };
     } catch (err) {
       logger.error('[ai-action] confirm failed', { actionId, error: err instanceof Error ? err.message : String(err) });
@@ -125,6 +129,7 @@ export async function reject(tenantId: string, actionId: string, by: Decider, re
       data: { status: 'rejected', reason: reason?.trim() || null, confirmerId: by.id, confirmChannel: by.channel, finishedAt: new Date() },
     });
     if (count === 0) throw new AppError('This action was already handled.', 409, 'ALREADY_HANDLED');
+    await resolveInboxItems(tenantId, [actionId]);
     return { actionId, status: 'rejected' as const };
   });
 }
@@ -134,6 +139,11 @@ export async function reject(tenantId: string, actionId: string, by: Decider, re
  * more than 15 min (the server stopped between the claim and the end) -> failed. Returns how many of each.
  */
 export async function expireAiActions(now: Date = new Date()): Promise<{ expired: number; stuck: number }> {
+  // The ids first, so the Inbox items of these actions can be closed after the update
+  const [lateIds, stuckIds] = await Promise.all([
+    prisma.aiAction.findMany({ where: { status: 'proposed', createdAt: { lt: new Date(now.getTime() - PROPOSED_TTL_MS) } }, select: { id: true } }),
+    prisma.aiAction.findMany({ where: { status: 'confirmed', confirmedAt: { lt: new Date(now.getTime() - CONFIRMED_TTL_MS) } }, select: { id: true } }),
+  ]);
   const [expired, stuck] = await Promise.all([
     prisma.aiAction.updateMany({
       where: { status: 'proposed', createdAt: { lt: new Date(now.getTime() - PROPOSED_TTL_MS) } },
@@ -144,5 +154,63 @@ export async function expireAiActions(now: Date = new Date()): Promise<{ expired
       data: { status: 'failed', reason: STUCK_REASON, finishedAt: now },
     }),
   ]);
+  const tenantId = getTenantId();
+  if (tenantId) await resolveInboxItems(tenantId, [...lateIds, ...stuckIds].map((r) => r.id));
   return { expired: expired.count, stuck: stuck.count };
+}
+
+/** What a screen or an agent reads of an AiAction. The stored input and the stale key stay on the server. */
+export interface ActionView {
+  actionId: string;
+  tool: string;
+  status: AiActionStatus;
+  summary: string | null;
+  before: unknown;
+  after: unknown;
+  agent: { id: number; name: string | null };
+  createdAt: Date;
+  confirmedAt: Date | null;
+  finishedAt: Date | null;
+  /** Why it was rejected or failed. */
+  reason: string | null;
+}
+
+async function present(rows: AiAction[]): Promise<ActionView[]> {
+  const ids = [...new Set(rows.map((r) => r.proposerId))];
+  const people = ids.length ? await prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, firstName: true, lastName: true } }) : [];
+  const names = new Map(people.map((u) => [u.id, `${u.firstName} ${u.lastName}`.trim()]));
+  return rows.map((r) => {
+    const preview = (r.preview ?? {}) as { summary?: string; before?: unknown; after?: unknown };
+    return {
+      actionId: r.id, tool: r.tool, status: r.status, summary: preview.summary ?? null, before: preview.before ?? null, after: preview.after ?? null,
+      agent: { id: r.proposerId, name: names.get(r.proposerId) ?? null },
+      createdAt: r.createdAt, confirmedAt: r.confirmedAt, finishedAt: r.finishedAt, reason: r.reason,
+    };
+  });
+}
+
+export const ACTION_STATUSES: readonly AiActionStatus[] = ['proposed', 'confirmed', 'done', 'rejected', 'expired', 'failed'];
+
+/** Actions of the tenant, newest first (oldest first for `proposed`, the order a person works them). `proposerId` limits it to one agent's own. */
+export async function listActions(tenantId: string, q: { status?: AiActionStatus; proposerId?: number; limit?: number }): Promise<ActionView[]> {
+  return runInTenant(tenantId, async () => {
+    const where: Prisma.AiActionWhereInput = {
+      ...(q.status && { status: q.status }),
+      ...(q.status === 'proposed' && { createdAt: { gte: new Date(Date.now() - PROPOSED_TTL_MS) } }),
+      ...(q.proposerId !== undefined && { proposerId: q.proposerId }),
+    };
+    const rows = await prisma.aiAction.findMany({
+      where, orderBy: { createdAt: q.status === 'proposed' ? 'asc' : 'desc' }, take: Math.min(Math.max(q.limit ?? 50, 1), 200),
+    });
+    return present(rows);
+  });
+}
+
+/** One action of the tenant (404 for another tenant's, and for another agent's when `proposerId` is given). */
+export async function getAction(tenantId: string, actionId: string, scope: { proposerId?: number } = {}): Promise<ActionView> {
+  return runInTenant(tenantId, async () => {
+    const row = await prisma.aiAction.findFirst({ where: { id: actionId, ...(scope.proposerId !== undefined && { proposerId: scope.proposerId }) } });
+    if (!row) throw new AppError('Action not found', 404);
+    return (await present([row]))[0];
+  });
 }

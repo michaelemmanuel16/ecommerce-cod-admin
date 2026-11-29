@@ -12,7 +12,8 @@ import { AppError } from '../middleware/errorHandler';
 import { ROLE_TOOL_CATALOG, ROLE_TOOL_TOTAL, gridOfRole, sameGrid, gridFromSwitches, switchesOn } from '../config/roleToolRules';
 import { defaultRolePermissions } from '../config/defaultRolePermissions';
 import { payPolicyFor } from '../config/payPolicy';
-import { DEFAULT_ROLES, isOwnerRole, isPositionRole, roleToolList } from '../config/defaultRoles';
+import { DEFAULT_ROLES, isAdminAgentRole, isOwnerRole, isPositionRole, roleToolList } from '../config/defaultRoles';
+import { lockedSwitchKeys } from './confirmLockService';
 import type { CreateRoleInput, UpdateRoleInput } from '../validators/roleSchema';
 
 /** M6-T03 (F-1150, F-1151, F-1156): roles of the current tenant. Call inside the tenant context (the request has it). */
@@ -52,7 +53,7 @@ export const holderView = (u: HolderRow) => ({
 export const assignmentSelect = { id: true, roleId: true, holderId: true, fromDate: true, toDate: true } satisfies Prisma.RoleAssignmentSelect;
 
 const roleSelect = {
-  id: true, name: true, area: true, contract: true, kpis: true, targetMetric: true, presetRole: true, isSystem: true, tools: true, permissions: true,
+  id: true, name: true, area: true, contract: true, kpis: true, targetMetric: true, presetRole: true, isSystem: true, tools: true, permissions: true, confirmFreeTools: true,
 } satisfies Prisma.RoleSelect;
 
 type Matrix = Awaited<ReturnType<typeof getTenantMatrix>>;
@@ -80,11 +81,15 @@ export function isCustomGrid(role: { name: string; presetRole: UserRole | null }
  * The system role keeps its list of registry tool names. `toolCount` and `holderCount` keep the fields the Settings screen already
  * reads. The plain list leaves the tool names out.
  */
-export const roleView = ({ tools, permissions, ...role }: RoleRow, holderCount: number, matrix: Matrix, withTools = true) => {
+/**
+ * `confirmLocked` = the switch keys that stay on "Needs confirm" (lockedSwitchKeys; the caller reads it once). The detail view carries it
+ * with `confirmFreeTools` (the switches that run with no confirm) and `adminAgent` (no toggles on an Admin agent role), so the screen holds no list of its own.
+ */
+export const roleView = ({ tools, permissions, ...role }: RoleRow, holderCount: number, matrix: Matrix, withTools = true, confirmLocked: readonly string[] = []) => {
   const grid = gridOfRole({ permissions, presetRole: role.presetRole, name: role.name }, matrix);
   const list = role.isSystem ? roleToolList(tools) : switchesOn(grid);
   return {
-    ...role, ...(withTools && { tools: list, toolCatalog: ROLE_TOOL_CATALOG }), toolCount: list.length, toolTotal: ROLE_TOOL_TOTAL, holderCount,
+    ...role, ...(withTools && { tools: list, toolCatalog: ROLE_TOOL_CATALOG, confirmLocked, adminAgent: isAdminAgentRole(role) }), toolCount: list.length, toolTotal: ROLE_TOOL_TOTAL, holderCount,
     // How a person in this role can be paid (a custom role pays like the base role the invite falls back to, a manager)
     payPolicy: payPolicyFor(role.presetRole ?? 'manager'),
     custom: !role.isSystem && isCustomGrid(role, grid),
@@ -113,7 +118,7 @@ export async function listRoles() {
 
 export async function getRole(id: number) {
   const [role, holders, matrix] = await Promise.all([findRole(id), liveHolders(id), tenantMatrix()]);
-  return roleView(role, holders, matrix);
+  return roleView(role, holders, matrix, true, [...(await lockedSwitchKeys())]);
 }
 
 /**
@@ -149,9 +154,10 @@ export async function roleOverview() {
       targetOf.set(t.roleId, { metric: t.metric, unit: t.unit, value: t.value.toString(), periodStart: t.periodStart, periodEnd: t.periodEnd });
     }
   }
+  const locked = [...(await lockedSwitchKeys())];
   return roles.map((role) => {
     const holders = holdersOf.get(role.id) ?? [];
-    return { ...roleView(role, holders.length, matrix), holders, target: targetOf.get(role.id) ?? null };
+    return { ...roleView(role, holders.length, matrix, true, locked), holders, target: targetOf.get(role.id) ?? null };
   });
 }
 
@@ -195,7 +201,7 @@ export async function createRole(tenantId: string, input: CreateRoleInput) {
       },
       select: roleSelect,
     });
-    return roleView(role, 0, await tenantMatrix());
+    return roleView(role, 0, await tenantMatrix(), true, [...(await lockedSwitchKeys())]);
   } catch (e) {
     if (isUniqueViolation(e)) throw new AppError(NAME_TAKEN, 409);
     throw e;
@@ -237,7 +243,7 @@ export async function updateRole(actor: Requester, id: number, input: UpdateRole
     ]);
     // The base role decides the grid of a role that has none of its own
     if (input.presetRole !== undefined) await invalidateAccess(id);
-    return roleView(updated, holders, matrix);
+    return roleView(updated, holders, matrix, true, [...(await lockedSwitchKeys())]);
   } catch (e) {
     if (isUniqueViolation(e)) throw new AppError(NAME_TAKEN, 409);
     throw e;

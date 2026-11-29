@@ -107,3 +107,26 @@ export function dueAtOf(date: string, time: string): Date | null {
   const d = new Date(`${date}T${time}`);
   return Number.isNaN(d.getTime()) ? null : d;
 }
+
+/** The event of an "AI action waiting" row (M12-T11). */
+export const AI_ACTION_EVENT = 'ai_action_waiting';
+
+export interface AiActionData { actionId: string; summary: string; before: unknown; after: unknown }
+
+/** What an AI action row carries in its data, or null for any other row. */
+export function aiActionOf(item: InboxItem): AiActionData | null {
+  if (item.event !== AI_ACTION_EVENT || typeof item.data?.aiActionId !== 'string') return null;
+  const d = item.data;
+  return { actionId: d.aiActionId as string, summary: typeof d.summary === 'string' ? d.summary : item.message, before: d.before ?? null, after: d.after ?? null };
+}
+
+/** A before or after value in one line: "status: confirmed, notes: none". A plain value is shown as it is, nothing as a dash. */
+export function describeValue(v: unknown): string {
+  if (v === null || v === undefined || v === '') return '-';
+  if (Array.isArray(v)) return v.length === 0 ? '-' : v.map(describeValue).join(', ');
+  if (typeof v === 'object') {
+    const parts = Object.entries(v as Record<string, unknown>).map(([k, x]) => `${k.replace(/([A-Z])/g, ' $1').replace(/_/g, ' ').toLowerCase()}: ${describeValue(x)}`);
+    return parts.length === 0 ? '-' : parts.join(', ');
+  }
+  return String(v);
+}

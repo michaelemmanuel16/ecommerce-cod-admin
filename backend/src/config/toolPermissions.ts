@@ -26,6 +26,11 @@ export const TOOL_PERMISSIONS = {
   stock_adjust: 'products:update_stock',
   stock_transfer: 'products:update_stock',
   stock_allocate: 'products:update_stock',
+  // M12-T09: the four tools that settle an AiAction. They use the comments cell, which every seeded role holds, so every agent role can follow its own proposals; confirm and reject add an Admin-agent check in the registry.
+  ai_action_list: 'comments:create',
+  ai_action_status: 'comments:create',
+  ai_action_confirm: 'comments:create',
+  ai_action_reject: 'comments:create',
   products_inventory: 'products:view',
   reps_status: 'users:view',
   reps_performance: 'analytics:view',

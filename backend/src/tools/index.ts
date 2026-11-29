@@ -14,5 +14,6 @@ import './partnerPayout';
 import './notes';
 import './expenses';
 import './stock';
+import './aiActions';
 
 export { getTool, listTools, runTool, REGISTRY_VERSION } from './registry';

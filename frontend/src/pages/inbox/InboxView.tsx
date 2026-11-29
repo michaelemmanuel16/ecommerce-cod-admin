@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BellRing, CheckCheck, CheckCircle2, Inbox as InboxIcon, Moon, Settings2 } from 'lucide-react';
+import { BellRing, Check, CheckCheck, CheckCircle2, Inbox as InboxIcon, Moon, Settings2 } from 'lucide-react';
 import clsx from 'clsx';
 import { Button, EmptyState, Skeleton, Tag, useToast } from '../../components/ui-v2';
+import { aiActionsService, type ConfirmAllResult } from '../../services/aiActions.service';
 import { inboxService, type InboxItem, type InboxStatus, type InboxSubject, type InboxView as ViewId } from '../../services/inbox.service';
 import { isOwnerRole } from '../../components/shell/navModel';
 import { useAuthStore } from '../../stores/authStore';
@@ -13,7 +14,7 @@ import { InboxRow } from './InboxRow';
 import { ReminderDialog } from './ReminderDialog';
 import { ThreadDrawer } from './ThreadDrawer';
 import { UpcomingReminders } from './UpcomingReminders';
-import { STATUS_EMPTY, VIEWS, isNoteSubject } from './model';
+import { AI_ACTION_EVENT, STATUS_EMPTY, VIEWS, aiActionOf, isNoteSubject } from './model';
 import { useInboxFeed } from './useInboxFeed';
 
 interface Props {
@@ -45,6 +46,8 @@ export function InboxView({ title, subtitle, views, linkFor, openerFor, hideThre
   const [remind, setRemind] = useState<{ subject: InboxSubject | null; note: string } | null>(null);
   const [reminderVersion, setReminderVersion] = useState(0);
   const [thread, setThread] = useState<InboxSubject | null>(null);
+  const [confirmingAll, setConfirmingAll] = useState(false);
+  const [lastRun, setLastRun] = useState<ConfirmAllResult | null>(null);
 
   const status: InboxStatus = pick === 'snoozed' ? 'snoozed' : pick === 'done' ? 'done' : 'open';
   const view: ViewId = pick === 'snoozed' || pick === 'done' ? 'all' : pick;
@@ -95,6 +98,48 @@ export function InboxView({ title, subtitle, views, linkFor, openerFor, hideThre
     } catch (e) { fail(e, 'Could not mark them read'); }
   };
 
+  const refreshCounts = async () => {
+    try { applyCounts(await inboxService.counts()); } catch { /* the 60 second poll will catch up */ }
+  };
+  // M12: Confirm or Reject a change an AI agent proposed. The server closes every person's row for it, so the row leaves this list.
+  const onAiConfirm = async (item: InboxItem) => {
+    const id = aiActionOf(item)?.actionId;
+    if (!id) return;
+    try {
+      const r = await aiActionsService.confirm(id);
+      feed.remove(item.id);
+      await refreshCounts();
+      say(r.status === 'done' ? 'Confirmed. The change ran.' : `It did not run: ${r.reason ?? 'The change failed.'}`);
+    } catch (e) {
+      fail(e, 'Could not confirm it');
+      void feed.reload(); // someone else may have decided it
+    }
+  };
+  const onAiReject = async (item: InboxItem, reason: string) => {
+    const id = aiActionOf(item)?.actionId;
+    if (!id) return;
+    try {
+      await aiActionsService.reject(id, reason || undefined);
+      feed.remove(item.id);
+      await refreshCounts();
+      say('Rejected. The agent can read your reason.');
+    } catch (e) {
+      fail(e, 'Could not reject it');
+      void feed.reload();
+    }
+  };
+  const waiting = feed.items.filter((i) => i.event === AI_ACTION_EVENT && !i.doneAt).length;
+  const moreWaiting = lastRun?.remaining ?? 0;
+  const onConfirmAll = async () => {
+    setConfirmingAll(true);
+    try {
+      const r = await aiActionsService.confirmAll();
+      setLastRun(r);
+      await Promise.all([feed.reload(), refreshCounts()]);
+      say(r.failed.length === 0 ? `Confirmed ${r.done.length}` : `Confirmed ${r.done.length}, ${r.failed.length} did not run`);
+    } catch (e) { fail(e, 'Could not confirm them'); } finally { setConfirmingAll(false); }
+  };
+
   const unreadHere = counts ? counts[view] : 0;
   const railCount = (id: ViewId) => (counts && counts[id] > 0 ? counts[id] : null);
 
@@ -108,6 +153,11 @@ export function InboxView({ title, subtitle, views, linkFor, openerFor, hideThre
               <button type="button" className={scope === 'mine' ? 'on' : ''} aria-pressed={scope === 'mine'} onClick={() => setScope('mine')}>Mine</button>
               <button type="button" className={scope === 'all' ? 'on' : ''} aria-pressed={scope === 'all'} onClick={() => setScope('all')}>Everyone</button>
             </div>
+          )}
+          {writable && status === 'open' && (waiting > 0 || moreWaiting > 0) && (
+            <Button variant="primary" onClick={() => void onConfirmAll()} disabled={confirmingAll}>
+              <Check /> {moreWaiting > 0 ? 'Confirm the next 50' : feed.hasMore ? 'Confirm all' : `Confirm all (${waiting})`}
+            </Button>
           )}
           {writable && <Button onClick={onMarkAll} disabled={status !== 'open' || unreadHere === 0}><CheckCheck /> Mark all read</Button>}
           {writable && <Button onClick={() => setRemind({ subject: null, note: '' })}><BellRing /> New reminder</Button>}
@@ -129,6 +179,17 @@ export function InboxView({ title, subtitle, views, linkFor, openerFor, hideThre
         </nav>
 
         <div className="istack">
+          {lastRun && lastRun.failed.length > 0 && (
+            <div className="card aiall" role="status">
+              <div className="sub">
+                <h3>{lastRun.failed.length} {lastRun.failed.length === 1 ? 'change' : 'changes'} did not run</h3>
+                <Button size="mini" onClick={() => setLastRun(null)}>Dismiss</Button>
+              </div>
+              <ul>
+                {lastRun.failed.map((f) => <li key={f.actionId}><b>{f.summary ?? 'A change'}</b><span>{f.reason}</span></li>)}
+              </ul>
+            </div>
+          )}
           {writable && pick === 'reminders' && <UpcomingReminders version={reminderVersion} />}
           <div className="card lcard">
             <div className="sub">
@@ -158,6 +219,8 @@ export function InboxView({ title, subtitle, views, linkFor, openerFor, hideThre
                     onSnooze={onSnooze}
                     onRemind={(i) => setRemind({ subject: i.subject, note: i.title })}
                     onThread={onThread}
+                    onAiConfirm={onAiConfirm}
+                    onAiReject={onAiReject}
                   />
                 ))}
                 {feed.hasMore && (

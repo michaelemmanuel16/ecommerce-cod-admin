@@ -129,7 +129,8 @@ describe('a planted tenantId in tool input is ignored (all 15 tools)', () => {
     const bRowsBefore = await toolAuditCount(b.id);
     const bOrderBefore = await prismaBase.order.findUniqueOrThrow({ where: { id: b.ids.order } });
     const calls = argsFor();
-    expect(Object.keys(calls).sort()).toEqual(listTools().map((t) => t.name).sort());
+    // The four AiAction tools (M12-T09) need a key with a role; aiActionMcpTools.test.ts covers them
+    expect(Object.keys(calls).sort()).toEqual(listTools().filter((t) => !t.settles).map((t) => t.name).sort());
 
     for (const [tool, args] of Object.entries(calls)) {
       const spy = spyHandler(tool);
