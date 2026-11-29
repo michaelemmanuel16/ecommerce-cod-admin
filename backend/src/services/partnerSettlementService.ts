@@ -404,6 +404,67 @@ export async function hasPartnerPayout(partnerId: number, reference: string): Pr
 }
 
 /**
+ * Dry run of `recordPartnerPayout` for the `partner_payout_record` preview (M12): the partner is looked up, the candidate orders are
+ * read once and every line goes through the same matcher the payout uses. Nothing is written. A repeated reference says so, as the
+ * payout would return the first result. Amounts are 2-decimal strings.
+ */
+export async function previewPartnerPayout(input: PartnerPayoutInput) {
+  const currency = await getCurrency();
+  if (input.currency && input.currency !== currency) {
+    throw new AppError(`This store is paid in ${currency}. A payout in ${input.currency} cannot be recorded.`, 400, 'CURRENCY_MISMATCH');
+  }
+  // An unknown partner is shown, not thrown: the proposal then says so, and the payout is refused when it is confirmed (the gate suite
+  // proposes a payout for a partner id that does not exist and expects a proposal).
+  const partner = await loadPartner(input.partnerId).catch((err) => {
+    if (err instanceof AppError && err.statusCode === 404) return null;
+    throw err;
+  });
+  if (!partner) return { currency, partnerMissing: true as const };
+  if (await findExisting(input.partnerId, input.reference)) {
+    return { currency, partnerMissing: false as const, partnerName: partnerName(partner), alreadyRecorded: true as const };
+  }
+
+  const index = await loadMatchIndex(prisma, input.partnerId, input.lines);
+  const taken = new Set<number>();
+  const matched: Array<{ externalOrderRef: string; orderId: number; expAmount: string; charge: string }> = [];
+  const unmatched: Array<{ externalOrderRef: string; expAmount: string; charge: string; reason: string }> = [];
+  let matchedNet: Money.Money = Money.ZERO;
+  let unmatchedNet: Money.Money = Money.ZERO;
+  const orderIds: number[] = [];
+  for (const line of input.lines) {
+    const charge = line.charge ?? Money.ZERO;
+    const verdict = matchLine({ orderId: line.orderId, externalOrderRef: line.externalOrderRef, expAmount: line.expAmount, charge }, input.partnerId, index, taken);
+    const net = Money.sub(line.expAmount, charge);
+    if (verdict.order) {
+      taken.add(verdict.order.id);
+      orderIds.push(verdict.order.id);
+      matchedNet = matchedNet.plus(net);
+      matched.push({ externalOrderRef: line.externalOrderRef, orderId: verdict.order.id, expAmount: Money.toApi(line.expAmount), charge: Money.toApi(charge) });
+    } else {
+      unmatchedNet = unmatchedNet.plus(net);
+      unmatched.push({ externalOrderRef: line.externalOrderRef, expAmount: Money.toApi(line.expAmount), charge: Money.toApi(charge), reason: verdict.note ?? 'No order matches this line' });
+    }
+  }
+  const { unpaid, plan } = await planPayout(prisma, input.partnerId, input.payoutAmount, orderIds);
+  return {
+    currency,
+    partnerMissing: false as const,
+    partnerName: partnerName(partner),
+    alreadyRecorded: false as const,
+    payoutAmount: Money.toApi(input.payoutAmount),
+    matchedLines: matched,
+    unmatchedLines: unmatched,
+    matchedNet: Money.toApi(matchedNet),
+    unmatchedNet: Money.toApi(unmatchedNet),
+    matchedOrdersOpenCash: Money.toApi(unpaid),
+    appliedToCollections: Money.toApi(plan.matched),
+    heldAsUnapplied: Money.toApi(plan.remaining),
+  };
+}
+
+const partnerName = (p: { firstName?: string | null; lastName?: string | null }) => `${p.firstName ?? ''} ${p.lastName ?? ''}`.trim();
+
+/**
  * Record a partner payout from a paid-order list (already parsed with `partnerPayoutSchema`). Checks the currency and the
  * partner, then runs `applyPayout` in one transaction. A repeat of (partner, reference) returns the first result with
  * `replayed: true` and changes nothing. One audit row per call when the actor carries an audit channel (the API route).

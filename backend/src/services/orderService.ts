@@ -19,7 +19,7 @@ import { customerPhoneSearch, normalizePhone, normalizePhoneForStorage, phoneLoo
 import { ORDER_EVENT_INCLUDE } from './orderSideEffects';
 import { getAvailableMany, RESERVING } from './stockService';
 import assignmentService from './assignmentService';
-import { transitionOrder, allowedTransitions, actorOf, ownsOrder, TransitionActor, TransitionOptions } from './orderStateMachine';
+import { transitionOrder, checkTransition, allowedTransitions, actorOf, ownsOrder, TransitionActor, TransitionOptions } from './orderStateMachine';
 import { hasPermission } from './permissionService';
 import { findAndReactivateCustomerByPhone, findCustomerByPhoneIncludingArchived } from '../utils/customerLookup';
 import { auditService } from './auditService';
@@ -1173,6 +1173,21 @@ export class OrderService {
   }
 
   /**
+   * M12: dry run of `updateOrder` for the `order_update` tool preview. Same read and same `planEdit`, so a field that cannot be
+   * edited, a phone that belongs to another customer or an unconfirmed total change throws the error the edit would. Writes nothing.
+   * Returns the fields that really change with their values before and after.
+   */
+  async previewUpdate(orderId: number, updateData: Record<string, any>, requester?: Requester) {
+    const order = await prisma.order.findUnique({ where: { id: orderId, deletedAt: null }, include: { customer: true, orderItems: true } });
+    if (!order) throw new AppError('Order not found', 404);
+    if (requester?.role === 'delivery_agent') throw new AppError('You do not have permission to update this order', 403);
+    if (requester?.role === 'sales_rep' && order.customerRepId !== requester.id) throw new AppError('You do not have permission to update this order', 403);
+    const { confirmTotalChange, confirmPhoneChange, ...fields } = updateData;
+    const plan = await this.planEdit(order, fields, order.status, requester, { confirmTotalChange, confirmPhoneChange });
+    return { status: order.status, changed: plan.changed, before: plan.before, after: plan.after };
+  }
+
+  /**
    * The checks and the write set of one edit: what really changes, whether the status allows it, the phone,
    * total and item rules. Throws before anything is written.
    */
@@ -1707,6 +1722,70 @@ export class OrderService {
     if (!isManagerUp(requester)) {
       throw new AppError('Only administrators or managers can assign orders', 403);
     }
+  }
+
+  /**
+   * M12: dry run of `updateOrderStatus` for the `orders_update_status` tool preview. Runs the state machine's checks for the same
+   * actor and throws the error the move would (with the moves that are allowed). Writes nothing. `accounting` says what the move
+   * does to the ledger and stock: revenue posted on delivered, reversed when the order leaves delivered.
+   */
+  async previewStatusUpdate(orderId: number, data: Pick<UpdateOrderStatusData, 'status' | 'actor' | 'force' | 'reason' | 'declineReason' | 'failureReason' | 'nextAttemptDate'>, requester?: Requester) {
+    const actor = data.actor ?? actorOf(requester);
+    const check = await checkTransition(orderId, data.status, actor, this.moveOptions(data));
+    const order = await this.findForStatusUpdate(orderId);
+    if (!order) throw new AppError('Order not found', 404);
+    const cod = Money.orZero(order.codAmount);
+    const posts = data.status === 'delivered' && check.changed && cod.gt(0);
+    const reverses = check.changed && check.from === 'delivered' && order.glJournalEntryId !== null;
+    return {
+      from: check.from,
+      changed: check.changed,
+      statusVersion: order.statusVersion,
+      accounting: {
+        revenue: posts ? 'post' as const : reverses ? 'reverse' as const : 'none' as const,
+        amount: posts || reverses ? Money.toApi(cod) : null,
+        stock: check.changed && data.status === 'delivered' ? 'out' as const : check.changed && check.from === 'delivered' ? 'back' as const : 'none' as const,
+        paymentStatus: check.changed && data.status === 'delivered' ? 'collected' as const : null,
+      },
+    };
+  }
+
+  /**
+   * M12: dry run of an assignment for the `order_assign` tool preview. The same checks `assignCustomerRep` and `assignDeliveryAgent`
+   * make (the order exists, the person has the role, an agent is available, not blocked, and the order is open), nothing written.
+   */
+  async previewAssign(orderId: number, to: { customerRepId?: number; deliveryAgentId?: number; confirmBlocked?: boolean }, requester: Requester) {
+    this.assertCanAssign(requester);
+    const order = await prisma.order.findFirst({
+      where: { id: orderId, deletedAt: null },
+      select: {
+        id: true, status: true, customerRepId: true, deliveryAgentId: true,
+        customerRep: { select: { id: true, firstName: true, lastName: true } },
+        deliveryAgent: { select: { id: true, firstName: true, lastName: true } },
+      },
+    });
+    if (!order) throw new AppError('Order not found', 404);
+    const nameOf = (u: { firstName: string; lastName: string } | null) => (u ? `${u.firstName} ${u.lastName}`.trim() : null);
+    const next: { customerRep?: { id: number; name: string }; deliveryAgent?: { id: number; name: string } } = {};
+    if (to.customerRepId !== undefined) {
+      const rep = await assignmentService.loadAssignee(to.customerRepId, 'sales_rep');
+      next.customerRep = { id: rep.id, name: nameOf(rep)! };
+    }
+    if (to.deliveryAgentId !== undefined) {
+      if (['delivered', 'digital_delivered', 'returned', 'cancelled'].includes(order.status)) {
+        throw new AppError('This order is closed. Its delivery agent cannot change.', 409, 'ORDER_CLOSED');
+      }
+      const agent = await assignmentService.loadAssignee(to.deliveryAgentId, 'delivery_agent', { checkAvailable: true, confirmBlocked: to.confirmBlocked === true });
+      next.deliveryAgent = { id: agent.id, name: nameOf(agent)! };
+    }
+    return {
+      status: order.status,
+      before: {
+        customerRep: order.customerRep ? { id: order.customerRep.id, name: nameOf(order.customerRep) } : null,
+        deliveryAgent: order.deliveryAgent ? { id: order.deliveryAgent.id, name: nameOf(order.deliveryAgent) } : null,
+      },
+      next,
+    };
   }
 
   /**

@@ -26,7 +26,7 @@ export function roleToolList(tools: unknown): string[] {
 export const LEGACY_MCP_ROLE_NAME = 'Legacy MCP (14 tools)';
 
 /** Tools added after the 14 that old MCP keys were issued with. The Legacy role never gets them: an old key must not gain a tool that moves money. */
-const ADDED_AFTER_LEGACY: readonly ToolName[] = ['partner_payout_record', 'comment_add', 'reminder_create'];
+const ADDED_AFTER_LEGACY: readonly ToolName[] = ['partner_payout_record', 'comment_add', 'reminder_create', 'shipment_create', 'shipment_receive', 'order_update', 'order_assign', 'collection_verify', 'deposit_create'];
 
 export const DEFAULT_ROLES: DefaultRole[] = [
   {

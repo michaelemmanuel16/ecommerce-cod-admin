@@ -33,6 +33,7 @@ jest.setTimeout(120_000);
 
 let pair: TwoTenants;
 let ownerA: string;
+let pendingShipmentId: number;
 
 /** Every shape a caller might use to name a tenant, aimed at tenant B. */
 const planted = (bId: string) => ({
@@ -64,9 +65,19 @@ const argsFor = (): Record<string, Record<string, unknown>> => ({
   financial_summary: { period: 'month' },
   // Not on the Legacy MCP role: only the registry path calls it (the admin role holds payouts:create by default)
   partner_payout_record: { partnerId: pair.a.users.deliveryAgent.id, payoutDate: '2026-10-20', payoutAmount: 10, reference: 'sec-planted', lines: [{ externalOrderRef: '1', expAmount: 10 }] },
+  // M12 lane C (T06 to T08): also not on the Legacy MCP role. The deposit comes before the collection verify: its 10 covers part of the
+  // seeded collection, and the verify then takes the 101.11 still outstanding, which is exactly the cash held left.
+  shipment_create: { productId: pair.a.ids.product, quantity: 5 },
+  shipment_receive: { shipmentId: pendingShipmentId, locationId: pair.a.ids.stockLocation, receivedAt: new Date(Date.now() - 86_400_000).toISOString().slice(0, 10), quantityCounted: 10, countSource: 'own_count' },
+  order_update: { orderId: pair.a.ids.order, notes: 'sec-planted note' },
+  order_assign: { orderId: pair.a.ids.order, customerRepId: pair.a.users.salesRep.id },
+  deposit_create: { partnerId: pair.a.users.deliveryAgent.id, amount: 10, depositMethod: 'cash', referenceNumber: 'sec-planted-dep' },
+  collection_verify: { collectionId: pair.a.ids.agentCollection },
 });
 
-const LEGACY_ONLY = (calls: Record<string, Record<string, unknown>>) => Object.entries(calls).filter(([tool]) => tool !== 'partner_payout_record');
+/** Tools added after the Legacy MCP role was issued: it does not list them, so only the registry path calls them. */
+const NOT_ON_LEGACY = ['partner_payout_record', 'shipment_create', 'shipment_receive', 'order_update', 'order_assign', 'deposit_create', 'collection_verify'];
+const LEGACY_ONLY = (calls: Record<string, Record<string, unknown>>) => Object.entries(calls).filter(([tool]) => !NOT_ON_LEGACY.includes(tool));
 
 const leakTokens = () => {
   const { b } = pair;
@@ -90,6 +101,10 @@ beforeAll(async () => {
   ownerA = await superAdminToken(pair.a.id, pair.a.slug, 'owner-sec');
   // orders_update_status moves confirmed -> preparing: touches neither stock nor the ledger
   await prismaBase.order.update({ where: { id: pair.a.ids.order }, data: { status: 'confirmed' } });
+  // shipment_receive needs a pending shipment of tenant A's product
+  pendingShipmentId = (await prismaBase.inventoryShipment.create({
+    data: { productId: pair.a.ids.product, quantity: 10, unitCost: 2, totalCost: 20, createdById: pair.a.users.admin.id, tenantId: pair.a.id },
+  })).id;
 }, 60_000);
 
 afterAll(async () => {

@@ -1,4 +1,5 @@
 import { z, ZodError } from 'zod';
+import type { UserRole } from '@prisma/client';
 import { AppError } from '../middleware/errorHandler';
 import { getCurrency } from '../utils/currency';
 import { endOfDay, getStoreTimeZone, localDate, monthRange, parseBound, parseYmd, shiftYmd, startOfDay } from '../services/kpi/dates';
@@ -105,4 +106,12 @@ function getStoreRange(period: string, dateFrom?: string, dateTo?: string): { fr
 /** The `dateRange` field of a tool result for [from, to): ISO instants, the end as the last instant inside the range (the old tools showed an inclusive end). */
 export function dateRangeOut(from: Date, to: Date): { from: string; to: string } {
   return { from: from.toISOString(), to: new Date(to.getTime() - 1).toISOString() };
+}
+
+/** Money input of a write tool: a number or a plain decimal string, 0 or more. The service parses it again (Money.tryParse). */
+export const moneyField = z.union([z.number().min(0), z.string().trim().regex(/^\d+(\.\d+)?$/, 'must be a number, 0 or more')]);
+
+/** The signed-in-user shape the order and stock services want, for an agent's call. The role is the agent user's base role (the tool's permission cell was checked already). */
+export function requesterOf(ctx: { actorId: number; access?: { baseRole: string | null } }): { id: number; role: UserRole } {
+  return { id: ctx.actorId, role: (ctx.access?.baseRole ?? 'admin') as UserRole };
 }
