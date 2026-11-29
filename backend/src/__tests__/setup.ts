@@ -7,6 +7,10 @@ import path from 'path';
 dotenv.config({ path: path.join(__dirname, '../../.env.test') });
 // Fallback to .env if .env.test is missing
 dotenv.config({ path: path.join(__dirname, '../../.env') });
+// Tests never send real email, even when a local .env holds a live key.
+delete process.env.RESEND_API_KEY;
+delete process.env.SENDGRID_API_KEY;
+delete process.env.PLATFORM_EMAIL_API_KEY;
 
 // Parallel local runs (`npm run test:integration:parallel`): every Jest worker gets its own database,
 // chosen here before any test file imports Prisma (names and creation: scripts/lib/testDb.js).

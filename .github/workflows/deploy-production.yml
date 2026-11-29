@@ -101,5 +101,7 @@ jobs:
             export VITE_SENTRY_DSN="${{ secrets.FRONTEND_SENTRY_DSN }}"
             export PLATFORM_PAYSTACK_SECRET_KEY="${{ secrets.PLATFORM_PAYSTACK_SECRET_KEY_PROD }}"
             export PLATFORM_PAYSTACK_PUBLIC_KEY="${{ secrets.PLATFORM_PAYSTACK_PUBLIC_KEY_PROD }}"
+            export RESEND_API_KEY="${{ secrets.RESEND_API_KEY }}"
+            export PLATFORM_EMAIL_API_KEY="${{ secrets.RESEND_API_KEY }}"
             echo "Running deployment script..."
             bash scripts/deploy-github-actions.sh
