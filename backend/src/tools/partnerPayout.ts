@@ -19,12 +19,6 @@ registerToolDef(defineTool({
   // M12-T07: the matcher runs once with no write: which lines match an order, which do not, and the amounts.
   preview: async (input) => {
     const p = await previewPartnerPayout(input);
-    if (p.partnerMissing) {
-      return {
-        summary: `Partner ${input.partnerId} is not a delivery partner of this store. Confirming this payout will be refused.`,
-        after: { partnerId: input.partnerId, reference: input.reference, partnerMissing: true },
-      };
-    }
     if (p.alreadyRecorded) {
       return {
         summary: `Payout "${input.reference}" from ${p.partnerName} was recorded before. Recording it again changes nothing.`,
@@ -46,7 +40,6 @@ registerToolDef(defineTool({
   // matched an open order and no longer does (the order was settled meanwhile) makes the proposal stale.
   staleKey: async (input) => {
     const p = await previewPartnerPayout(input);
-    if (p.partnerMissing) return { partnerId: input.partnerId, reference: input.reference, partnerMissing: true };
     return {
       partnerId: input.partnerId, reference: input.reference, recorded: p.alreadyRecorded,
       matchedOrderIds: p.alreadyRecorded ? [] : p.matchedLines.map((l) => l.orderId).sort((a, b) => a - b),

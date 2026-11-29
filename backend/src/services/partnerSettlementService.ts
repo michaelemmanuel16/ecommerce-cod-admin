@@ -413,15 +413,10 @@ export async function previewPartnerPayout(input: PartnerPayoutInput) {
   if (input.currency && input.currency !== currency) {
     throw new AppError(`This store is paid in ${currency}. A payout in ${input.currency} cannot be recorded.`, 400, 'CURRENCY_MISMATCH');
   }
-  // An unknown partner is shown, not thrown: the proposal then says so, and the payout is refused when it is confirmed (the gate suite
-  // proposes a payout for a partner id that does not exist and expects a proposal).
-  const partner = await loadPartner(input.partnerId).catch((err) => {
-    if (err instanceof AppError && err.statusCode === 404) return null;
-    throw err;
-  });
-  if (!partner) return { currency, partnerMissing: true as const };
+  // An unknown partner throws the same 404 as the route: a payout that cannot run is not proposed.
+  const partner = await loadPartner(input.partnerId);
   if (await findExisting(input.partnerId, input.reference)) {
-    return { currency, partnerMissing: false as const, partnerName: partnerName(partner), alreadyRecorded: true as const };
+    return { currency, partnerName: partnerName(partner), alreadyRecorded: true as const };
   }
 
   const index = await loadMatchIndex(prisma, input.partnerId, input.lines);
@@ -448,7 +443,6 @@ export async function previewPartnerPayout(input: PartnerPayoutInput) {
   const { unpaid, plan } = await planPayout(prisma, input.partnerId, input.payoutAmount, orderIds);
   return {
     currency,
-    partnerMissing: false as const,
     partnerName: partnerName(partner),
     alreadyRecorded: false as const,
     payoutAmount: Money.toApi(input.payoutAmount),

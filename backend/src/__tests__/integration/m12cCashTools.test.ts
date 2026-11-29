@@ -294,14 +294,14 @@ describe('partner_payout_record: the full preview', () => {
     expect(await prismaBase.partnerSettlement.count({ where: { partnerId } })).toBe(0);
   });
 
-  it('shows a wrong partner (proposed, refused at confirm) and a wrong currency (error) in the preview', async () => {
+  it('refuses a wrong partner and a wrong currency (error) in the preview', async () => {
     const who = await agent('Finance clerk');
     const line = [{ externalOrderRef: '1', expAmount: 10 }];
     const base = { payoutDate: '2026-11-20', payoutAmount: 10, reference: `PV-${Date.now()}-c`, lines: line };
-    // An unknown partner is a proposal that says so (the gate suite relies on it); the confirm is refused by the payout service
-    const missing = await runTool('partner_payout_record', { ...base, partnerId: 987654321 }, who.ctx);
-    expect(missing).toMatchObject({ status: 'proposed', preview: { summary: 'Partner 987654321 is not a delivery partner of this store. Confirming this payout will be refused.' } });
-    expect(await confirm(tenantA, (missing as any).actionId, OWNER())).toMatchObject({ status: 'failed', reason: 'Delivery partner not found' });
+    // An unknown partner is an error in the preview (same 404 as the route); nothing is saved
+    const before = await prismaBase.aiAction.count({ where: { tenantId: tenantA, proposerId: who.ctx.actorId } });
+    expect(await runTool('partner_payout_record', { ...base, partnerId: 987654321 }, who.ctx)).toMatchObject({ status: 'error', error: 'Delivery partner not found' });
+    expect(await prismaBase.aiAction.count({ where: { tenantId: tenantA, proposerId: who.ctx.actorId } })).toBe(before);
     expect(await runTool('partner_payout_record', { ...base, partnerId: 1, currency: 'USD' }, who.ctx)).toMatchObject({ status: 'error', error: expect.stringContaining('A payout in USD cannot be recorded') });
   });
 });
