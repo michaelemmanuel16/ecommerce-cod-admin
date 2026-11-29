@@ -2,6 +2,7 @@ import { prismaBase } from '../../../utils/prisma';
 import { getTenantId } from '../../../utils/tenantContext';
 import { runTool, ToolContext } from '../../../tools/registry';
 import { toMcpResult } from '../../../mcp/utils';
+import { legacyContext } from './directWrite';
 
 /**
  * Call a registry tool as a test actor: the tenant's ai_agent user with every permission cell the tools need (admin), which
@@ -23,9 +24,12 @@ export async function toolData(name: string, args: Record<string, unknown>, tena
   return JSON.parse(JSON.stringify(res.data));
 }
 
-/** The MCP-style result of a call in the current tenant context: { isError?, content: [{ text }] }. */
+/**
+ * The MCP-style result of a call in the current tenant context: { isError?, content: [{ text }] }. Called as the Legacy MCP role (M12-T15):
+ * a write on mcp with no role is refused, and that role runs orders_update_status at once.
+ */
 export async function toolMcpResult(name: string, args: unknown) {
-  return toMcpResult(await runTool(name as never, args, await toolActorContext(getTenantId() as string)));
+  return toMcpResult(await runTool(name as never, args, await legacyContext(getTenantId() as string)));
 }
 
 /** The tenant's audit rows for tool calls (all tools, or one), oldest first. */

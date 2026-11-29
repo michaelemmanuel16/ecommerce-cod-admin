@@ -40,7 +40,7 @@ const friendly = defineTool({
 });
 const write = defineTool({
   // admin has no orders:update_status by default; this test is about the audit row, so use a cell admin holds
-  name: 'products_inventory', description: 'test', kind: 'write', money: true, input: z.object({ id: z.number() }),
+  name: 'products_inventory', description: 'test', kind: 'write', money: true, allowedChannels: ['mcp', 'chat'], input: z.object({ id: z.number() }),
   handler: (input, _ctx, trace) => { trace.before = { status: 'pending' }; trace.after = { status: 'confirmed' }; trace.resourceId = String(input.id); return { ok: true }; },
 });
 
@@ -116,13 +116,15 @@ describe('runTool', () => {
   });
 
   it('write tool: handler can put before and after in the audit row', async () => {
-    // No role: not gated (M12). A write called with a role waits for a confirm; aiActionGate.test.ts covers that.
-    const res = await runTool(write, { id: 42 }, ctxOf(pair.a, 'admin'));
+    // No role and not the mcp channel: not gated (M12). A write on mcp with no role is refused (M12-T15) and one with a role waits for a
+    // confirm; aiActionGate.test.ts covers both. The test tool is open to chat only to make this internal path testable.
+    const res = await runTool(write, { id: 42 }, ctxOf(pair.a, 'admin', { channel: 'chat' }));
     expect(res.status).toBe('ok');
     const [row] = await toolAuditRows(pair.a.id, 'products_inventory');
     expect(row.before).toEqual({ status: 'pending' });
     expect(row.after).toEqual({ status: 'confirmed' });
     expect(row.metadata).toMatchObject({ kind: 'write', targetId: '42' });
+    expect(row.channel).toBe('chat');
   });
 
   it('a planted tenantId in the input is dropped and the row lands in the caller tenant', async () => {

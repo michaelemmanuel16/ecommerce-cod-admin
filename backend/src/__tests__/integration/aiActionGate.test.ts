@@ -157,10 +157,19 @@ describe('the confirm gate: role x tool', () => {
     expect(await statusOfOrder()).toBe('confirmed');
   });
 
-  it('a call with no role (internal callers) is not gated', async () => {
+  it('F3: a write on mcp with no role is refused and runs nothing; a role with no confirm facts is refused too', async () => {
     await resetOrder();
     const ctx: ToolContext = { tenantId: pair.a.id, actorId: pair.a.ids.mcpUser, actorKind: 'ai_agent', roleId: null, channel: 'mcp' };
-    expect((await runTool('orders_update_status', STATUS, ctx)).status).toBe('ok');
+    const res = await runTool('orders_update_status', STATUS, ctx);
+    expect(res).toMatchObject({ status: 'denied' });
+    expect(await statusOfOrder()).toBe('confirmed');
+    // A role id but facts held without confirm facts (the facts of a caller that did not read the role)
+    const { ctx: withRole } = await agentOf(pair.a.id, { slug: 'gate-nofacts', roleName: 'Legacy MCP (14 tools)' });
+    const noFacts = await runTool('orders_update_status', STATUS, { ...withRole, access: { baseRole: withRole.access!.baseRole, roleTools: withRole.access!.roleTools } });
+    expect(noFacts.status).toBe('denied');
+    expect(await statusOfOrder()).toBe('confirmed');
+    // A read tool is not a write: no role, no gate
+    expect((await runTool('orders_summary', { period: 'month' }, ctx)).status).toBe('ok');
   });
 
   it('a proposal with a preview that throws saves nothing and shows the message', async () => {

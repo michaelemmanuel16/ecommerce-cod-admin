@@ -279,7 +279,7 @@ describe('POST /api/ai-actions/confirm-all', () => {
   it('only touches the actions the person may confirm: a manager without the cell confirms nothing', async () => {
     const a = await propose();
     const res = await post(manager.token, '/api/ai-actions/confirm-all');
-    expect(res.body).toEqual({ done: [], failed: [], remaining: 0 });
+    expect(res.body).toEqual({ done: [], failed: [], skipped: [], remaining: 0 });
     expect((await rowOf(a.actionId)).status).toBe('proposed');
     expect(await statusOf()).toBe('confirmed');
   });

@@ -10,13 +10,15 @@ import { prismaBase } from '../../utils/prisma';
 import { z } from 'zod';
 import { defineTool, getTool, listTools, runTool, ToolContext } from '../../tools/registry';
 import '../../tools';
-import { toolActorContext, toolAuditRows } from './helpers/callTool';
+import { toolAuditRows } from './helpers/callTool';
+import { legacyContext } from './helpers/directWrite';
 import { createTwoTenants, TwoTenants } from './helpers/twoTenants';
 
 let pair: TwoTenants;
 let orderId: number;
 
-const ctx = (channel: ToolContext['channel']) => toolActorContext(pair.a.id, channel);
+// The Legacy MCP role runs this tool at once (D6); a write with no role is refused on mcp (M12-T15)
+const ctx = (channel: ToolContext['channel']) => legacyContext(pair.a.id, channel);
 
 const auditRows = () => toolAuditRows(pair.a.id, 'orders_update_status');
 

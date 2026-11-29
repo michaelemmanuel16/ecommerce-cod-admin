@@ -10,7 +10,7 @@ import app from '../../server';
 import { prismaBase } from '../../utils/prisma';
 import { runInTenant } from '../../utils/tenantContext';
 import { createTenant, deleteTenantRows } from './helpers/twoTenants';
-import { toolActorContext } from './helpers/callTool';
+import { legacyContext } from './helpers/directWrite';
 import { seedTenantDefaults } from '../../services/tenantDefaultsService';
 import { getSystemUserId } from '../../services/systemUserService';
 import { generateAccessToken } from '../../utils/jwt';
@@ -314,7 +314,7 @@ describe('M2-T17 triggers come from the state machine', () => {
 
   describe('from MCP (orders_update_status, integration actor)', () => {
     const call = async (args: Record<string, unknown>) =>
-      runTool('orders_update_status', args, await toolActorContext(tenantId, 'mcp'));
+      runTool('orders_update_status', args, await legacyContext(tenantId));
     const daysAgo = (n: number) => new Date(Date.now() - n * 24 * 3600 * 1000).toISOString().slice(0, 10);
 
     it('a live change fires', async () => {

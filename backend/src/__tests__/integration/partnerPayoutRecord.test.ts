@@ -17,6 +17,7 @@ import { seedTenantDefaults } from '../../services/tenantDefaultsService';
 import { createTenant, deleteTenantRows, mkUser } from './helpers/twoTenants';
 import { mkPartner } from './helpers/settlementFixtures';
 import { toolActorContext, toolAuditRows } from './helpers/callTool';
+import { runConfirmed } from './helpers/directWrite';
 import { bearer } from './helpers/superAdminToken';
 
 jest.setTimeout(120_000);
@@ -187,7 +188,8 @@ describe('POST /api/partner-settlements', () => {
 
 describe('MCP tool partner_payout_record', () => {
   it('is a write tool for the MCP channel and gives the same result as the API', async () => {
-    const res = await runTool('partner_payout_record', payload('REF-T1'), await toolActorContext(tenantId));
+    // Money: an Admin agent proposes, the change is confirmed (M12). A write with no role is refused.
+    const res = await runConfirmed('partner_payout_record', payload('REF-T1'), tenantId);
     expect(res.status).toBe('ok');
     const viaTool = JSON.parse(JSON.stringify((res as any).data));
     const viaApi = (await post(owner.token, payload('REF-T1'))).body.settlement;
@@ -199,13 +201,13 @@ describe('MCP tool partner_payout_record', () => {
   });
 
   it('writes one audit row, and the same reference again creates nothing new', async () => {
-    const ctx = await toolActorContext(tenantId);
     const before = (await toolAuditRows(tenantId, 'partner_payout_record')).length;
-    await runTool('partner_payout_record', payload('REF-T2'), ctx);
+    await runConfirmed('partner_payout_record', payload('REF-T2'), tenantId);
     const rows = await toolAuditRows(tenantId, 'partner_payout_record');
-    expect(rows.length - before).toBe(1);
+    // The proposal and the confirmed run
+    expect(rows.length - before).toBe(2);
     expect(rows[rows.length - 1]).toMatchObject({ channel: 'mcp', action: 'tool_call' });
-    const again = await runTool('partner_payout_record', payload('REF-T2'), ctx);
+    const again = await runConfirmed('partner_payout_record', payload('REF-T2'), tenantId);
     expect(again.status).toBe('ok');
     expect((again as any).data.replayed).toBe(true);
     expect(await prismaBase.partnerSettlement.count({ where: { tenantId, reference: 'REF-T2' } })).toBe(1);
