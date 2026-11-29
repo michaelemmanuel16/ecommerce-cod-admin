@@ -367,3 +367,35 @@ export async function reverseOrder(tx: TransactionClient, order: FulfilOrder, ac
   await tx.inventoryTransfer.updateMany({ where: { id: { in: active.map((f) => f.id) } }, data: { reversedAt: new Date() } });
   for (const productId of new Set(active.map((f) => f.productId))) await refreshCache(tx, productId);
 }
+
+export interface LevelView {
+  locationId: number; locationName: string; locationType: StockLocationType; locationActive: boolean;
+  /** The active flag of the person the location belongs to (an agent's); null when it has none. */
+  holderActive: boolean | null;
+  productId: number; productName: string;
+  /** On-hand units now (0 when the location has no level row for the product). */
+  onHand: number;
+}
+
+/**
+ * The names and the on-hand quantity for each (location, product) pair, in the order given (M12 stock tools: preview, stale key, audit).
+ * A location or product that is not in this tenant is a 404; a digital product has no stock (400).
+ */
+export async function levelView(pairs: Array<{ locationId: number; productId: number }>, db: Db = prisma): Promise<LevelView[]> {
+  const locationIds = [...new Set(pairs.map((p) => p.locationId))];
+  const productIds = [...new Set(pairs.map((p) => p.productId))];
+  const [locations, products, levels] = await Promise.all([
+    db.stockLocation.findMany({ where: { id: { in: locationIds } }, include: { user: { select: { isActive: true } } } }),
+    db.product.findMany({ where: { id: { in: productIds } }, select: { id: true, name: true, productType: true } }),
+    db.stockLevel.findMany({ where: { locationId: { in: locationIds }, productId: { in: productIds } } }),
+  ]);
+  return pairs.map(({ locationId, productId }) => {
+    const location = locations.find((l) => l.id === locationId);
+    if (!location) throw new AppError('Stock location not found', 404);
+    const product = products.find((p) => p.id === productId);
+    if (!product) throw new AppError('Product not found', 404);
+    if (product.productType === 'digital') throw new AppError(`"${product.name}" is a digital product and has no stock`, 400);
+    const level = levels.find((l) => l.locationId === locationId && l.productId === productId);
+    return { locationId, locationName: location.name, locationType: location.type, locationActive: location.isActive, holderActive: location.user?.isActive ?? null, productId, productName: product.name, onHand: level?.quantity ?? 0 };
+  });
+}

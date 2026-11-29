@@ -25,6 +25,8 @@ import { executeAction } from '../../queues/workflowQueue';
 import { createTwoTenants, TwoTenants } from './helpers/twoTenants';
 import { toolActorContext, toolAuditCount, toolAuditRows } from './helpers/callTool';
 import { makeMcpKey } from './helpers/mcpKey';
+import { DEFAULT_ROLES, LEGACY_MCP_ROLE_NAME } from '../../config/defaultRoles';
+import { stockUp } from './helpers/stock';
 
 // 15 tools x two paths would trip the 30 calls a minute bucket. Plain function: resetMocks would wipe a jest.fn.
 jest.mock('../../mcp/rateLimiter', () => require('./helpers/allowAllRateLimiter').allowAllRateLimiter());
@@ -33,6 +35,10 @@ jest.setTimeout(120_000);
 
 let pair: TwoTenants;
 let ownerA: string;
+/** Stock locations of tenant A for the stock write tools (M12-T05). */
+let stockStore: number;
+let stockAgentOne: number;
+let stockAgentTwo: number;
 
 /** Every shape a caller might use to name a tenant, aimed at tenant B. */
 const planted = (bId: string) => ({
@@ -64,9 +70,18 @@ const argsFor = (): Record<string, Record<string, unknown>> => ({
   financial_summary: { period: 'month' },
   // Not on the Legacy MCP role: only the registry path calls it (the admin role holds payouts:create by default)
   partner_payout_record: { partnerId: pair.a.users.deliveryAgent.id, payoutDate: '2026-10-20', payoutAmount: 10, reference: 'sec-planted', lines: [{ externalOrderRef: '1', expAmount: 10 }] },
+  // M12 write tools: also registry path only. The registry context has no role, so the confirm gate is off and each runs for real in A.
+  comment_add: { subjectType: 'order', subjectId: pair.a.ids.order, body: 'planted tenant check' },
+  reminder_create: { note: 'planted tenant check', dueAt: new Date(Date.now() + 2 * 24 * 3600 * 1000).toISOString(), assignedToId: pair.a.users.admin.id },
+  expense_add: { category: 'Other', amount: '10', description: 'planted tenant check', expenseDate: new Date().toISOString().slice(0, 10) },
+  stock_adjust: { locationId: stockStore, productId: pair.a.ids.product, newQuantity: 90, reason: 'physical_count_correction' },
+  stock_allocate: { productId: pair.a.ids.product, quantity: 1, fromLocationId: stockStore, toLocationId: stockAgentOne },
+  stock_transfer: { productId: pair.a.ids.product, quantity: 1, fromLocationId: stockAgentOne, toLocationId: stockAgentTwo },
 });
 
-const LEGACY_ONLY = (calls: Record<string, Record<string, unknown>>) => Object.entries(calls).filter(([tool]) => tool !== 'partner_payout_record');
+/** The tools the Legacy MCP role holds: the POST /mcp path (the key has that role) can call only these. */
+const LEGACY_TOOLS = new Set<string>(DEFAULT_ROLES.find((r) => r.name === LEGACY_MCP_ROLE_NAME)!.tools);
+const LEGACY_ONLY = (calls: Record<string, Record<string, unknown>>) => Object.entries(calls).filter(([tool]) => LEGACY_TOOLS.has(tool));
 
 const leakTokens = () => {
   const { b } = pair;
@@ -90,6 +105,14 @@ beforeAll(async () => {
   ownerA = await superAdminToken(pair.a.id, pair.a.slug, 'owner-sec');
   // orders_update_status moves confirmed -> preparing: touches neither stock nor the ledger
   await prismaBase.order.update({ where: { id: pair.a.ids.order }, data: { status: 'confirmed' } });
+  const mkAgent = async (label: string) => {
+    const u = await prismaBase.user.create({ data: { email: `${label}-${pair.a.id}@codadmin.test`, password: 'x', firstName: label, lastName: 'T', role: 'delivery_agent', tenantId: pair.a.id } });
+    return (await prismaBase.stockLocation.create({ data: { tenantId: pair.a.id, name: `${label} agent`, type: 'agent', userId: u.id } })).id;
+  };
+  stockStore = await stockUp(pair.a.id, pair.a.ids.product, 100, { name: 'Sec store' });
+  stockAgentOne = await mkAgent('secone');
+  stockAgentTwo = await mkAgent('sectwo');
+  await stockUp(pair.a.id, pair.a.ids.product, 5, { locationId: stockAgentOne });
 }, 60_000);
 
 afterAll(async () => {

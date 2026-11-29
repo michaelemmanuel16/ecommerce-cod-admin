@@ -22,6 +22,7 @@ import app from '../../server';
 import { prismaBase } from '../../utils/prisma';
 import { createMcpServer } from '../../mcp/createServer';
 import { clearAuthCache, disconnectPrisma } from '../../mcp/auth';
+import { DEFAULT_ROLES, LEGACY_MCP_ROLE_NAME } from '../../config/defaultRoles';
 import { listTools } from '../../tools/registry';
 import '../../tools';
 import { createTwoTenants, TwoTenants } from './helpers/twoTenants';
@@ -111,7 +112,7 @@ const toolRows = (tool: string) => toolAuditRows(pair.a.id, tool);
 
 /** Valid input per tool, aimed at tenant A's own rows. */
 /** The tools the Legacy MCP role holds: the registry without the tools added after the 14. */
-const legacyToolNames = () => listTools().map((t) => t.name).filter((n) => n !== 'partner_payout_record').sort();
+const legacyToolNames = () => [...DEFAULT_ROLES.find((r) => r.name === LEGACY_MCP_ROLE_NAME)!.tools!].sort();
 
 const argsFor = (): Record<string, Record<string, unknown>> => ({
   orders_search: { limit: 5 },

@@ -1,6 +1,6 @@
 import prisma from '../utils/prisma';
 import { AppError } from '../middleware/errorHandler';
-import { Prisma, PaymentStatus } from '@prisma/client';
+import { ExpenseSource, Prisma, PaymentStatus } from '@prisma/client';
 import logger from '../utils/logger';
 import { checkResourceOwnership, Requester } from '../utils/authUtils';
 import { hasPermission } from './permissionService';
@@ -42,6 +42,8 @@ interface CreateExpenseData {
   recordedBy: string;
   receiptUrl?: string;
   paidFrom?: string | null;
+  /** Where the expense came from; the app route leaves it out (manual). The AI tool sends 'ai' (M12). */
+  source?: ExpenseSource;
 }
 
 /** Shown when an expense is dated in a month that has already ended (F-917). The entry is still saved. */
@@ -359,7 +361,7 @@ export class FinancialService {
           recordedBy: userId,
           receiptUrl,
           paidFrom,
-          source: 'manual',
+          source: data.source ?? 'manual',
         },
         include: {
           user: {
