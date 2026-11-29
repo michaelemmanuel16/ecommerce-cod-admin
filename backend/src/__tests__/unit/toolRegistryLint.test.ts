@@ -7,6 +7,8 @@ import { describe, it, expect } from '@jest/globals';
 import { ESLint } from 'eslint';
 import fs from 'fs';
 import path from 'path';
+import { listTools } from '../../tools/registry';
+import '../../tools';
 
 const backendRoot = path.join(__dirname, '../../..');
 const srcRoot = path.join(backendRoot, 'src');
@@ -60,5 +62,14 @@ describe('registry-only', () => {
   it('the scan sees the registry itself (guards against a broken scan)', () => {
     const registry = fs.readFileSync(path.join(srcRoot, 'tools/registry.ts'), 'utf8');
     expect(/\bregisterToolDef\s*\(/.test(registry)).toBe(true);
+  });
+});
+
+describe('write tools (M12)', () => {
+  it('every kind:write tool defines a preview and a stale key, so the confirm gate can propose it', () => {
+    const writes = listTools().filter((t) => t.kind === 'write');
+    expect(writes.map((t) => t.name)).toEqual(expect.arrayContaining(['orders_update_status', 'partner_payout_record']));
+    const missing = writes.filter((t) => typeof t.preview !== 'function' || typeof t.staleKey !== 'function').map((t) => t.name);
+    expect(missing).toEqual([]);
   });
 });

@@ -116,7 +116,8 @@ describe('runTool', () => {
   });
 
   it('write tool: handler can put before and after in the audit row', async () => {
-    const res = await runTool(write, { id: 42 }, ctxOf(pair.a, 'admin', { roleId: ownerRoleId }));
+    // No role: not gated (M12). A write called with a role waits for a confirm; aiActionGate.test.ts covers that.
+    const res = await runTool(write, { id: 42 }, ctxOf(pair.a, 'admin'));
     expect(res.status).toBe('ok');
     const [row] = await toolAuditRows(pair.a.id, 'products_inventory');
     expect(row.before).toEqual({ status: 'pending' });

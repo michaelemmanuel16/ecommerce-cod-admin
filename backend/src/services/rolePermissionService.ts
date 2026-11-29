@@ -5,7 +5,7 @@ import { AppError } from '../middleware/errorHandler';
 import { resolveTenantId } from '../utils/tenantContext';
 import { PERMISSION_CATALOG, PermissionGrid } from '../config/defaultRolePermissions';
 import { ROLE_NAME_BY_USER_ROLE, isOwnerRole } from '../config/defaultRoles';
-import { applySwitches, gridOfRole, grants, hasOwnGrid, isRoleTool, missingReadTools, switchesOn } from '../config/roleToolRules';
+import { ROLE_TOOLS, applySwitches, gridOfRole, grants, hasOwnGrid, isRoleTool, missingReadTools, switchKeyOfTool, switchesOn } from '../config/roleToolRules';
 import { getTenantMatrix, getUserPermissions } from './permissionService';
 import { invalidateAccess } from './accessService';
 import { assertMayTouchRole, findRole, isCustomGrid, liveHolders, roleView } from './roleService';
@@ -48,6 +48,33 @@ export async function setRoleTools(actor: Requester, roleId: number, tools: stri
   const { before, after } = await saveGrid(roleId, role.grid, applySwitches(role.grid, unique));
   const holders = await liveHolders(roleId);
   return { role: roleView({ ...role, permissions: after }, holders, role.matrix), before: switchesOn(before) };
+}
+
+/** The write switches that stay on "Needs confirm": a switch with a money or destructive tool. Read from the tools themselves (ToolDef.money, ToolDef.destructive), never from a second list. */
+async function lockedSwitchKeys(): Promise<Set<string>> {
+  // Loaded here, not at the top: the tool files import services, and this file must not be part of that cycle.
+  const [{ listTools }] = await Promise.all([import('../tools/registry'), import('../tools')]);
+  return new Set(listTools().filter((t) => t.kind === 'write' && (t.money || t.destructive)).map((t) => switchKeyOfTool(t.name)).filter((k): k is string => k !== null));
+}
+
+/**
+ * M12-T03 (OV4, D5): set which write switches of a role run with no confirm. Keys are switch keys (ROLE_TOOLS). Only write switches
+ * can be listed, never one with a money or destructive tool (400 LOCKED_TOOL). The Owner role and system roles are not edited (the
+ * Legacy list is set in code). Clears cached access, so the next call of a key sees it. Returns the list before and after (audit row).
+ */
+export async function setConfirmFree(actor: Requester, roleId: number, keys: string[]) {
+  const role = await findRole(roleId);
+  assertEditable(actor, role, 'switches');
+  const unique = [...new Set(keys)];
+  const notWrite = unique.filter((k) => ROLE_TOOLS.find((t) => t.key === k)?.kind !== 'write');
+  if (notWrite.length) throw new AppError(`Not a write tool: ${notWrite.join(', ')}`, 400, 'UNKNOWN_TOOL');
+  const locked = await lockedSwitchKeys();
+  const lockedHit = unique.filter((k) => locked.has(k));
+  if (lockedHit.length) throw new AppError(`Needs confirm cannot be turned off for: ${lockedHit.join(', ')}`, 400, 'LOCKED_TOOL');
+  const current = await prisma.role.findFirstOrThrow({ where: { id: roleId }, select: { confirmFreeTools: true } });
+  await prisma.role.update({ where: { id: roleId }, data: { confirmFreeTools: unique } });
+  await invalidateAccess(roleId);
+  return { before: current.confirmFreeTools, after: unique };
 }
 
 /** The grid of a role and the cells that may be set (for the "Advanced permissions" panel). */

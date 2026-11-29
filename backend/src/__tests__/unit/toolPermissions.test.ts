@@ -7,10 +7,10 @@ import '../../tools';
 describe('TOOL_PERMISSIONS', () => {
   const registered = () => listTools().map((t) => t.name);
 
-  it('has a permission cell for each of the 15 registry tools, and no extras', () => {
+  it('has a permission cell for each of the 15 registry tools, and no extras but the M12 tools T04 has yet to register', () => {
     const tools = registered();
     expect(tools).toHaveLength(15);
-    expect(Object.keys(TOOL_PERMISSIONS).sort()).toEqual([...tools].sort());
+    expect(Object.keys(TOOL_PERMISSIONS).sort()).toEqual([...tools, 'comment_add', 'reminder_create'].sort());
     for (const cell of Object.values(TOOL_PERMISSIONS)) expect(cell).toMatch(/^[a-z_]+:[a-z_]+$/);
   });
 

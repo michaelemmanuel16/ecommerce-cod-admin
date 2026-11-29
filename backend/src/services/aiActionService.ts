@@ -1,0 +1,148 @@
+import { AuditChannel } from '@prisma/client';
+import prisma from '../utils/prisma';
+import { AppError } from '../middleware/errorHandler';
+import { runInTenant } from '../utils/tenantContext';
+import * as Money from '../utils/money';
+import logger from '../utils/logger';
+import { getTool, runTool, ToolContext } from '../tools/registry';
+import { loadAccessFacts } from './toolAccessService';
+
+/**
+ * M12-T02: what happens to an AiAction after the gate in runTool saved it. States: proposed -> confirmed -> done | failed,
+ * proposed -> rejected | expired. `failed` is final: a retry is a new proposal (OV9).
+ *
+ * Confirm runs the tool's own handler again with the stored input, as the agent that proposed it (its user, its role, channel mcp), through
+ * runTool, so the access check and the audit row (before, after, aiActionId) are the ones every other call has. This service does not
+ * decide who may confirm: the Inbox route and the MCP tool check that before they call it.
+ */
+
+export const PROPOSED_TTL_MS = 24 * 60 * 60 * 1000;
+export const CONFIRMED_TTL_MS = 15 * 60 * 1000;
+
+export const STALE_REASON = 'This changed. Review again.';
+export const STUCK_REASON = 'Stopped before it finished. Check the record before you try again.';
+const GENERIC_REASON = 'The change failed. Check the record before you try again.';
+
+export interface Decider {
+  /** The person or agent user who confirms or rejects. */
+  id: number | null;
+  /** Where the answer came from: the app (Inbox) or mcp (an Admin agent). */
+  channel: AuditChannel;
+}
+
+export interface ConfirmResult {
+  actionId: string;
+  status: 'done' | 'failed';
+  /** The tool's result when it is done. */
+  data?: unknown;
+  /** Why it failed. */
+  reason?: string;
+}
+
+/** Same JSON whatever the key order. */
+const canon = (v: unknown): string => JSON.stringify(v, (_k, val) =>
+  val && typeof val === 'object' && !Array.isArray(val)
+    ? Object.fromEntries(Object.entries(val as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : 1)))
+    : val);
+const plainJson = (v: unknown) => JSON.parse(JSON.stringify(v ?? null, Money.jsonReplacer));
+
+const findAction = async (id: string) => {
+  const row = await prisma.aiAction.findFirst({ where: { id } });
+  if (!row) throw new AppError('Action not found', 404);
+  return row;
+};
+
+/** End a confirmed action as failed. Conditional: a sweep that got there first stays the answer. */
+const fail = async (id: string, reason: string): Promise<ConfirmResult> => {
+  await prisma.aiAction.updateMany({ where: { id, status: 'confirmed' }, data: { status: 'failed', reason, finishedAt: new Date() } });
+  return { actionId: id, status: 'failed', reason };
+};
+
+/**
+ * Confirm a proposal and run it, once. Two confirms at once: one wins the conditional update proposed -> confirmed, the other gets 409.
+ * A change that went stale, a revoked or expired key, a denied tool or a handler error ends as `failed` with the reason (no exception).
+ */
+export async function confirm(tenantId: string, actionId: string, by: Decider): Promise<ConfirmResult> {
+  return runInTenant(tenantId, async () => {
+    const row = await findAction(actionId);
+    const now = new Date();
+    const claimed = await prisma.aiAction.updateMany({
+      where: { id: actionId, status: 'proposed', createdAt: { gte: new Date(now.getTime() - PROPOSED_TTL_MS) } },
+      data: { status: 'confirmed', confirmedAt: now, confirmerId: by.id, confirmChannel: by.channel },
+    });
+    if (claimed.count === 0) {
+      // Read again: a confirm that won a moment ago has moved it on. Still proposed means it is past 24 h and the sweep has not run yet.
+      if ((await findAction(actionId)).status === 'proposed') {
+        await prisma.aiAction.updateMany({ where: { id: actionId, status: 'proposed' }, data: { status: 'expired', finishedAt: now } });
+        throw new AppError('This request expired. Ask for it again.', 409, 'ACTION_EXPIRED');
+      }
+      throw new AppError('This action was already handled.', 409, 'ALREADY_HANDLED');
+    }
+
+    try {
+      // The key must still be good, and the agent's access is read again now, not taken from the proposal (OV8).
+      let roleId = row.roleId;
+      if (row.keyId) {
+        const key = await prisma.mcpApiKey.findFirst({ where: { id: row.keyId }, select: { revokedAt: true, expiresAt: true, userId: true, roleId: true } });
+        if (!key || key.userId !== row.proposerId) return await fail(actionId, 'The key that asked for this change is no longer valid.');
+        if (key.revokedAt) return await fail(actionId, 'The key that asked for this change was revoked.');
+        if (key.expiresAt && key.expiresAt < now) return await fail(actionId, 'The key that asked for this change has expired.');
+        roleId = key.roleId;
+      }
+      const agent = await prisma.user.findFirst({ where: { id: row.proposerId }, select: { isActive: true, kind: true } });
+      if (!agent?.isActive) return await fail(actionId, 'The agent that asked for this change is deactivated.');
+
+      const def = getTool(row.tool);
+      if (!def?.staleKey) return await fail(actionId, 'This tool is not available any more.');
+      const ctx: ToolContext = {
+        tenantId, actorId: row.proposerId, actorKind: agent.kind, roleId, channel: row.channel,
+        keyId: row.keyId ?? undefined, access: await loadAccessFacts(row.proposerId, roleId), confirmedActionId: actionId,
+      };
+
+      const parsed = def.input.safeParse(row.input);
+      if (!parsed.success) return await fail(actionId, GENERIC_REASON);
+      // Data changed since the proposal: the stale key of now must equal the one saved.
+      const nowKey = plainJson(await def.staleKey(parsed.data, ctx));
+      if (canon(nowKey) !== canon(row.staleKey)) return await fail(actionId, STALE_REASON);
+
+      const res = await runTool(def, row.input, ctx);
+      if (res.status !== 'ok') return await fail(actionId, res.status === 'proposed' ? GENERIC_REASON : res.error);
+      await prisma.aiAction.updateMany({ where: { id: actionId, status: 'confirmed' }, data: { status: 'done', finishedAt: new Date() } });
+      return { actionId, status: 'done', data: res.data };
+    } catch (err) {
+      logger.error('[ai-action] confirm failed', { actionId, error: err instanceof Error ? err.message : String(err) });
+      return fail(actionId, err instanceof AppError ? err.message : GENERIC_REASON);
+    }
+  });
+}
+
+/** Say no to a proposal. Only a proposed action can be rejected, once; the reason is kept for the agent to read. */
+export async function reject(tenantId: string, actionId: string, by: Decider, reason?: string): Promise<{ actionId: string; status: 'rejected' }> {
+  return runInTenant(tenantId, async () => {
+    await findAction(actionId);
+    const { count } = await prisma.aiAction.updateMany({
+      where: { id: actionId, status: 'proposed' },
+      data: { status: 'rejected', reason: reason?.trim() || null, confirmerId: by.id, confirmChannel: by.channel, finishedAt: new Date() },
+    });
+    if (count === 0) throw new AppError('This action was already handled.', 409, 'ALREADY_HANDLED');
+    return { actionId, status: 'rejected' as const };
+  });
+}
+
+/**
+ * The hourly sweep for the current tenant (call it inside the tenant's context): proposed for more than 24 h -> expired; confirmed for
+ * more than 15 min (the server stopped between the claim and the end) -> failed. Returns how many of each.
+ */
+export async function expireAiActions(now: Date = new Date()): Promise<{ expired: number; stuck: number }> {
+  const [expired, stuck] = await Promise.all([
+    prisma.aiAction.updateMany({
+      where: { status: 'proposed', createdAt: { lt: new Date(now.getTime() - PROPOSED_TTL_MS) } },
+      data: { status: 'expired', finishedAt: now },
+    }),
+    prisma.aiAction.updateMany({
+      where: { status: 'confirmed', confirmedAt: { lt: new Date(now.getTime() - CONFIRMED_TTL_MS) } },
+      data: { status: 'failed', reason: STUCK_REASON, finishedAt: now },
+    }),
+  ]);
+  return { expired: expired.count, stuck: stuck.count };
+}

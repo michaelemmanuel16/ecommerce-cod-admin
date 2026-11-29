@@ -17,6 +17,9 @@ export const TOOL_PERMISSIONS = {
   orders_update_status: 'orders:update_status',
   // M5-T10: the one generic partner payout action; the key's role needs the payouts permission (decision O7)
   partner_payout_record: 'payouts:create',
+  // M12-T03: the write tools of batch 1 (T04 registers them); the cells are new, every role that works with orders has them
+  comment_add: 'comments:create',
+  reminder_create: 'reminders:create',
   products_inventory: 'products:view',
   reps_status: 'users:view',
   reps_performance: 'analytics:view',

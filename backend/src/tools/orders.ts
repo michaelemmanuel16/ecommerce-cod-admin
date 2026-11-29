@@ -114,6 +114,23 @@ registerToolDef(defineTool({
     runWorkflows: z.boolean().optional(),
   }),
   kind: 'write',
+  // M12-T03: the least the confirm gate needs. T07 owns the full versions (state machine errors in the preview).
+  preview: async (input) => {
+    const existing = await orderService.findForStatusUpdate(input.orderId);
+    if (!existing) throw new AppError(`Order ${input.orderId} not found`, 404);
+    return {
+      summary: existing.status === input.status
+        ? `Order ${input.orderId} is already "${input.status}". No change.`
+        : `Move order ${input.orderId} from "${existing.status}" to "${input.status}".`,
+      before: { status: existing.status },
+      after: { status: input.status },
+    };
+  },
+  staleKey: async (input) => {
+    const existing = await orderService.findForStatusUpdate(input.orderId);
+    if (!existing) throw new AppError(`Order ${input.orderId} not found`, 404);
+    return { status: existing.status };
+  },
   // A write tool is MCP-only by default (defineTool): outside agents sync partner status through it.
   handler: async (input, _ctx, trace) => {
     // Calendar validity check, on top of the schema's digit-shape regex.

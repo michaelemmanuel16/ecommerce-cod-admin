@@ -1,7 +1,7 @@
 import prisma from '../utils/prisma';
 import { getTenantId } from '../utils/tenantContext';
 import { getTenantMatrix, hasPermission } from './permissionService';
-import { registryToolsOfRole, splitCell } from '../config/roleToolRules';
+import { confirmFactsOfRole, registryToolsOfRole, splitCell } from '../config/roleToolRules';
 
 /**
  * M2-T04: the database lookups behind the tool access decision. They live here because tool files and the
@@ -14,19 +14,22 @@ export interface AccessFacts {
   baseRole: string | null;
   /** The role's tool list. Null when the call has no role (no role filter). A role that is missing allows nothing. */
   roleTools: readonly string[] | null;
+  /** M12: what the confirm gate reads of the role. Absent when the call has no role (no gate). A missing role is no Admin and has no no-confirm list. */
+  confirm?: { admin: boolean; free: readonly string[] };
 }
 
 /** Load the actor's base role and the role's tool list: three reads (the matrix is cached), for the whole decision. */
 export async function loadAccessFacts(actorId: number, roleId: number | null): Promise<AccessFacts> {
   const [user, role, matrix] = await Promise.all([
     prisma.user.findFirst({ where: { id: actorId }, select: { role: true } }),
-    roleId === null ? null : prisma.role.findFirst({ where: { id: roleId }, select: { name: true, tools: true, isSystem: true, permissions: true, presetRole: true } }),
+    roleId === null ? null : prisma.role.findFirst({ where: { id: roleId }, select: { name: true, tools: true, isSystem: true, permissions: true, presetRole: true, confirmFreeTools: true } }),
     getTenantMatrix(getTenantId() ?? null),
   ]);
   return {
     baseRole: user?.role ?? null,
     // A role that is missing allows nothing; otherwise the registry tools whose cell the role's grid grants (F-1153).
     roleTools: roleId === null ? null : role ? registryToolsOfRole(role, matrix) : [],
+    ...(roleId !== null && { confirm: role ? confirmFactsOfRole(role) : { admin: false, free: [] } }),
   };
 }
 

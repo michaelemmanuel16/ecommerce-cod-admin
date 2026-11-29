@@ -19,6 +19,7 @@ router.put('/:id', requireResourcePermission('users', 'update'), roleController.
 router.delete('/:id', requireSuperAdmin, roleController.remove);
 // M6-T04 (F-1153, F-1154): tool switches and the permission matrix are the Owner's.
 router.put('/:id/tools', requireSuperAdmin, roleController.setTools);
+router.put('/:id/confirm-free', requireSuperAdmin, roleController.setConfirmFree);
 router.get('/:id/permissions', requireResourcePermission('users', 'view'), roleController.getPermissions);
 router.put('/:id/permissions', requireSuperAdmin, roleController.setPermissions);
 router.get('/:id/assignments', requireResourcePermission('users', 'view'), roleController.assignments);

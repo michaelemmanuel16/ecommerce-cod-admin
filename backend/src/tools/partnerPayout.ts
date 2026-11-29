@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { defineTool, registerToolDef } from './registry';
 import { partnerPayoutSchema } from '../validators/partnerPayoutSchema';
-import { recordPartnerPayout } from '../services/partnerSettlementService';
+import { hasPartnerPayout, recordPartnerPayout } from '../services/partnerSettlementService';
 
 registerToolDef(defineTool({
   name: 'partner_payout_record',
@@ -16,6 +16,13 @@ registerToolDef(defineTool({
   input: partnerPayoutSchema as z.ZodType<z.infer<typeof partnerPayoutSchema>>,
   kind: 'write',
   money: true,
+  // M12-T03: the least the confirm gate needs. T07 owns the full version.
+  preview: (input) => ({
+    summary: `Record payout "${input.reference}" from partner ${input.partnerId}: ${input.payoutAmount.toString()} on ${input.lines.length} line${input.lines.length === 1 ? '' : 's'}.`,
+    after: { partnerId: input.partnerId, reference: input.reference, payoutAmount: input.payoutAmount.toString(), lines: input.lines.length },
+  }),
+  // A create-type tool compares its target: has this payout been recorded since the proposal?
+  staleKey: async (input) => ({ partnerId: input.partnerId, reference: input.reference, recorded: await hasPartnerPayout(input.partnerId, input.reference) }),
   handler: async (input, ctx, trace) => {
     const settlement = await recordPartnerPayout({ id: ctx.actorId }, input);
     trace.resourceId = String(settlement.id);

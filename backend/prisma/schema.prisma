@@ -74,6 +74,7 @@ model Tenant {
   calls                    Call[]
   orderHistories           OrderHistory[]
   auditLogs                AuditLog[]
+  aiActions                AiAction[]
   webhookLogs              WebhookLog[]
   smsTemplates             SmsTemplate[]
   downloadTokens           DownloadToken[]
@@ -1258,8 +1259,9 @@ model AuditLog {
   roleId     Int?          @map("role_id")
   before     Json?
   after      Json?
-  // Text with no foreign key until M12 creates AiAction.
+  // M12: the AiAction this row belongs to (the proposal and the confirmed run).
   aiActionId String?       @map("ai_action_id")
+  aiAction   AiAction?     @relation(fields: [aiActionId], references: [id], onDelete: SetNull)
   user       User?         @relation(fields: [userId], references: [id])
   role       Role?         @relation(fields: [roleId], references: [id], onDelete: SetNull)
   tenantId   String        @map("tenant_id")
@@ -1274,6 +1276,35 @@ model AuditLog {
   @@index([userId, createdAt])
   @@index([tenantId, createdAt])
   @@map("audit_logs")
+}
+
+/// M12-T01: one AI write that waits for a yes. The stored input is what the confirm re-runs; `staleKey` holds the values the
+/// tool compared at propose time, so a change in between fails the confirm.
+model AiAction {
+  id             String         @id @default(uuid())
+  tenantId       String         @map("tenant_id")
+  tenant         Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  tool           String
+  input          Json
+  preview        Json
+  staleKey       Json           @map("stale_key")
+  status         AiActionStatus @default(proposed)
+  /// The agent user behind the key. The confirm re-runs the tool as this user, on `channel`.
+  proposerId     Int            @map("proposer_id")
+  keyId          String?        @map("key_id")
+  roleId         Int?           @map("role_id")
+  channel        AuditChannel
+  confirmerId    Int?           @map("confirmer_id")
+  confirmChannel AuditChannel?  @map("confirm_channel")
+  reason         String?
+  createdAt      DateTime       @default(now()) @map("created_at")
+  confirmedAt    DateTime?      @map("confirmed_at")
+  /// When it reached done, rejected, expired or failed.
+  finishedAt     DateTime?      @map("finished_at")
+  auditLogs      AuditLog[]
+
+  @@index([tenantId, status, createdAt])
+  @@map("ai_actions")
 }
 
 model AgentBalance {
@@ -1374,6 +1405,16 @@ enum UserKind {
   ai_agent
   company
   system
+}
+
+/// M12: where an AI change stands. proposed -> confirmed -> done | failed; proposed -> rejected | expired. failed is final.
+enum AiActionStatus {
+  proposed
+  confirmed
+  done
+  rejected
+  expired
+  failed
 }
 
 enum AuditChannel {
@@ -2227,6 +2268,8 @@ model Role {
   kpis              Json?
   /// M6 (F-1154): fine permission grid; the 16 tool switches stay in `tools`.
   permissions       Json?
+  /// M12 (OV4): switch keys (ROLE_TOOLS) of the write tools this role runs with no confirm. Never money or destructive tools.
+  confirmFreeTools  String[]          @default([]) @map("confirm_free_tools")
   /// M6 (F-1150): metric the role target measures.
   targetMetric      String?           @map("target_metric")
   /// M6 (F-1155): legacy UserRole this role came from (base preset); NULL on custom roles.

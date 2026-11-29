@@ -398,6 +398,11 @@ async function applyPayout(tx: TransactionClient, { tenantId, currency, actor, i
   return settlementView(updated, { warnings: plan.remaining.gt(0) ? [unappliedWarning(currency, plan.remaining, 'of the payout matched no open order and is')] : [] });
 }
 
+/** Has a payout with this reference been recorded for the partner? (M12: the stale key of `partner_payout_record`.) */
+export async function hasPartnerPayout(partnerId: number, reference: string): Promise<boolean> {
+  return (await findExisting(partnerId, reference)) !== null;
+}
+
 /**
  * Record a partner payout from a paid-order list (already parsed with `partnerPayoutSchema`). Checks the currency and the
  * partner, then runs `applyPayout` in one transaction. A repeat of (partner, reference) returns the first result with

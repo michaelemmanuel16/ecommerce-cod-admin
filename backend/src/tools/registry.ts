@@ -4,6 +4,9 @@ import { AppError } from '../middleware/errorHandler';
 import type { AuditChannel, UserKind } from '@prisma/client';
 import { auditService, ToolCallStatus } from '../services/auditService';
 import { AccessFacts, loadAccessFacts, permittedCells } from '../services/toolAccessService';
+import { createProposal, isConfirmedFor } from '../services/aiActionStore';
+import { needsConfirm } from '../config/confirmRules';
+import * as Money from '../utils/money';
 import { runInTenant } from '../utils/tenantContext';
 import logger from '../utils/logger';
 import { formatIssues } from './shared';
@@ -29,6 +32,14 @@ export interface ToolContext {
   channel: AuditChannel;
   /** The actor's base role and the role's tool list, when the caller already holds them (the MCP key cache). Otherwise runTool loads them. */
   access?: AccessFacts;
+  /** The MCP key the call came with. A proposal stores it, so a revoked or expired key cannot have it confirmed (OV8). */
+  keyId?: string;
+  /**
+   * Server-only (M12): set by aiActionService.confirm when it re-runs a stored proposal; it lets the write past the confirm gate.
+   * Only code can set it, never tool input (input is a separate argument and zod drops unknown keys), and runTool still checks that
+   * the AiAction is `confirmed` for this tool.
+   */
+  confirmedActionId?: string;
 }
 
 /** A handler fills this to put more in the audit row (write tools: the row before and after). */
@@ -36,6 +47,13 @@ export interface AuditTrace {
   before?: unknown;
   after?: unknown;
   resourceId?: string;
+}
+
+/** What a write would change, shown before it runs. `summary` is one plain sentence; before and after are the exact values. */
+export interface ToolPreview {
+  summary: string;
+  before?: unknown;
+  after?: unknown;
 }
 
 export interface ToolDef<S extends ZodTypeAny = ZodTypeAny, R = unknown> {
@@ -48,19 +66,32 @@ export interface ToolDef<S extends ZodTypeAny = ZodTypeAny, R = unknown> {
   permission: string;
   /** True when the output or effect carries money. */
   money: boolean;
+  /** True when the effect deletes or moves records in a way that is hard to undo (stock moves, deletes). Like `money`, it locks the tool on "Needs confirm" for non-admin roles. */
+  destructive: boolean;
+  /**
+   * M12: the exact change, computed with no write. Required on every write tool (a lint test checks it). Throw an AppError for a
+   * change that cannot run (the caller sees the message and nothing is saved).
+   */
+  preview?: (input: z.infer<S>, ctx: ToolContext) => Promise<ToolPreview> | ToolPreview;
+  /**
+   * M12 (OV10): the values the change depends on (for example the order's current status). Saved with the proposal and read again at
+   * confirm; any difference fails the confirm with "This changed. Review again." A create-type tool returns its input's targets, not the whole preview.
+   */
+  staleKey?: (input: z.infer<S>, ctx: ToolContext) => Promise<unknown> | unknown;
   /** Channels that may call the tool. Default: all. A call from any other channel is refused as "not available". */
   allowedChannels?: readonly AuditChannel[];
 }
 
 /** What a tool file writes: the permission cell is not its choice, and the rest have defaults. */
-export type ToolSpec<S extends ZodTypeAny, R> = Omit<ToolDef<S, R>, 'permission' | 'kind' | 'money'> &
-  Partial<Pick<ToolDef<S, R>, 'kind' | 'money' | 'allowedChannels'>>;
+export type ToolSpec<S extends ZodTypeAny, R> = Omit<ToolDef<S, R>, 'permission' | 'kind' | 'money' | 'destructive'> &
+  Partial<Pick<ToolDef<S, R>, 'kind' | 'money' | 'destructive' | 'allowedChannels'>>;
 
 /** Build a ToolDef: the permission cell always comes from TOOL_PERMISSIONS. */
 export function defineTool<S extends ZodTypeAny, R>(spec: ToolSpec<S, R>): ToolDef<S, R> {
   return {
     kind: 'read',
     money: false,
+    destructive: false,
     // A write tool is offered to the MCP channel only until a tool says otherwise (chat and cards get writes in M12).
     ...(spec.kind === 'write' ? { allowedChannels: ['mcp'] as const } : {}),
     ...spec,
@@ -86,7 +117,9 @@ export function listTools(): ToolDef[] {
 
 export type ToolOutcome<R = unknown> =
   | { status: 'ok'; data: R }
-  | { status: Exclude<ToolCallStatus, 'ok'>; error: string; issues?: z.ZodIssue[] };
+  // M12: the write was saved as an AiAction and nothing ran yet. A person, or an Admin agent, confirms it by `actionId`.
+  | { status: 'proposed'; actionId: string; preview: ToolPreview }
+  | { status: Exclude<ToolCallStatus, 'ok' | 'proposed'>; error: string; issues?: z.ZodIssue[] };
 
 export type ToolResult<R = unknown> = ToolOutcome<R> & { durationMs: number };
 
@@ -124,12 +157,39 @@ async function accessOf(ctx: ToolContext, defs: ToolDef[]) {
 }
 
 /**
- * Access check: null when the actor may run the tool, otherwise the reason. runTool uses it for every call.
- * Run it in the caller's tenant context.
+ * Access check: the reason when the actor may not run the tool (denial), plus the facts it read (the confirm gate needs them).
+ * runTool uses it for every call. Run it in the caller's tenant context.
  */
-async function checkToolAccess(def: ToolDef, ctx: ToolContext): Promise<Denial | null> {
+async function checkToolAccess(def: ToolDef, ctx: ToolContext): Promise<{ denial: Denial | null; facts: AccessFacts }> {
   const { facts, permitted } = await accessOf(ctx, [def]);
-  return decide(def, ctx.channel, facts, permitted);
+  return { denial: decide(def, ctx.channel, facts, permitted), facts };
+}
+
+/** Plain JSON of a value (Money and Dates become strings): what an AiAction stores. */
+const plainJson = (v: unknown) => JSON.parse(JSON.stringify(v ?? null, Money.jsonReplacer));
+
+/**
+ * The confirm gate (M12). A write tool called with a role (an MCP key) does not run when `needsConfirm` says so: the exact change
+ * and its stale key are saved as an AiAction (proposed) and the caller gets the preview. A call with no role (internal callers, no key)
+ * is not gated. Returns the proposal outcome, or null when the handler may run now.
+ */
+async function gate(def: ToolDef, input: unknown, rawInput: unknown, ctx: ToolContext, facts: AccessFacts, setActionId: (id: string) => void): Promise<ToolOutcome<never> | null> {
+  if (def.kind !== 'write' || ctx.roleId === null || !facts.confirm) return null;
+  if (ctx.confirmedActionId) {
+    // A re-run by the confirm: only from an AiAction that is confirmed for this very tool.
+    if (!(await isConfirmedFor(ctx.confirmedActionId, def.name))) return { status: 'denied', error: 'This change is not confirmed.' };
+    setActionId(ctx.confirmedActionId);
+    return null;
+  }
+  if (!needsConfirm(def, facts.confirm)) return null;
+  if (!def.preview || !def.staleKey) throw new Error(`Write tool ${def.name} has no preview or stale key`);
+  const [preview, staleKey] = await Promise.all([def.preview(input, ctx), def.staleKey(input, ctx)]);
+  const saved = await createProposal({
+    tenantId: ctx.tenantId, tool: def.name, input: plainJson(rawInput ?? {}), preview: plainJson(preview), staleKey: plainJson(staleKey),
+    proposerId: ctx.actorId, keyId: ctx.keyId ?? null, roleId: ctx.roleId, channel: ctx.channel,
+  });
+  setActionId(saved.id);
+  return { status: 'proposed', actionId: saved.id, preview: plainJson(preview) };
 }
 
 /** The tools this actor may run: tools/list uses it. One load of the actor's facts, then the decision for every tool in memory. */
@@ -145,6 +205,7 @@ export async function allowedTools(ctx: ToolContext, defs: ToolDef[] = listTools
  *  denied  the actor's base role lacks the permission cell, the role's tool list excludes the tool, or the tool is
  *          not available on the call's channel (allowedChannels; the message says "not available")
  *  error   the handler threw (an AppError message is shown to the caller, any other message is hidden)
+ *  proposed a write that needs a confirm (M12): saved as an AiAction, nothing ran. The audit row carries aiActionId.
  * Every call writes one audit row, also denied and invalid ones. If that write fails the failure is
  * logged and the result is still returned: the action itself already ran.
  */
@@ -156,6 +217,7 @@ export async function runTool<R = unknown>(tool: ToolDef<any, R> | ToolName, raw
   return runInTenant(ctx.tenantId, async () => {
     const trace: AuditTrace = {};
     let detail: string | undefined;
+    let aiActionId: string | undefined;
 
     const execute = async (): Promise<ToolOutcome<R>> => {
       if (!def) return { status: 'invalid', error: `Unknown tool "${name}"` };
@@ -166,18 +228,22 @@ export async function runTool<R = unknown>(tool: ToolDef<any, R> | ToolName, raw
       }
       const parsed = def.input.safeParse(rawInput ?? {});
       if (!parsed.success) return { status: 'invalid', error: formatIssues(parsed.error), issues: parsed.error.issues };
+      let facts: AccessFacts;
       try {
-        const denial = await checkToolAccess(def, ctx);
-        if (denial) {
-          detail = denial.detail;
-          return { status: 'denied', error: denial.shown };
+        const checked = await checkToolAccess(def, ctx);
+        if (checked.denial) {
+          detail = checked.denial.detail;
+          return { status: 'denied', error: checked.denial.shown };
         }
+        facts = checked.facts;
       } catch (err) {
         // The permission lookup failed: never treat that as permission granted.
         detail = errorText(err);
         return { status: 'error', error: GENERIC_ERROR };
       }
       try {
+        const held = await gate(def, parsed.data, rawInput, ctx, facts, (id) => { aiActionId = id; });
+        if (held) return held as ToolOutcome<R>;
         return { status: 'ok', data: await def.handler(parsed.data, ctx, trace) };
       } catch (err) {
         detail = errorText(err);
@@ -201,6 +267,7 @@ export async function runTool<R = unknown>(tool: ToolDef<any, R> | ToolName, raw
         status: result.status,
         durationMs: result.durationMs,
         input: rawInput,
+        aiActionId,
         before: trace.before,
         after: trace.after,
         metadata: {

@@ -18,6 +18,7 @@ const contextOf = (p: McpPrincipal): ToolContext => ({
   actorKind: p.actorKind,
   roleId: p.roleId,
   channel: 'mcp',
+  keyId: p.keyId,
   access: p.access,
 });
 

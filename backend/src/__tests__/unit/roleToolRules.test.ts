@@ -5,11 +5,11 @@ import {
 import { PERMISSION_CATALOG, defaultRolePermissions, unionPermissions } from '../../config/defaultRolePermissions';
 import { ALL_TOOL_NAMES } from '../../config/toolPermissions';
 
-describe('the 16 switches (M6-T04, F-1153)', () => {
-  it('are 7 read and 9 write, and every cell is in the permission catalog', () => {
-    expect(ROLE_TOOL_TOTAL).toBe(16);
+describe('the 18 switches (M6-T04, F-1153; M12 adds comment_add and reminder_create)', () => {
+  it('are 7 read and 11 write, and every cell is in the permission catalog', () => {
+    expect(ROLE_TOOL_TOTAL).toBe(18);
     expect(ROLE_TOOLS.filter((t) => t.kind === 'read')).toHaveLength(7);
-    expect(ROLE_TOOLS.filter((t) => t.kind === 'write')).toHaveLength(9);
+    expect(ROLE_TOOLS.filter((t) => t.kind === 'write')).toHaveLength(11);
     for (const tool of ROLE_TOOLS) {
       for (const cell of tool.cells) {
         const [resource, action] = cell.split(':');
@@ -49,8 +49,8 @@ describe('the 16 switches (M6-T04, F-1153)', () => {
     }
   });
 
-  it('the Owner defaults turn on all 16', () => {
-    expect(switchesOn(defaultRolePermissions().super_admin)).toHaveLength(16);
+  it('the Owner defaults turn on all 18', () => {
+    expect(switchesOn(defaultRolePermissions().super_admin)).toHaveLength(18);
   });
 
   it('sameGrid ignores order and empty lists', () => {

@@ -36,6 +36,9 @@ export const updateRoleSchema = z.object(roleFields).partial().strict()
 /** M6-T04: the tool switches (registry tool names) and the permission matrix (resource -> actions) of a role. Names are checked in the service. */
 export const setToolsSchema = z.object({ tools: z.array(text(60).min(1)).max(50) }).strict();
 
+/** M12-T03: the write switches (switch keys) that run with no confirm. Checked in the service. */
+export const setConfirmFreeSchema = z.object({ tools: z.array(text(60).min(1)).max(50) }).strict();
+
 export const setPermissionsSchema = z.object({
   permissions: z.record(text(40).min(1), z.array(text(40).min(1)).max(20)),
 }).strict();
