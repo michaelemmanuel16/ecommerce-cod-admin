@@ -12,7 +12,7 @@ import '../tools'; // the tool names, so an action's tool has a permission cell
  * that change checks. The service that runs the change (aiActionService.confirm) does not check who asks; this file does, for the routes.
  */
 
-export const CONFIRM_ALL_LIMIT = 50;
+const CONFIRM_ALL_LIMIT = 50;
 
 export interface Person { id: number; role: string }
 

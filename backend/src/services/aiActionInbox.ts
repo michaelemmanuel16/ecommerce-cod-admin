@@ -1,5 +1,6 @@
 import prisma from '../utils/prisma';
 import logger from '../utils/logger';
+import { fullName } from '../utils/nameUtils';
 import { isPositionRole } from '../config/defaultRoles';
 import { HUMAN_USERS_WHERE } from './systemUserService';
 import { notify } from './inbox/inboxService';
@@ -12,12 +13,12 @@ import { pushInboxCounts } from './inbox/inboxRealtime';
  * A problem here is logged and never fails the proposal or the confirm.
  */
 
-export const AI_ACTION_EVENT = 'ai_action_waiting';
+const AI_ACTION_EVENT = 'ai_action_waiting';
 
 const RECIPIENT_BASE_ROLES = ['super_admin', 'admin', 'manager'] as const;
 
 /** The people who hold the seeded Owner, Admin or Manager role now (live assignment, active person). Call in the tenant's context. */
-export async function waitingRecipients(): Promise<number[]> {
+async function waitingRecipients(): Promise<number[]> {
   const rows = await prisma.roleAssignment.findMany({
     where: {
       toDate: null,
@@ -36,9 +37,11 @@ export async function announceProposal(
   action: { tool: string; preview: { summary?: string; before?: unknown; after?: unknown }; proposerId: number },
 ): Promise<void> {
   try {
-    const recipients = await waitingRecipients();
+    const [recipients, agent] = await Promise.all([
+      waitingRecipients(),
+      prisma.user.findFirst({ where: { id: action.proposerId }, select: { firstName: true, lastName: true } }),
+    ]);
     if (recipients.length === 0) return;
-    const agent = await prisma.user.findFirst({ where: { id: action.proposerId }, select: { firstName: true, lastName: true } });
     const summary = action.preview.summary ?? action.tool;
     await notify({
       tenantId,
@@ -49,7 +52,7 @@ export async function announceProposal(
       message: summary,
       data: {
         aiActionId: actionId, tool: action.tool, summary, before: action.preview.before ?? null, after: action.preview.after ?? null,
-        agentName: agent ? `${agent.firstName} ${agent.lastName}`.trim() : null,
+        agentName: agent ? fullName(agent) : null,
       },
     });
   } catch (error) {

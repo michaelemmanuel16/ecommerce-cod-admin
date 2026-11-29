@@ -1,6 +1,7 @@
 import { z } from 'zod';
+import { AiActionStatus } from '@prisma/client';
 import { defineTool, registerToolDef, ToolContext } from './registry';
-import { ACTION_STATUSES, confirm, getAction, listActions, reject } from '../services/aiActionService';
+import { confirm, getAction, listActions, reject } from '../services/aiActionService';
 
 /**
  * M12-T09: the four tools an agent uses to follow and settle its proposals (R5). They carry `settles`, so the confirm gate never holds
@@ -18,12 +19,12 @@ registerToolDef(defineTool({
     'List changes that were proposed and wait for a confirm. An Admin agent sees every proposed change of the company; any other key sees only its own. ' +
     'Input: optional status (proposed, confirmed, done, rejected, expired, failed; default proposed) and limit (1 to 200, default 50). ' +
     'Each entry has actionId, tool, status, summary, before, after, agent, times and reason.',
-  input: z.object({ status: z.enum(ACTION_STATUSES as [string, ...string[]]).optional(), limit: z.number().int().min(1).max(200).optional() }),
+  input: z.object({ status: z.nativeEnum(AiActionStatus).optional(), limit: z.number().int().min(1).max(200).optional() }),
   settles: 'any',
   allowedChannels: ['mcp'],
   handler: async (input, ctx) => ({
     actions: await listActions(ctx.tenantId, {
-      status: (input.status ?? 'proposed') as never,
+      status: input.status ?? 'proposed',
       limit: input.limit,
       ...(isAdminAgent(ctx) ? {} : { proposerId: ctx.actorId }),
     }),

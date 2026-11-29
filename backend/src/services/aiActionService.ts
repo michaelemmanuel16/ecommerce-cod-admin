@@ -4,6 +4,7 @@ import { AppError } from '../middleware/errorHandler';
 import { getTenantId, runInTenant } from '../utils/tenantContext';
 import * as Money from '../utils/money';
 import logger from '../utils/logger';
+import { fullName } from '../utils/nameUtils';
 import { getTool, runTool, ToolContext } from '../tools/registry';
 import { loadAccessFacts } from './toolAccessService';
 import { resolveInboxItems } from './aiActionInbox';
@@ -17,8 +18,8 @@ import { resolveInboxItems } from './aiActionInbox';
  * decide who may confirm: the Inbox route and the MCP tool check that before they call it.
  */
 
-export const PROPOSED_TTL_MS = 24 * 60 * 60 * 1000;
-export const CONFIRMED_TTL_MS = 15 * 60 * 1000;
+const PROPOSED_TTL_MS = 24 * 60 * 60 * 1000;
+const CONFIRMED_TTL_MS = 15 * 60 * 1000;
 
 export const STALE_REASON = 'This changed. Review again.';
 export const STUCK_REASON = 'Stopped before it finished. Check the record before you try again.';
@@ -45,7 +46,6 @@ const canon = (v: unknown): string => JSON.stringify(v, (_k, val) =>
   val && typeof val === 'object' && !Array.isArray(val)
     ? Object.fromEntries(Object.entries(val as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : 1)))
     : val);
-const plainJson = (v: unknown) => JSON.parse(JSON.stringify(v ?? null, Money.jsonReplacer));
 
 const findAction = async (id: string) => {
   const row = await prisma.aiAction.findFirst({ where: { id } });
@@ -105,7 +105,7 @@ export async function confirm(tenantId: string, actionId: string, by: Decider): 
       const parsed = def.input.safeParse(row.input);
       if (!parsed.success) return await fail(actionId, GENERIC_REASON);
       // Data changed since the proposal: the stale key of now must equal the one saved.
-      const nowKey = plainJson(await def.staleKey(parsed.data, ctx));
+      const nowKey = Money.plainJson(await def.staleKey(parsed.data, ctx));
       if (canon(nowKey) !== canon(row.staleKey)) return await fail(actionId, STALE_REASON);
 
       const res = await runTool(def, row.input, ctx);
@@ -140,19 +140,15 @@ export async function reject(tenantId: string, actionId: string, by: Decider, re
  */
 export async function expireAiActions(now: Date = new Date()): Promise<{ expired: number; stuck: number }> {
   // The ids first, so the Inbox items of these actions can be closed after the update
+  const lateWhere: Prisma.AiActionWhereInput = { status: 'proposed', createdAt: { lt: new Date(now.getTime() - PROPOSED_TTL_MS) } };
+  const stuckWhere: Prisma.AiActionWhereInput = { status: 'confirmed', confirmedAt: { lt: new Date(now.getTime() - CONFIRMED_TTL_MS) } };
   const [lateIds, stuckIds] = await Promise.all([
-    prisma.aiAction.findMany({ where: { status: 'proposed', createdAt: { lt: new Date(now.getTime() - PROPOSED_TTL_MS) } }, select: { id: true } }),
-    prisma.aiAction.findMany({ where: { status: 'confirmed', confirmedAt: { lt: new Date(now.getTime() - CONFIRMED_TTL_MS) } }, select: { id: true } }),
+    prisma.aiAction.findMany({ where: lateWhere, select: { id: true } }),
+    prisma.aiAction.findMany({ where: stuckWhere, select: { id: true } }),
   ]);
   const [expired, stuck] = await Promise.all([
-    prisma.aiAction.updateMany({
-      where: { status: 'proposed', createdAt: { lt: new Date(now.getTime() - PROPOSED_TTL_MS) } },
-      data: { status: 'expired', finishedAt: now },
-    }),
-    prisma.aiAction.updateMany({
-      where: { status: 'confirmed', confirmedAt: { lt: new Date(now.getTime() - CONFIRMED_TTL_MS) } },
-      data: { status: 'failed', reason: STUCK_REASON, finishedAt: now },
-    }),
+    prisma.aiAction.updateMany({ where: lateWhere, data: { status: 'expired', finishedAt: now } }),
+    prisma.aiAction.updateMany({ where: stuckWhere, data: { status: 'failed', reason: STUCK_REASON, finishedAt: now } }),
   ]);
   const tenantId = getTenantId();
   if (tenantId) await resolveInboxItems(tenantId, [...lateIds, ...stuckIds].map((r) => r.id));
@@ -178,7 +174,7 @@ export interface ActionView {
 async function present(rows: AiAction[]): Promise<ActionView[]> {
   const ids = [...new Set(rows.map((r) => r.proposerId))];
   const people = ids.length ? await prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, firstName: true, lastName: true } }) : [];
-  const names = new Map(people.map((u) => [u.id, `${u.firstName} ${u.lastName}`.trim()]));
+  const names = new Map(people.map((u) => [u.id, fullName(u)]));
   return rows.map((r) => {
     const preview = (r.preview ?? {}) as { summary?: string; before?: unknown; after?: unknown };
     return {

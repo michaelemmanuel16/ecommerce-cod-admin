@@ -4,7 +4,7 @@ import { NOTE_SUBJECT_TYPES, assertSubjectVisible } from '../services/inbox/subj
 import { assertAssignable, assertDueAtValid, createReminder } from '../services/reminderService';
 import { COMMENT_MAX_LENGTH, addComment } from '../services/threadService';
 import { AppError } from '../middleware/errorHandler';
-import { actorOfCtx } from './shared';
+import { idField, requesterOf } from './shared';
 
 /**
  * M12-T04: the two notes tools. Not money, not destructive: a Call rep key may have them on its no-confirm list.
@@ -13,19 +13,16 @@ import { actorOfCtx } from './shared';
 
 const subjectType = z.enum(NOTE_SUBJECT_TYPES);
 
+/** True when the check passes, false when it refuses (an AppError); any other error is thrown again. */
+const visible = (check: Promise<unknown>): Promise<boolean> => check.then(() => true, (err) => { if (err instanceof AppError) return false; throw err; });
+
 /** Can the caller still open the record? A record that was deleted, or hidden from the caller, since the proposal makes the stale key differ. */
 async function subjectOpen(type: (typeof NOTE_SUBJECT_TYPES)[number] | undefined, subjectId: number | undefined, ctx: ToolContext): Promise<boolean | null> {
   if (!type || !subjectId) return null;
-  try {
-    await assertSubjectVisible(type, subjectId, actorOfCtx(ctx));
-    return true;
-  } catch (err) {
-    if (err instanceof AppError) return false;
-    throw err;
-  }
+  return visible(assertSubjectVisible(type, subjectId, requesterOf(ctx)));
 }
 
-const personActive = (id: number) => assertAssignable(id).then(() => true, (err) => { if (err instanceof AppError) return false; throw err; });
+const personActive = (id: number) => visible(assertAssignable(id));
 
 registerToolDef(defineTool({
   name: 'reminder_create',
@@ -36,15 +33,15 @@ registerToolDef(defineTool({
   input: z.object({
     note: z.string().trim().min(1).max(1000),
     dueAt: z.string().datetime({ offset: true }),
-    assignedToId: z.number().int().positive(),
+    assignedToId: idField,
     subjectType: subjectType.optional(),
-    subjectId: z.number().int().positive().optional(),
+    subjectId: idField.optional(),
   }).refine((b) => (b.subjectType === undefined) === (b.subjectId === undefined), { message: 'Send both subjectType and subjectId, or neither' }),
   kind: 'write',
   preview: async (input, ctx) => {
     assertDueAtValid(new Date(input.dueAt));
     await assertAssignable(input.assignedToId);
-    if (input.subjectType && input.subjectId) await assertSubjectVisible(input.subjectType, input.subjectId, actorOfCtx(ctx));
+    if (input.subjectType && input.subjectId) await assertSubjectVisible(input.subjectType, input.subjectId, requesterOf(ctx));
     return {
       summary: `Remind person ${input.assignedToId} on ${input.dueAt}: "${input.note}".`,
       after: { assignedToId: input.assignedToId, dueAt: input.dueAt, note: input.note, subjectType: input.subjectType ?? null, subjectId: input.subjectId ?? null },
@@ -58,7 +55,7 @@ registerToolDef(defineTool({
   handler: async (input, ctx, trace) => {
     const reminder = await createReminder(
       { note: input.note, dueAt: new Date(input.dueAt), assignedToId: input.assignedToId, subjectType: input.subjectType, subjectId: input.subjectId },
-      actorOfCtx(ctx),
+      requesterOf(ctx),
     );
     trace.resourceId = String(reminder.id);
     trace.after = { reminderId: reminder.id, assignedToId: reminder.assignedToId, dueAt: reminder.dueAt, note: reminder.note, status: reminder.status };
@@ -73,15 +70,15 @@ registerToolDef(defineTool({
     `Input: subjectType (order, customer, payout or product), subjectId, body (1 to ${COMMENT_MAX_LENGTH} characters), optional parentId (reply to a comment) and mentionIds (up to 50 staff ids).`,
   input: z.object({
     subjectType,
-    subjectId: z.number().int().positive(),
+    subjectId: idField,
     body: z.string().min(1).max(COMMENT_MAX_LENGTH),
-    parentId: z.number().int().positive().optional(),
-    mentionIds: z.array(z.number().int().positive()).max(50).optional(),
+    parentId: idField.optional(),
+    mentionIds: z.array(idField).max(50).optional(),
   }),
   kind: 'write',
   preview: async (input, ctx) => {
     if (input.body.trim().length === 0) throw new AppError('Write a comment', 400);
-    await assertSubjectVisible(input.subjectType, input.subjectId, actorOfCtx(ctx));
+    await assertSubjectVisible(input.subjectType, input.subjectId, requesterOf(ctx));
     return {
       summary: `Add a comment to ${input.subjectType} ${input.subjectId}: "${input.body.length > 120 ? `${input.body.slice(0, 120)}...` : input.body}"` +
         (input.mentionIds?.length ? ` It notifies person ${input.mentionIds.join(', ')}.` : ''),
@@ -95,7 +92,7 @@ registerToolDef(defineTool({
     const { comment } = await addComment(
       input.subjectType, input.subjectId,
       { body: input.body, parentId: input.parentId, mentionIds: input.mentionIds },
-      actorOfCtx(ctx),
+      requesterOf(ctx),
     );
     trace.resourceId = String(comment.id);
     trace.after = { commentId: comment.id, subjectType: input.subjectType, subjectId: input.subjectId, body: input.body, mentionIds: input.mentionIds ?? [] };

@@ -3,6 +3,15 @@ import { defineTool, registerToolDef } from './registry';
 import { partnerPayoutSchema } from '../validators/partnerPayoutSchema';
 import { previewPartnerPayout, recordPartnerPayout } from '../services/partnerSettlementService';
 
+type PayoutPlan = ReturnType<typeof previewPartnerPayout>;
+/** The matcher run for one input object: the gate asks the preview and the stale key for the same input, so they share one run. A confirm parses a new input and runs again. */
+const plans = new WeakMap<object, PayoutPlan>();
+const planOf = (input: z.infer<typeof partnerPayoutSchema>): PayoutPlan => {
+  let plan = plans.get(input);
+  if (!plan) plans.set(input, (plan = previewPartnerPayout(input)));
+  return plan;
+};
+
 registerToolDef(defineTool({
   name: 'partner_payout_record',
   description:
@@ -18,7 +27,7 @@ registerToolDef(defineTool({
   money: true,
   // M12-T07: the matcher runs once with no write: which lines match an order, which do not, and the amounts.
   preview: async (input) => {
-    const p = await previewPartnerPayout(input);
+    const p = await planOf(input);
     if (p.alreadyRecorded) {
       return {
         summary: `Payout "${input.reference}" from ${p.partnerName} was recorded before. Recording it again changes nothing.`,
@@ -39,7 +48,7 @@ registerToolDef(defineTool({
   // The payout's target (the partner and reference), whether it was recorded since, and which orders its lines match now: a line that
   // matched an open order and no longer does (the order was settled meanwhile) makes the proposal stale.
   staleKey: async (input) => {
-    const p = await previewPartnerPayout(input);
+    const p = await planOf(input);
     return {
       partnerId: input.partnerId, reference: input.reference, recorded: p.alreadyRecorded,
       matchedOrderIds: p.alreadyRecorded ? [] : p.matchedLines.map((l) => l.orderId).sort((a, b) => a - b),

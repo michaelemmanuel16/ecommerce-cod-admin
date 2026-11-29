@@ -7,7 +7,7 @@ import * as Money from '../utils/money';
 import orderService from '../services/orderService';
 import { deliveredRevenue } from '../services/kpi/revenue';
 import { rates } from '../services/kpi/rates';
-import { cursorId, dateRangeOut, limitField, moneyField, nextCursorOf, periodField, requesterOf, storeRange, withCurrency, ymdField } from './shared';
+import { cursorId, dateRangeOut, idField, limitField, moneyField, nextCursorOf, periodField, requesterOf, storeRange, withCurrency, ymdField, ymdToUtcDate } from './shared';
 
 /**
  * Order tools. Query logic lives in orderService; money is a 2-decimal string next to the tenant currency code.
@@ -15,20 +15,8 @@ import { cursorId, dateRangeOut, limitField, moneyField, nextCursorOf, periodFie
 
 const ORDER_STATUSES = Object.values(OrderStatus) as [OrderStatus, ...OrderStatus[]];
 
-/**
- * deliveryDate (YYYY-MM-DD) as a date, or undefined. A calendar validity check on top of the schema's digit-shape regex.
- * JS silently rolls impossible calendar days into the next month (e.g. 2026-02-30 -> 2026-03-02, 2026-02-29 -> 2026-03-01 since
- * 2026 isn't a leap year), which would post GL revenue into the wrong accounting period. Round-tripping through toISOString
- * catches both an outright Invalid Date and this silent rollover in one check. The preview and the handler both run it.
- */
-function calendarDate(value: string | undefined): Date | undefined {
-  if (!value) return undefined;
-  const candidate = new Date(`${value}T00:00:00.000Z`);
-  if (candidate.toISOString().slice(0, 10) !== value) {
-    throw new AppError(`deliveryDate "${value}" is not a valid calendar date`, 400);
-  }
-  return candidate;
-}
+/** deliveryDate (YYYY-MM-DD) as a date, or undefined. A calendar validity check on top of the schema's digit-shape regex (see ymdToUtcDate). The preview and the handler both run it. */
+const calendarDate = (value: string | undefined): Date | undefined => (value ? ymdToUtcDate(value, 'deliveryDate') : undefined);
 
 registerToolDef(defineTool({
   name: 'orders_search',
@@ -216,7 +204,7 @@ registerToolDef(defineTool({
 const text = (max: number) => z.string().trim().max(max);
 
 const orderUpdateInput = z.object({
-  orderId: z.number().int().positive(),
+  orderId: idField,
   customerName: text(200).optional(),
   customerEmail: text(254).optional(),
   customerPhone: text(30).optional(),
@@ -278,9 +266,9 @@ registerToolDef(defineTool({
 }));
 
 const orderAssignInput = z.object({
-  orderId: z.number().int().positive(),
-  customerRepId: z.number().int().positive().optional(),
-  deliveryAgentId: z.number().int().positive().optional(),
+  orderId: idField,
+  customerRepId: idField.optional(),
+  deliveryAgentId: idField.optional(),
   // The owner confirmed a delivery agent who is blocked for unpaid cash.
   confirmBlocked: z.boolean().optional(),
 });
