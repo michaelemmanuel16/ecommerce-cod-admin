@@ -83,8 +83,9 @@ registerToolDef(defineTool({
     if (input.body.trim().length === 0) throw new AppError('Write a comment', 400);
     await assertSubjectVisible(input.subjectType, input.subjectId, actorOfCtx(ctx));
     return {
-      summary: `Add a comment to ${input.subjectType} ${input.subjectId}: "${input.body.length > 120 ? `${input.body.slice(0, 120)}...` : input.body}"`,
-      after: { subjectType: input.subjectType, subjectId: input.subjectId, body: input.body, parentId: input.parentId ?? null },
+      summary: `Add a comment to ${input.subjectType} ${input.subjectId}: "${input.body.length > 120 ? `${input.body.slice(0, 120)}...` : input.body}"` +
+        (input.mentionIds?.length ? ` It notifies person ${input.mentionIds.join(', ')}.` : ''),
+      after: { subjectType: input.subjectType, subjectId: input.subjectId, body: input.body, parentId: input.parentId ?? null, mentionIds: input.mentionIds ?? [] },
     };
   },
   staleKey: async (input, ctx) => ({
@@ -97,7 +98,7 @@ registerToolDef(defineTool({
       actorOfCtx(ctx),
     );
     trace.resourceId = String(comment.id);
-    trace.after = { commentId: comment.id, subjectType: input.subjectType, subjectId: input.subjectId, body: input.body };
+    trace.after = { commentId: comment.id, subjectType: input.subjectType, subjectId: input.subjectId, body: input.body, mentionIds: input.mentionIds ?? [] };
     return { commentId: comment.id, subjectType: input.subjectType, subjectId: input.subjectId };
   },
 }));
