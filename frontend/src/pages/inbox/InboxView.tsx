@@ -133,7 +133,8 @@ export function InboxView({ title, subtitle, views, linkFor, openerFor, hideThre
       const r = await aiActionsService.confirmAll();
       setLastRun(r);
       await Promise.all([feed.reload(), useInboxStore.getState().fetchCounts()]);
-      say(r.failed.length === 0 ? `Confirmed ${r.done.length}` : `Confirmed ${r.done.length}, ${r.failed.length} did not run`);
+      const notes = [r.failed.length > 0 && `${r.failed.length} did not run`, r.skipped.length > 0 && `${r.skipped.length} money or stock ${r.skipped.length === 1 ? 'change waits' : 'changes wait'} for you`].filter(Boolean);
+      say(`Confirmed ${r.done.length}${notes.length ? `, ${notes.join(', ')}` : ''}`);
     } catch (e) { fail(e, 'Could not confirm them'); } finally { setConfirmingAll(false); }
   };
 
@@ -176,14 +177,18 @@ export function InboxView({ title, subtitle, views, linkFor, openerFor, hideThre
         </nav>
 
         <div className="istack">
-          {lastRun && lastRun.failed.length > 0 && (
+          {lastRun && (lastRun.failed.length > 0 || lastRun.skipped.length > 0) && (
             <div className="card aiall" role="status">
               <div className="sub">
-                <h3>{lastRun.failed.length} {lastRun.failed.length === 1 ? 'change' : 'changes'} did not run</h3>
+                <h3>
+                  {[lastRun.failed.length > 0 && `${lastRun.failed.length} ${lastRun.failed.length === 1 ? 'change' : 'changes'} did not run`,
+                    lastRun.skipped.length > 0 && `${lastRun.skipped.length} left for you to confirm one by one`].filter(Boolean).join(', ')}
+                </h3>
                 <Button size="mini" onClick={() => setLastRun(null)}>Dismiss</Button>
               </div>
               <ul>
                 {lastRun.failed.map((f) => <li key={f.actionId}><b>{f.summary ?? 'A change'}</b><span>{f.reason}</span></li>)}
+                {lastRun.skipped.map((f) => <li key={f.actionId}><b>{f.summary ?? 'A change'}</b><span>{f.reason}</span></li>)}
               </ul>
             </div>
           )}

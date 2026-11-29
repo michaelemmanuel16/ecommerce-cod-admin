@@ -86,6 +86,7 @@ describe('Inbox: AI action waiting', () => {
     ai.confirmAll.mockResolvedValue({
       done: [{ actionId: 'a-1', summary: 'Set order 1 to preparing' }],
       failed: [{ actionId: 'a-2', summary: 'Set order 2 to preparing', reason: 'This changed. Review again.' }],
+      skipped: [{ actionId: 'a-3', summary: 'Receive shipment 4', reason: 'Money and stock changes are confirmed one by one.' }],
       remaining: 7,
     });
     renderPage();
@@ -94,7 +95,9 @@ describe('Inbox: AI action waiting', () => {
     await waitFor(() => expect(ai.confirmAll).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(document.querySelector('.aiall')).not.toBeNull());
     const panel = document.querySelector('.aiall') as HTMLElement;
-    expect(within(panel).getByRole('heading')).toHaveTextContent('1 change did not run');
+    expect(within(panel).getByRole('heading')).toHaveTextContent('1 change did not run, 1 left for you to confirm one by one');
+    expect(within(panel).getByText('Receive shipment 4')).toBeInTheDocument();
+    expect(within(panel).getByText('Money and stock changes are confirmed one by one.')).toBeInTheDocument();
     expect(within(panel).getByText('Set order 2 to preparing')).toBeInTheDocument();
     expect(within(panel).getByText('This changed. Review again.')).toBeInTheDocument();
     expect(await screen.findByRole('button', { name: 'Confirm the next 50' })).toBeInTheDocument();

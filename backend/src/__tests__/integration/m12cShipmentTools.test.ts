@@ -14,6 +14,7 @@ import { confirm, STALE_REASON } from '../../services/aiActionService';
 import { seedTenantDefaults } from '../../services/tenantDefaultsService';
 import { createTenant, deleteTenantRows, mkUser } from './helpers/twoTenants';
 import { agentOf } from './helpers/aiAgent';
+import { runConfirmed } from './helpers/directWrite';
 import { levelAt, stockUp } from './helpers/stock';
 
 jest.setTimeout(180_000);
@@ -43,9 +44,9 @@ async function propose(tool: 'shipment_create' | 'shipment_receive', input: unkn
   return { ...who, actionId: res.actionId, preview: res.preview };
 }
 
-/** A shipment made at once, with no role (internal caller: not gated). */
+/** A shipment made through an Admin agent's proposal and its confirm (a write with no role is refused, M12-T15). */
 async function directShipment(): Promise<number> {
-  const res = await runTool('shipment_create', CREATE(), { tenantId: tenantA, actorId: ownerA.id, actorKind: 'person', roleId: null, channel: 'mcp' });
+  const res = await runConfirmed('shipment_create', CREATE(), tenantA);
   if (res.status !== 'ok') throw new Error(JSON.stringify(res));
   return (res.data as any).shipmentId;
 }
@@ -156,8 +157,8 @@ describe('shipment_receive', () => {
     expect(await movementsOf(id)).toBe(1);
     expect(await entriesOf(id)).toBe(1);
 
-    // A direct call (no role, no gate) answers the same
-    const direct = await runTool('shipment_receive', RECEIVE(id), { tenantId: tenantA, actorId: ownerA.id, actorKind: 'person', roleId: null, channel: 'mcp' });
+    // Another proposal and confirm answers the same
+    const direct = await runConfirmed('shipment_receive', RECEIVE(id), tenantA);
     expect(direct).toMatchObject({ status: 'ok', data: { received: false } });
     expect(await movementsOf(id)).toBe(1);
   });

@@ -4,7 +4,7 @@ import { AppError } from '../middleware/errorHandler';
 import type { AuditChannel, UserKind } from '@prisma/client';
 import { auditService, ToolCallStatus } from '../services/auditService';
 import { AccessFacts, loadAccessFacts, permittedCells } from '../services/toolAccessService';
-import { createProposal, isConfirmedFor } from '../services/aiActionStore';
+import { countOpenProposals, createProposal, isConfirmedFor, MAX_OPEN_PROPOSALS } from '../services/aiActionStore';
 import { needsConfirm } from '../config/confirmRules';
 import { announceProposal } from '../services/aiActionInbox';
 import * as Money from '../utils/money';
@@ -41,6 +41,8 @@ export interface ToolContext {
    * the AiAction is `confirmed` for this tool.
    */
   confirmedActionId?: string;
+  /** Server-only (M12-T15): who confirmed the AiAction this re-run comes from. It goes in the audit row of the call (F13). */
+  confirmer?: { id: number | null; channel: AuditChannel };
 }
 
 /** A handler fills this to put more in the audit row (write tools: the row before and after). */
@@ -181,7 +183,12 @@ async function checkToolAccess(def: ToolDef, ctx: ToolContext): Promise<{ denial
  * is not gated. Returns the proposal outcome, or null when the handler may run now.
  */
 async function gate(def: ToolDef, input: unknown, rawInput: unknown, ctx: ToolContext, facts: AccessFacts, setActionId: (id: string) => void): Promise<ToolOutcome<never> | null> {
-  if (def.kind !== 'write' || def.settles || ctx.roleId === null || !facts.confirm) return null;
+  if (def.kind !== 'write' || def.settles) return null;
+  if (ctx.roleId === null || !facts.confirm) {
+    // F3 (M12-T15): an MCP call always has a role. With none, or with no confirm facts, the write is refused, never run.
+    if (ctx.channel === 'mcp') return { status: 'denied', error: 'This call cannot be checked for a confirm, so it was not run.' };
+    return null; // internal callers (no key, no role) are not gated
+  }
   if (ctx.confirmedActionId) {
     // A re-run by the confirm: only from an AiAction that is confirmed for this very tool.
     if (!(await isConfirmedFor(ctx.confirmedActionId, def.name))) return { status: 'denied', error: 'This change is not confirmed.' };
@@ -192,6 +199,10 @@ async function gate(def: ToolDef, input: unknown, rawInput: unknown, ctx: ToolCo
   if (!def.preview || !def.staleKey) throw new Error(`Write tool ${def.name} has no preview or stale key`);
   const [preview, staleKey] = await Promise.all([def.preview(input, ctx), def.staleKey(input, ctx)]);
   const previewJson = Money.plainJson(preview);
+  // F9: a key cannot pile up proposals without end
+  if ((await countOpenProposals(ctx.keyId ?? null, ctx.actorId)) >= MAX_OPEN_PROPOSALS) {
+    return { status: 'error', error: `This key has ${MAX_OPEN_PROPOSALS} changes waiting. Confirm or reject some first.` };
+  }
   const saved = await createProposal({
     tenantId: ctx.tenantId, tool: def.name, input: Money.plainJson(rawInput ?? {}), preview: previewJson, staleKey: Money.plainJson(staleKey),
     proposerId: ctx.actorId, keyId: ctx.keyId ?? null, roleId: ctx.roleId, channel: ctx.channel,
@@ -284,6 +295,7 @@ export async function runTool<R = unknown>(tool: ToolDef<any, R> | ToolName, raw
           ...(def && { kind: def.kind, registryVersion: REGISTRY_VERSION }),
           ...(detail && { detail }),
           ...(trace.resourceId && { targetId: trace.resourceId }),
+          ...(ctx.confirmer && { confirmerId: ctx.confirmer.id, confirmChannel: ctx.confirmer.channel }),
         },
       });
     } catch (err) {

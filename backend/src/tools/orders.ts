@@ -138,10 +138,21 @@ registerToolDef(defineTool({
       : revenue === 'reverse' ? ` Reverses the ${amount} revenue entry and puts the stock back.`
       : stock === 'out' ? ' Takes the stock out; payment status becomes collected.'
       : stock === 'back' ? ' Puts the stock back.' : '';
+    // F6: everything else the call does is shown too: the date it records, the workflows it forces, the note it saves
+    const extras = [
+      input.deliveryDate ? `delivered on ${input.deliveryDate}` : null,
+      input.runWorkflows ? 'runs order workflows' : null,
+      input.notes ? `saves the note "${input.notes.length > 60 ? `${input.notes.slice(0, 60)}...` : input.notes}"` : null,
+    ].filter((x): x is string => x !== null);
     return {
-      summary: `Move order ${input.orderId} from "${move.from}" to "${input.status}".${effect}`,
+      summary: `Move order ${input.orderId} from "${move.from}" to "${input.status}"${extras.length ? `, ${extras.join('; ')}` : ''}.${effect}`,
       before: { status: move.from },
-      after: { status: input.status, accounting: move.accounting },
+      after: {
+        status: input.status, accounting: move.accounting,
+        ...(input.deliveryDate && { deliveryDate: input.deliveryDate }),
+        ...(input.runWorkflows !== undefined && { runWorkflows: input.runWorkflows }),
+        ...(input.notes && { notes: input.notes }),
+      },
     };
   },
   staleKey: async (input) => {
@@ -235,6 +246,8 @@ registerToolDef(defineTool({
   description: 'Edit an order\'s details: customerName, customerEmail, customerPhone, alternatePhone, deliveryAddress, deliveryState, deliveryArea, notes, discount, totalAmount. Which fields may change depends on the order\'s status, as in the app: before dispatch all of them, on the road contact, address and notes, once delivered or closed notes only (a refused field returns an error that says so). A new customerPhone that is also on the customer\'s other orders needs confirmPhoneChange: true; a new total on a confirmed order needs confirmTotalChange: true. Changes nothing when the values are already the same. To move the status use orders_update_status.',
   input: orderUpdateInput,
   kind: 'write',
+  // F1 (M12-T15): the edit can change totalAmount and discount, and it shares the update_order_status switch, so it is a money tool: the switch cannot be freed.
+  money: true,
   // The service's own planEdit runs here with no write: a locked field, a phone of another customer or an unconfirmed total throw as the edit would.
   preview: async (input, ctx) => {
     const fields = editFields(input);

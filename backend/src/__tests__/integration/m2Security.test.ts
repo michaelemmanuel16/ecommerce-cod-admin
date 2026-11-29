@@ -23,7 +23,9 @@ import '../../tools';
 import { getSystemUserId } from '../../services/systemUserService';
 import { executeAction } from '../../queues/workflowQueue';
 import { createTwoTenants, TwoTenants } from './helpers/twoTenants';
-import { toolActorContext, toolAuditCount, toolAuditRows } from './helpers/callTool';
+import { toolAuditCount, toolAuditRows } from './helpers/callTool';
+import { adminAgentContext } from './helpers/directWrite';
+import { confirm } from '../../services/aiActionService';
 import { makeMcpKey } from './helpers/mcpKey';
 import { DEFAULT_ROLES, LEGACY_MCP_ROLE_NAME } from '../../config/defaultRoles';
 import { stockUp } from './helpers/stock';
@@ -71,7 +73,7 @@ const argsFor = (): Record<string, Record<string, unknown>> => ({
   financial_summary: { period: 'month' },
   // Not on the Legacy MCP role: only the registry path calls it (the admin role holds payouts:create by default)
   partner_payout_record: { partnerId: pair.a.users.deliveryAgent.id, payoutDate: '2026-10-20', payoutAmount: 10, reference: 'sec-planted', lines: [{ externalOrderRef: '1', expAmount: 10 }] },
-  // M12 write tools: also registry path only. The registry context has no role, so the confirm gate is off and each runs for real in A.
+  // M12 write tools: also registry path only. An Admin agent proposes each, then the change is confirmed and runs for real in A (M12-T15: a write with no role is refused).
   comment_add: { subjectType: 'order', subjectId: pair.a.ids.order, body: 'planted tenant check' },
   reminder_create: { note: 'planted tenant check', dueAt: new Date(Date.now() + 2 * 24 * 3600 * 1000).toISOString(), assignedToId: pair.a.users.admin.id },
   expense_add: { category: 'Other', amount: '10', description: 'planted tenant check', expenseDate: new Date().toISOString().slice(0, 10) },
@@ -139,7 +141,7 @@ afterAll(async () => {
 describe('a planted tenantId in tool input is ignored (all 15 tools)', () => {
   it('registry path: the handler never sees a tenant key, runs in the actor tenant, and the audit rows stay in A', async () => {
     const { a, b } = pair;
-    const ctx = await toolActorContext(a.id, 'mcp');
+    const readCtx = await adminAgentContext(a.id);
     const bRowsBefore = await toolAuditCount(b.id);
     const bOrderBefore = await prismaBase.order.findUniqueOrThrow({ where: { id: b.ids.order } });
     const calls = argsFor();
@@ -150,13 +152,25 @@ describe('a planted tenantId in tool input is ignored (all 15 tools)', () => {
       const spy = spyHandler(tool);
       try {
         const aBefore = (await toolAuditRows(a.id, tool)).length;
-        const res = await runTool(tool as never, { ...args, ...planted(b.id) }, ctx);
-        expect({ tool, status: res.status }).toEqual({ tool, status: 'ok' });
+        const isWrite = getTool(tool)!.kind === 'write';
+        const sent = { ...args, ...planted(b.id) };
+        let res: { status: string } = await runTool(tool as never, sent, readCtx);
+        if (isWrite) {
+          // The proposal is held in tenant A (the stored input is the raw call; the confirm parses it again and the handler sees no tenant key)
+          expect({ tool, status: res.status }).toEqual({ tool, status: 'proposed' });
+          const stored = await prismaBase.aiAction.findUniqueOrThrow({ where: { id: (res as { actionId: string }).actionId } });
+          expect({ tool, tenant: stored.tenantId }).toEqual({ tool, tenant: a.id });
+          res = await confirm(a.id, stored.id, { id: readCtx.actorId, channel: 'mcp' });
+          expect({ tool, status: res.status }).toEqual({ tool, status: 'done' });
+        } else {
+          expect({ tool, status: res.status }).toEqual({ tool, status: 'ok' });
+        }
         expect(spy.calls).toHaveLength(1);
         expect({ tool, keys: Object.keys(spy.calls[0].input).filter((k) => PLANTED_KEYS.includes(k)) }).toEqual({ tool, keys: [] });
         expect({ tool, tenant: spy.calls[0].tenant }).toEqual({ tool, tenant: a.id });
         expect({ tool, leaked: leakTokens().filter((t) => JSON.stringify(res).includes(t)) }).toEqual({ tool, leaked: [] });
-        expect((await toolAuditRows(a.id, tool)).length - aBefore).toBe(1);
+        // A write has two rows: the proposal, then the confirmed run
+        expect((await toolAuditRows(a.id, tool)).length - aBefore).toBe(isWrite ? 2 : 1);
       } finally {
         spy.restore();
       }
@@ -201,7 +215,8 @@ describe('a planted tenantId in tool input is ignored (all 15 tools)', () => {
     const bRowsBefore = await toolAuditCount(b.id);
     const input = { orderId: b.ids.order, status: 'cancelled', ...planted(b.id) };
 
-    const reg = await runTool('orders_update_status', input, await toolActorContext(a.id, 'mcp'));
+    // An Admin agent proposes first: the preview finds no such order in A and nothing is saved (5 keys per tenant: one agent here)
+    const reg = await runTool('orders_update_status', input, await adminAgentContext(a.id));
     expect(reg).toMatchObject({ status: 'error', error: expect.stringMatching(/not found/i) });
 
     const http = await request(app).post('/mcp').set('Authorization', `Bearer ${a.mcpKey}`).set('Content-Type', 'application/json')

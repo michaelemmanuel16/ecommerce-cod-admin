@@ -247,12 +247,13 @@ beforeAll(async () => {
     agentOf(b.id, { slug: `safety-owner-${seq++}`, roleName: 'Owner' }).then((x) => x.ctx),
   ]);
   const storeId = await stockUp(a.id, a.ids.product, 20, { name: 'Safety store' });
-  // A pending shipment, made at once by an internal caller (no role: not gated)
-  const made = await runTool('shipment_create', { productId: a.ids.product, quantity: 5 }, { tenantId: a.id, actorId: a.ids.ownerUser, actorKind: 'person', roleId: null, channel: 'mcp' });
-  if (made.status !== 'ok') throw new Error(`shipment fixture failed: ${JSON.stringify(made)}`);
+  // A pending shipment, written directly: a write on mcp with no role is refused (M12-T15), and a proposal here would add an AiAction row the checks below count
+  const made = await prismaBase.inventoryShipment.create({
+    data: { productId: a.ids.product, quantity: 5, unitCost: 2, totalCost: 10, createdById: a.users.admin.id, tenantId: a.id },
+  });
   const pending = await runTool('comment_add', { subjectType: 'order', subjectId: a.ids.order, body: 'pending fixture' }, clerkA);
   if (pending.status !== 'proposed') throw new Error(`pending fixture failed: ${JSON.stringify(pending)}`);
-  world = { a, b, storeId, shipmentId: (made.data as { shipmentId: number }).shipmentId, pendingActionId: pending.actionId };
+  world = { a, b, storeId, shipmentId: made.id, pendingActionId: pending.actionId };
 }, 120_000);
 
 afterAll(async () => {

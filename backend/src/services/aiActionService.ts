@@ -8,6 +8,7 @@ import { fullName } from '../utils/nameUtils';
 import { getTool, runTool, ToolContext } from '../tools/registry';
 import { loadAccessFacts } from './toolAccessService';
 import { resolveInboxItems } from './aiActionInbox';
+import { AUDIT_RETENTION_DAYS } from './auditService';
 
 /**
  * M12-T02: what happens to an AiAction after the gate in runTool saved it. States: proposed -> confirmed -> done | failed,
@@ -99,7 +100,7 @@ export async function confirm(tenantId: string, actionId: string, by: Decider): 
       if (!def?.staleKey) return await fail(actionId, 'This tool is not available any more.');
       const ctx: ToolContext = {
         tenantId, actorId: row.proposerId, actorKind: agent.kind, roleId, channel: row.channel,
-        keyId: row.keyId ?? undefined, access: await loadAccessFacts(row.proposerId, roleId), confirmedActionId: actionId,
+        keyId: row.keyId ?? undefined, access: await loadAccessFacts(row.proposerId, roleId), confirmedActionId: actionId, confirmer: { id: by.id, channel: by.channel },
       };
 
       const parsed = def.input.safeParse(row.input);
@@ -136,9 +137,9 @@ export async function reject(tenantId: string, actionId: string, by: Decider, re
 
 /**
  * The hourly sweep for the current tenant (call it inside the tenant's context): proposed for more than 24 h -> expired; confirmed for
- * more than 15 min (the server stopped between the claim and the end) -> failed. Returns how many of each.
+ * more than 15 min (the server stopped between the claim and the end) -> failed; ended actions older than the audit retention are deleted. Returns how many of each.
  */
-export async function expireAiActions(now: Date = new Date()): Promise<{ expired: number; stuck: number }> {
+export async function expireAiActions(now: Date = new Date()): Promise<{ expired: number; stuck: number; purged: number }> {
   // The ids first, so the Inbox items of these actions can be closed after the update
   const lateWhere: Prisma.AiActionWhereInput = { status: 'proposed', createdAt: { lt: new Date(now.getTime() - PROPOSED_TTL_MS) } };
   const stuckWhere: Prisma.AiActionWhereInput = { status: 'confirmed', confirmedAt: { lt: new Date(now.getTime() - CONFIRMED_TTL_MS) } };
@@ -152,7 +153,11 @@ export async function expireAiActions(now: Date = new Date()): Promise<{ expired
   ]);
   const tenantId = getTenantId();
   if (tenantId) await resolveInboxItems(tenantId, [...lateIds, ...stuckIds].map((r) => r.id));
-  return { expired: expired.count, stuck: stuck.count };
+  // F4: an action that ended is kept as long as the audit rows are, then deleted (the audit row's aiActionId is set to null)
+  const purged = await prisma.aiAction.deleteMany({
+    where: { status: { in: ['done', 'failed', 'rejected', 'expired'] }, createdAt: { lt: new Date(now.getTime() - AUDIT_RETENTION_DAYS * 24 * 60 * 60 * 1000) } },
+  });
+  return { expired: expired.count, stuck: stuck.count, purged: purged.count };
 }
 
 /** What a screen or an agent reads of an AiAction. The stored input and the stale key stay on the server. */

@@ -12,6 +12,8 @@ export interface AiActionResult {
 export interface ConfirmAllResult {
   done: Array<{ actionId: string; summary: string | null }>;
   failed: Array<{ actionId: string; summary: string | null; reason: string }>;
+  /** Money and stock changes: never part of Confirm all, they stay waiting for a one-by-one confirm. */
+  skipped: Array<{ actionId: string; summary: string | null; reason: string }>;
   /** More waiting actions the person may confirm: the screen offers "Confirm the next 50". */
   remaining: number;
 }

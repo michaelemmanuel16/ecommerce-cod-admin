@@ -18,7 +18,7 @@ const AI_ACTION_EVENT = 'ai_action_waiting';
 const RECIPIENT_BASE_ROLES = ['super_admin', 'admin', 'manager'] as const;
 
 /** The people who hold the seeded Owner, Admin or Manager role now (live assignment, active person). Call in the tenant's context. */
-async function waitingRecipients(): Promise<number[]> {
+export async function waitingRecipients(): Promise<number[]> {
   const rows = await prisma.roleAssignment.findMany({
     where: {
       toDate: null,
