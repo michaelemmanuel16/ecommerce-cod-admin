@@ -11,6 +11,7 @@ import { TENANT_SCOPED_MODELS } from '../../utils/prismaExtensions';
 import { createTenant, deleteTenantRows } from './helpers/twoTenants';
 import { migrationStatements } from './helpers/migrationSql';
 import { LEGACY_MCP_ROLE_NAME } from '../../config/defaultRoles';
+import { gridOfRole, switchesOn } from '../../config/roleToolRules';
 
 const NAME = '20261129130412_m12_ai_action';
 // The schema statements (CREATE TYPE, CREATE TABLE ...) already ran with migrate deploy; only the backfill can run again.
@@ -59,5 +60,48 @@ describe('AiAction model', () => {
     const model = Prisma.dmmf.datamodel.models.find((m) => m.name === 'AiAction');
     expect(model?.fields.find((f) => f.name === 'tenantId')?.isRequired).toBe(true);
     expect(TENANT_SCOPED_MODELS.has('AiAction')).toBe(true);
+  });
+});
+
+describe('M12-T15 migration: edit_orders switch split', () => {
+  const split = migrationStatements('20261129160000_m12_split_edit_orders_switch');
+  const runSplit = async () => { for (const sql of split) await prismaBase.$executeRawUnsafe(sql); };
+  const OLD_GRID = { orders: ['view', 'update', 'update_status'] };
+  let splitTenant: string;
+  const toolsOf = async (name: string) => (await prismaBase.role.findFirstOrThrow({ where: { tenantId: splitTenant, name } })).tools;
+
+  beforeAll(async () => {
+    splitTenant = (await createTenant('AiActionSplit')).id;
+    await prismaBase.role.createMany({
+      data: [
+        { tenantId: splitTenant, name: 'Had status switch', permissions: OLD_GRID, tools: ['view_orders', 'update_order_status'] },
+        { tenantId: splitTenant, name: 'Already split', permissions: OLD_GRID, tools: ['update_order_status', 'edit_orders'] },
+        { tenantId: splitTenant, name: 'No status switch', permissions: { orders: ['view'] }, tools: ['view_orders'] },
+        { tenantId: splitTenant, name: 'No tools' },
+        { tenantId: splitTenant, name: LEGACY_MCP_ROLE_NAME, isSystem: true, tools: ['orders_update_status', 'orders_search'] },
+      ],
+    });
+  });
+
+  afterAll(async () => { await deleteTenantRows([splitTenant]); });
+
+  it('is one data statement', () => {
+    expect(split).toHaveLength(1);
+    expect(split[0].startsWith('UPDATE')).toBe(true);
+  });
+
+  it('adds edit_orders to a role with update_order_status only, once; the grid still grants orders:update and both switches read on', async () => {
+    await runSplit();
+    await runSplit();
+    expect(await toolsOf('Had status switch')).toEqual(['view_orders', 'update_order_status', 'edit_orders']);
+    expect(await toolsOf('Already split')).toEqual(['update_order_status', 'edit_orders']);
+    expect(await toolsOf('No status switch')).toEqual(['view_orders']);
+    expect(await toolsOf('No tools')).toBeNull();
+    // The Legacy role stores registry tool names: untouched, and it never gets order_update
+    expect(await toolsOf(LEGACY_MCP_ROLE_NAME)).toEqual(['orders_update_status', 'orders_search']);
+    const role = await prismaBase.role.findFirstOrThrow({ where: { tenantId: splitTenant, name: 'Had status switch' } });
+    const grid = gridOfRole({ permissions: role.permissions, presetRole: null, name: role.name }, {});
+    expect(grid.orders).toEqual(expect.arrayContaining(['update', 'update_status']));
+    expect(switchesOn(grid)).toEqual(expect.arrayContaining(['update_order_status', 'edit_orders']));
   });
 });

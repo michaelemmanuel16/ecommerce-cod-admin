@@ -74,16 +74,16 @@ describe('PUT /api/roles/:id/tools', () => {
 
   it('turning switches on writes their cells into the grid, in one save, with an audit row', async () => {
     const role = await newRole(ownerA);
-    const ok = await api.put(ownerA, `/api/roles/${role.id}/tools`, { tools: ['view_orders', 'update_order_status', 'view_orders'] });
+    const ok = await api.put(ownerA, `/api/roles/${role.id}/tools`, { tools: ['view_orders', 'update_order_status', 'edit_orders', 'view_orders'] });
     expect(ok.status).toBe(200);
-    expect(ok.body.role).toMatchObject({ tools: ['view_orders', 'update_order_status'], toolCount: 2, toolTotal: 18, custom: false });
+    expect(ok.body.role).toMatchObject({ tools: ['view_orders', 'update_order_status', 'edit_orders'], toolCount: 3, toolTotal: 19, custom: false });
     const row = await prismaBase.role.findUniqueOrThrow({ where: { id: role.id } });
     expect(row.tools).toBeNull(); // not stored: the switches are read from the grid
     expect(row.permissions).toMatchObject({ orders: expect.arrayContaining(['view', 'update', 'update_status']) });
     const grid = (await api.get(ownerA, `/api/roles/${role.id}/permissions`)).body.permissions;
     expect(grid.orders.sort()).toEqual(['update', 'update_status', 'view']);
     const audit = await prismaBase.auditLog.findFirstOrThrow({ where: { tenantId: pair.a.id, action: 'role_tools_update', resourceId: String(role.id) }, orderBy: { id: 'desc' } });
-    expect(audit.metadata).toMatchObject({ before: [], after: ['view_orders', 'update_order_status'] });
+    expect(audit.metadata).toMatchObject({ before: [], after: ['view_orders', 'update_order_status', 'edit_orders'] });
   });
 
   it('turning a switch off removes its cells but keeps a cell another switch that stays on needs', async () => {
@@ -116,10 +116,10 @@ describe('PUT /api/roles/:id/tools', () => {
     expect((await api.put(ownerB, `/api/roles/${role.id}/tools`, { tools: [] })).status).toBe(404);
   });
 
-  it('seeded roles read their switches from the grid: Owner has 18 of 18, Stock keeper has the stock switches', async () => {
+  it('seeded roles read their switches from the grid: Owner has 19 of 19, Stock keeper has the stock switches', async () => {
     const cards = (await api.get(ownerA, '/api/roles/overview')).body.roles as any[];
     const owner = cards.find((c) => c.name === 'Owner');
-    expect(owner).toMatchObject({ toolCount: 18, toolTotal: 18, custom: false });
+    expect(owner).toMatchObject({ toolCount: 19, toolTotal: 19, custom: false });
     const stock = cards.find((c) => c.name === 'Stock keeper');
     expect(stock.tools).toEqual(expect.arrayContaining(['view_stock', 'edit_products', 'adjust_stock']));
     expect(stock.custom).toBe(false);
@@ -160,7 +160,7 @@ describe('the permission matrix', () => {
     const res = await setGrid(ownerA, role.id, { orders: ['view', 'update', 'update_status'], customers: ['view'], gl: ['view'] });
     expect(res.status).toBe(200);
     const card = (await api.get(ownerA, `/api/roles/${role.id}`)).body.role;
-    expect(card.tools.sort()).toEqual(['update_order_status', 'view_customers', 'view_orders']);
+    expect(card.tools.sort()).toEqual(['edit_orders', 'update_order_status', 'view_customers', 'view_orders']);
     expect(card.custom).toBe(true); // gl:view belongs to no switch
     const clean = await setGrid(ownerA, role.id, { orders: ['view'] });
     expect(clean.status).toBe(200);

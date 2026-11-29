@@ -1,6 +1,6 @@
 /**
  * M12-T15: the fixes of the security audit.
- *  F1 order_update is a money tool (the status switch it shares cannot be freed); the Legacy role still runs orders_update_status at once (D6)
+ *  F1 order_update is a money tool (its own switch, edit_orders, cannot be freed; the status switch can); the Legacy role still runs orders_update_status at once (D6)
  *  F2 only Owner, Admin and Manager role holders may decide an action in the app, on top of the tool's cell (D3)
  *  F3 a write on mcp with no role is refused (also in aiActionGate.test.ts)
  *  F4 stored input is redacted, and ended actions are deleted after the audit retention
@@ -24,6 +24,7 @@ import { runInTenant } from '../../utils/tenantContext';
 import { AUDIT_RETENTION_DAYS } from '../../services/auditService';
 import { MAX_OPEN_PROPOSALS } from '../../services/aiActionStore';
 import { lockedSwitchKeys } from '../../services/confirmLockService';
+import { switchKeyOfTool } from '../../config/roleToolRules';
 import { createTwoTenants, mkUser, TwoTenants } from './helpers/twoTenants';
 import { agentOf, roleByName } from './helpers/aiAgent';
 import { bearer } from './helpers/superAdminToken';
@@ -86,27 +87,42 @@ beforeEach(async () => {
 });
 
 describe('F1: order_update is a money tool', () => {
-  it('is flagged money, so the status switch is locked on "Needs confirm"', async () => {
+  it('is flagged money, so its own switch (edit_orders) is locked on "Needs confirm" and the status switch is not', async () => {
     expect(getTool('order_update')!.money).toBe(true);
     expect(getTool('orders_update_status')!.money).toBe(false);
-    expect((await lockedSwitchKeys()).has('update_order_status')).toBe(true);
+    expect(switchKeyOfTool('order_update')).toBe('edit_orders');
+    expect(switchKeyOfTool('orders_update_status')).toBe('update_order_status');
+    const locked = await lockedSwitchKeys();
+    expect(locked.has('edit_orders')).toBe(true);
+    expect(locked.has('update_order_status')).toBe(false);
   });
 
-  it('a custom role with update_order_status free still gets "proposed" for order_update with a new total, and nothing changes', async () => {
+  it('a custom role with update_order_status free runs orders_update_status at once, and order_update with a new total is still "proposed" with nothing changed', async () => {
     const admin = await roleByName(A(), 'Admin');
     const custom = await prismaBase.role.create({
       data: { tenantId: A(), name: 'Custom status free', presetRole: 'admin', permissions: admin.permissions as object, confirmFreeTools: ['update_order_status'] },
     });
     const { ctx } = await agentOf(A(), { slug: `cso-${seq++}`, roleId: custom.id });
+    const statusId = await newOrder('confirmed');
+    const status = await runTool('orders_update_status', { orderId: statusId, status: 'preparing' }, ctx);
+    expect(status).toMatchObject({ status: 'ok', data: { updated: true, newStatus: 'preparing' } });
+    expect((await prismaBase.order.findUniqueOrThrow({ where: { id: statusId } })).status).toBe('preparing');
+
     const id = await newOrder();
     const res = await runTool('order_update', { orderId: id, totalAmount: '99' }, ctx);
     expect(res.status).toBe('proposed');
     expect((await prismaBase.order.findUniqueOrThrow({ where: { id } })).totalAmount.toString()).toBe('10');
-    // The setting for the role screen: the owner cannot turn it off either
+  });
+
+  it('the role screen setting: update_order_status can be freed, edit_orders cannot (LOCKED_TOOL)', async () => {
     const role = await post(ownerToken, '/api/roles', { name: 'Free try', copyToolsFromRoleId: pair.a.ids.adminRole });
-    const put = await request(app).put(`/api/roles/${role.body.role.id}/confirm-free`).set(bearer(ownerToken)).send({ tools: ['update_order_status'] });
-    expect(put.status).toBe(400);
-    expect(put.body.code).toBe('LOCKED_TOOL');
+    const url = `/api/roles/${role.body.role.id}/confirm-free`;
+    const bad = await request(app).put(url).set(bearer(ownerToken)).send({ tools: ['edit_orders'] });
+    expect(bad.status).toBe(400);
+    expect(bad.body.code).toBe('LOCKED_TOOL');
+    const ok = await request(app).put(url).set(bearer(ownerToken)).send({ tools: ['update_order_status'] });
+    expect(ok.status).toBe(200);
+    expect(ok.body.confirmFreeTools).toEqual(['update_order_status']);
   });
 
   it('D6 holds: the Legacy MCP role runs orders_update_status at once, with no confirm', async () => {
