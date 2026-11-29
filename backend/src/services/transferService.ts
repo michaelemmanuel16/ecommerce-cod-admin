@@ -63,6 +63,20 @@ async function fresh(tx: TransactionClient, id: number) {
   return present(await tx.inventoryTransfer.findUniqueOrThrow({ where: { id }, include: TRANSFER_INCLUDE }));
 }
 
+type RouteLocation = { name: string; type: string; isActive: boolean; user?: { isActive: boolean } | null };
+
+/** The rules for where a transfer of this type may go. Shared by createTransfer and the AI tool preview (M12), so both refuse the same moves. */
+export function assertTransferRoute(type: (typeof CREATE_TYPES)[number], from: RouteLocation, to: RouteLocation): void {
+  for (const l of [from, to]) {
+    if (l.type === 'in_transit') throw new AppError('The in-transit location cannot send or receive stock', 400);
+    if (!l.isActive) throw new AppError(`${l.name} is not active`, 400);
+  }
+  if (to.user && !to.user.isActive) throw new AppError(`${to.name} is inactive and cannot receive new stock`, 400);
+  if (type === 'allocation' && from.type === 'agent') throw new AppError('An allocation comes from a store or a 3PL; use a transfer or a return for an agent', 400);
+  if (type === 'agent_transfer' && (from.type !== 'agent' || to.type !== 'agent')) throw new AppError('A transfer between agents needs two agents', 400);
+  if (type === 'return_to_warehouse' && from.type !== 'agent' && from.type !== 'partner_3pl') throw new AppError('A return comes from an agent or a 3PL', 400);
+}
+
 /** Allocate, transfer between agents, or return: the source level goes down at once and the units wait in transit. */
 export async function createTransfer(actor: StockActor, input: CreateTransferInput) {
   if (!CREATE_TYPES.includes(input.type)) throw new AppError('Type must be allocation, agent_transfer or return_to_warehouse', 400);
@@ -74,14 +88,7 @@ export async function createTransfer(actor: StockActor, input: CreateTransferInp
     const product = await lockProduct(tx, input.productId);
     const from = await getLocation(tx, input.fromLocationId, true);
     const to = await getLocation(tx, input.toLocationId, true);
-    for (const l of [from, to]) {
-      if (l.type === 'in_transit') throw new AppError('The in-transit location cannot send or receive stock', 400);
-      if (!l.isActive) throw new AppError(`${l.name} is not active`, 400);
-    }
-    if (to.user && !to.user.isActive) throw new AppError(`${to.name} is inactive and cannot receive new stock`, 400);
-    if (input.type === 'allocation' && from.type === 'agent') throw new AppError('An allocation comes from a store or a 3PL; use a transfer or a return for an agent', 400);
-    if (input.type === 'agent_transfer' && (from.type !== 'agent' || to.type !== 'agent')) throw new AppError('A transfer between agents needs two agents', 400);
-    if (input.type === 'return_to_warehouse' && from.type !== 'agent' && from.type !== 'partner_3pl') throw new AppError('A return comes from an agent or a 3PL', 400);
+    assertTransferRoute(input.type, from, to);
 
     const { row } = await applyMovement(tx, {
       type: input.type as TransferType, productId: input.productId, quantity: input.quantity, createdById: actor.id,

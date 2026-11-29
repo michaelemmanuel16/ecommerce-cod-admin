@@ -40,13 +40,18 @@ async function loadOr404(id: number): Promise<Reminder> {
   return r;
 }
 
+/** The person a reminder is for must be an active person of this tenant (not an AI agent or the system user). */
+export async function assertAssignable(userId: number): Promise<void> {
+  const assignee = await prisma.user.findFirst({ where: { id: userId, isActive: true, ...HUMAN_USERS_WHERE }, select: { id: true } });
+  if (!assignee) throw new AppError('The person for this reminder was not found or is not active', 400);
+}
+
 export async function createReminder(input: CreateReminderInput, user: ReminderUser, now = new Date()): Promise<Reminder> {
   assertDueAtValid(input.dueAt, now);
   if (input.subjectType && input.subjectId) await assertSubjectVisible(input.subjectType, input.subjectId, user as never);
 
   const assignedToId = input.assignedToId ?? user.id;
-  const assignee = await prisma.user.findFirst({ where: { id: assignedToId, isActive: true, ...HUMAN_USERS_WHERE }, select: { id: true } });
-  if (!assignee) throw new AppError('The person for this reminder was not found or is not active', 400);
+  await assertAssignable(assignedToId);
 
   return prisma.reminder.create({
     data: {

@@ -20,6 +20,12 @@ export const TOOL_PERMISSIONS = {
   // M12-T03: the write tools of batch 1 (T04 registers them); the cells are new, every role that works with orders has them
   comment_add: 'comments:create',
   reminder_create: 'reminders:create',
+  // M12-T04: the cell the POST /api/financial/expenses route checks
+  expense_add: 'financial:create',
+  // M12-T05: the cell the /api/inventory write routes check
+  stock_adjust: 'products:update_stock',
+  stock_transfer: 'products:update_stock',
+  stock_allocate: 'products:update_stock',
   products_inventory: 'products:view',
   reps_status: 'users:view',
   reps_performance: 'analytics:view',

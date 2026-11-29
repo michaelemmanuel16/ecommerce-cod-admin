@@ -1,4 +1,6 @@
 import { z, ZodError } from 'zod';
+import type { UserRole } from '@prisma/client';
+import type { ToolContext } from './registry';
 import { AppError } from '../middleware/errorHandler';
 import { getCurrency } from '../utils/currency';
 import { endOfDay, getStoreTimeZone, localDate, monthRange, parseBound, parseYmd, shiftYmd, startOfDay } from '../services/kpi/dates';
@@ -106,3 +108,9 @@ function getStoreRange(period: string, dateFrom?: string, dateTo?: string): { fr
 export function dateRangeOut(from: Date, to: Date): { from: string; to: string } {
   return { from: from.toISOString(), to: new Date(to.getTime() - 1).toISOString() };
 }
+
+/**
+ * The calling user as the app services see them ({ id, role }). The role is the actor's base role that the access check read
+ * (every AI agent user has base role admin, never super_admin).
+ */
+export const actorOfCtx = (ctx: ToolContext): { id: number; role: UserRole } => ({ id: ctx.actorId, role: (ctx.access?.baseRole ?? 'admin') as UserRole });

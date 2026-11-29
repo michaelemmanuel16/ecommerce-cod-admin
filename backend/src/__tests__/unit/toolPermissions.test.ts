@@ -7,10 +7,10 @@ import '../../tools';
 describe('TOOL_PERMISSIONS', () => {
   const registered = () => listTools().map((t) => t.name);
 
-  it('has a permission cell for each of the 15 registry tools, and no extras but the M12 tools T04 has yet to register', () => {
+  it('has a permission cell for each registry tool (15 read tools plus the M12 write tools of batches 1 and 2), and no extras', () => {
     const tools = registered();
-    expect(tools).toHaveLength(15);
-    expect(Object.keys(TOOL_PERMISSIONS).sort()).toEqual([...tools, 'comment_add', 'reminder_create'].sort());
+    expect(tools).toEqual(expect.arrayContaining(['comment_add', 'reminder_create', 'expense_add', 'stock_adjust', 'stock_transfer', 'stock_allocate']));
+    expect(Object.keys(TOOL_PERMISSIONS).sort()).toEqual([...tools].sort());
     for (const cell of Object.values(TOOL_PERMISSIONS)) expect(cell).toMatch(/^[a-z_]+:[a-z_]+$/);
   });
 
@@ -28,5 +28,6 @@ describe('TOOL_PERMISSIONS', () => {
     // The 14 tools old keys were issued with: a tool added later never reaches the Legacy role
     expect(legacy.tools).toHaveLength(14);
     expect(legacy.tools).not.toContain('partner_payout_record');
+    for (const t of ['comment_add', 'reminder_create', 'expense_add', 'stock_adjust', 'stock_transfer', 'stock_allocate']) expect(legacy.tools).not.toContain(t);
   });
 });

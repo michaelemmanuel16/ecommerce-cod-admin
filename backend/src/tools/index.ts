@@ -11,5 +11,8 @@ import './financial';
 import './agents';
 import './reps';
 import './partnerPayout';
+import './notes';
+import './expenses';
+import './stock';
 
 export { getTool, listTools, runTool, REGISTRY_VERSION } from './registry';
