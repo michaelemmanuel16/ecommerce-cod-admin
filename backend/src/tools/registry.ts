@@ -72,6 +72,12 @@ export interface ToolDef<S extends ZodTypeAny = ZodTypeAny, R = unknown> {
   /** True when the effect deletes or moves records in a way that is hard to undo (stock moves, deletes). Like `money`, it locks the tool on "Needs confirm" for non-admin roles. */
   destructive: boolean;
   /**
+   * D10: with `money: true`, the input fields that change money (order_update: totalAmount, discount). The tool needs a confirm (and is
+   * skipped by Confirm all) only when the input sets one of them; any other edit runs at once for a non-admin role. The tool's switch
+   * still cannot be freed. Read by `movesMoney` in confirmRules.ts, the one place for this rule.
+   */
+  moneyFields?: readonly string[];
+  /**
    * M12: the exact change, computed with no write. Required on every write tool (a lint test checks it). Throw an AppError for a
    * change that cannot run (the caller sees the message and nothing is saved).
    */
@@ -94,7 +100,7 @@ export interface ToolDef<S extends ZodTypeAny = ZodTypeAny, R = unknown> {
 
 /** What a tool file writes: the permission cell is not its choice, and the rest have defaults. */
 export type ToolSpec<S extends ZodTypeAny, R> = Omit<ToolDef<S, R>, 'permission' | 'kind' | 'money' | 'destructive'> &
-  Partial<Pick<ToolDef<S, R>, 'kind' | 'money' | 'destructive' | 'allowedChannels' | 'settles'>>;
+  Partial<Pick<ToolDef<S, R>, 'kind' | 'money' | 'destructive' | 'moneyFields' | 'allowedChannels' | 'settles'>>;
 
 /** Build a ToolDef: the permission cell always comes from TOOL_PERMISSIONS. */
 export function defineTool<S extends ZodTypeAny, R>(spec: ToolSpec<S, R>): ToolDef<S, R> {
@@ -195,7 +201,7 @@ async function gate(def: ToolDef, input: unknown, rawInput: unknown, ctx: ToolCo
     setActionId(ctx.confirmedActionId);
     return null;
   }
-  if (!needsConfirm(def, facts.confirm)) return null;
+  if (!needsConfirm(def, facts.confirm, input)) return null;
   if (!def.preview || !def.staleKey) throw new Error(`Write tool ${def.name} has no preview or stale key`);
   const [preview, staleKey] = await Promise.all([def.preview(input, ctx), def.staleKey(input, ctx)]);
   const previewJson = Money.plainJson(preview);

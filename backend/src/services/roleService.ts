@@ -12,7 +12,7 @@ import { AppError } from '../middleware/errorHandler';
 import { ROLE_TOOL_CATALOG, ROLE_TOOL_TOTAL, gridOfRole, sameGrid, gridFromSwitches, switchesOn } from '../config/roleToolRules';
 import { defaultRolePermissions } from '../config/defaultRolePermissions';
 import { payPolicyFor } from '../config/payPolicy';
-import { DEFAULT_ROLES, isAdminAgentRole, isOwnerRole, isPositionRole, roleToolList } from '../config/defaultRoles';
+import { DEFAULT_CONFIRM_FREE, DEFAULT_ROLES, isAdminAgentRole, isOwnerRole, isPositionRole, roleToolList } from '../config/defaultRoles';
 import { lockedSwitchKeys } from './confirmLockService';
 import type { CreateRoleInput, UpdateRoleInput } from '../validators/roleSchema';
 
@@ -201,7 +201,7 @@ export async function createRole(tenantId: string, input: CreateRoleInput) {
     const role = await prisma.role.create({
       data: {
         tenantId, name: input.name, area: input.area ?? null, contract: input.contract ?? {}, kpis: input.kpis ?? [],
-        targetMetric: input.targetMetric ?? null, presetRole: input.presetRole ?? null, permissions: grid, isSystem: false,
+        targetMetric: input.targetMetric ?? null, presetRole: input.presetRole ?? null, permissions: grid, isSystem: false, confirmFreeTools: [...DEFAULT_CONFIRM_FREE],
       },
       select: roleSelect,
     });

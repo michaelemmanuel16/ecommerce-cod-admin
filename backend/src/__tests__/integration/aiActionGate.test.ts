@@ -11,7 +11,8 @@ import request from 'supertest';
 import { z } from 'zod';
 import app from '../../server';
 import { prismaBase } from '../../utils/prisma';
-import { defineTool, runTool, ToolContext } from '../../tools/registry';
+import { defineTool, getTool, runTool, ToolContext } from '../../tools/registry';
+import { needsConfirm } from '../../config/confirmRules';
 import '../../tools';
 import { clearAuthCache, disconnectPrisma } from '../../mcp/auth';
 import { bearer, superAdminToken } from './helpers/superAdminToken';
@@ -41,6 +42,13 @@ const destructiveOnFreeList = defineTool({
   staleKey: () => ({ v: 1 }),
 });
 
+const reminderCreate = defineTool({
+  name: 'reminder_create', description: 'test', input: z.object({}), kind: 'write',
+  handler: async () => { writes++; return { added: true }; },
+  preview: () => ({ summary: 'Reminder' }),
+  staleKey: () => ({ v: 1 }),
+});
+
 const STATUS = { orderId: 0, status: 'preparing' as const };
 const PAYOUT = {
   partnerId: 0, payoutDate: '2026-11-01', payoutAmount: 100, reference: 'gate-ref', lines: [{ externalOrderRef: 'x1', expAmount: 100 }],
@@ -65,7 +73,7 @@ afterAll(async () => {
 });
 
 type Expect = 'ok' | 'proposed' | 'denied';
-const CASES: Array<[role: string, tool: 'comment_add' | 'destructive' | 'status' | 'payout', expected: Expect]> = [
+const CASES: Array<[role: string, tool: 'comment_add' | 'reminder_create' | 'destructive' | 'status' | 'payout', expected: Expect]> = [
   ['Admin', 'comment_add', 'proposed'],
   ['Admin', 'status', 'proposed'],
   ['Admin', 'payout', 'proposed'],
@@ -79,7 +87,10 @@ const CASES: Array<[role: string, tool: 'comment_add' | 'destructive' | 'status'
   ['Legacy MCP (14 tools)', 'payout', 'denied'],
   ['Legacy MCP (14 tools)', 'comment_add', 'denied'],
   ['Stock keeper', 'status', 'proposed'],
-  ['Stock keeper', 'comment_add', 'proposed'],
+  // D10: every non-admin role starts with comment_add and reminder_create on its no-confirm list
+  ['Stock keeper', 'comment_add', 'ok'],
+  ['Manager', 'comment_add', 'ok'],
+  ['Manager', 'reminder_create', 'ok'],
 ];
 
 describe('the confirm gate: role x tool', () => {
@@ -88,6 +99,7 @@ describe('the confirm gate: role x tool', () => {
     const { ctx } = await agentOf(pair.a.id, { slug: `gate-${Math.random().toString(36).slice(2, 8)}`, roleName });
     const before = writes;
     const res = tool === 'comment_add' ? await runTool(commentAdd, { text: 'hi' }, ctx)
+      : tool === 'reminder_create' ? await runTool(reminderCreate, {}, ctx)
       : tool === 'destructive' ? await runTool(destructiveOnFreeList, {}, ctx)
       : tool === 'status' ? await runTool('orders_update_status', STATUS, ctx)
       : await runTool('partner_payout_record', PAYOUT, ctx);
@@ -104,7 +116,7 @@ describe('the confirm gate: role x tool', () => {
       expect(audit.metadata).toMatchObject({ status: 'proposed' });
     }
     if (expected === 'ok' && tool === 'status') expect(await statusOfOrder()).toBe('preparing');
-    if (expected === 'ok' && tool === 'comment_add') expect(writes).toBe(before + 1);
+    if (expected === 'ok' && (tool === 'comment_add' || tool === 'reminder_create')) expect(writes).toBe(before + 1);
   });
 
   it('a Legacy status call returns what it returned before M12 and changes the order at once', async () => {
@@ -209,7 +221,8 @@ describe('PUT /api/roles/:id/confirm-free', () => {
     expect(money.body.code).toBe('LOCKED_TOOL');
     expect((await put(ownerToken, roleId, ['view_orders'])).status).toBe(400);
     expect((await put(ownerToken, roleId, ['not_a_switch'])).status).toBe(400);
-    expect((await prismaBase.role.findUniqueOrThrow({ where: { id: roleId } })).confirmFreeTools).toEqual([]);
+    // D10: a new role starts with the two defaults, and the refused calls left them as they were
+    expect((await prismaBase.role.findUniqueOrThrow({ where: { id: roleId } })).confirmFreeTools).toEqual(['comment_add', 'reminder_create']);
   });
 
   it('only the Owner may call; system and Owner roles are not edited; another tenant sees 404', async () => {
@@ -223,12 +236,75 @@ describe('PUT /api/roles/:id/confirm-free', () => {
 
   it('saves a write switch, writes an audit row, and the next call of a key of the role runs at once', async () => {
     const { key } = await agentOf(pair.a.id, { slug: 'gate-cf', roleId });
+    // D10: the role screen toggle turns the confirm back on (removes the key)
+    expect((await put(ownerToken, roleId, [])).status).toBe(200);
     expect((await runTool(commentAdd, { text: 'a' }, await contextOfKey(pair.a.id, key))).status).toBe('proposed');
     const res = await put(ownerToken, roleId, ['comment_add', 'comment_add']);
     expect(res.status).toBe(200);
     expect(res.body.confirmFreeTools).toEqual(['comment_add']);
-    expect(await prismaBase.auditLog.count({ where: { tenantId: pair.a.id, action: 'role_confirm_free_update', resourceId: String(roleId) } })).toBe(1);
+    expect(await prismaBase.auditLog.count({ where: { tenantId: pair.a.id, action: 'role_confirm_free_update', resourceId: String(roleId) } })).toBe(2); // the turn-back-on put and this one
     expect((await runTool(commentAdd, { text: 'b' }, await contextOfKey(pair.a.id, key))).status).toBe('ok');
+  });
+});
+
+describe('D10: order_update confirms only a money edit', () => {
+  const noteOf = async () => (await prismaBase.order.findUniqueOrThrow({ where: { id: orderId } })).notes;
+
+  it('Manager: notes run at once and are saved; totalAmount, or notes with totalAmount, wait', async () => {
+    const { ctx } = await agentOf(pair.a.id, { slug: 'gate-d10-mgr', roleName: 'Manager' });
+    const plain = await runTool('order_update', { orderId, notes: 'D10 plain note' }, ctx);
+    expect(plain.status).toBe('ok');
+    expect(await noteOf()).toBe('D10 plain note');
+
+    const money = await runTool('order_update', { orderId, totalAmount: 1234, confirmTotalChange: true }, ctx);
+    expect(money.status).toBe('proposed');
+    const both = await runTool('order_update', { orderId, notes: 'D10 held note', totalAmount: 1234, confirmTotalChange: true }, ctx);
+    expect(both.status).toBe('proposed');
+    expect(await noteOf()).toBe('D10 plain note');
+  });
+
+  it('the one rule: totalAmount and discount move money; notes, address, phone and name do not; no other tool is split', () => {
+    const def = getTool('order_update')!;
+    const free = { admin: false, free: [] as string[] };
+    expect(needsConfirm(def, free, { orderId: 1, discount: 5 })).toBe(true);
+    expect(needsConfirm(def, free, { orderId: 1, totalAmount: 0 })).toBe(true);
+    expect(needsConfirm(def, free, { orderId: 1, notes: 'x', deliveryAddress: 'y', customerPhone: '1', customerName: 'n' })).toBe(false);
+    expect(needsConfirm(def, { admin: true, free: [] }, { orderId: 1, notes: 'x' })).toBe(true);
+    expect(needsConfirm(getTool('expense_add')!, free, { notes: 'x' })).toBe(true);
+    expect(def.moneyFields).toEqual(['totalAmount', 'discount']);
+  });
+
+  it('the audit row of a run-at-once edit still has before, after and no aiActionId', async () => {
+    const { ctx } = await agentOf(pair.a.id, { slug: 'gate-d10-audit', roleName: 'Manager' });
+    expect((await runTool('order_update', { orderId, notes: 'D10 audit note' }, ctx)).status).toBe('ok');
+    const row = (await toolAuditRows(pair.a.id, 'order_update')).find((r) => r.userId === ctx.actorId && (r.metadata as any)?.status === 'ok')!;
+    expect(row.aiActionId ?? null).toBeNull();
+    expect(row.before).toMatchObject({ notes: 'D10 plain note' });
+    expect(row.after).toMatchObject({ notes: 'D10 audit note' });
+  });
+
+  it('an Admin agent still proposes a notes-only edit (D8)', async () => {
+    const { ctx } = await agentOf(pair.a.id, { slug: 'gate-d10-adm', roleName: 'Admin' });
+    expect((await runTool('order_update', { orderId, notes: 'D10 admin note' }, ctx)).status).toBe('proposed');
+  });
+
+  it('the Edit orders switch stays locked on Needs confirm', async () => {
+    const role = await prismaBase.role.create({ data: { tenantId: pair.a.id, name: 'D10 locked', permissions: {}, confirmFreeTools: [] } });
+    const res = await request(app).put(`/api/roles/${role.id}/confirm-free`).set(bearer(ownerToken)).send({ tools: ['edit_orders'] });
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('LOCKED_TOOL');
+  });
+
+  it('Confirm all skips a waiting money edit and confirms a waiting notes-only edit', async () => {
+    const { confirmAll } = await import('../../services/aiActionAppService');
+    const admin = (await agentOf(pair.a.id, { slug: 'gate-d10-all', roleName: 'Admin' })).ctx;
+    const money = await runTool('order_update', { orderId, totalAmount: 777, confirmTotalChange: true }, admin) as { actionId: string };
+    const plain = await runTool('order_update', { orderId, notes: 'D10 confirm all note' }, admin) as { actionId: string };
+    const result = await confirmAll(pair.a.id, { id: pair.a.ids.ownerUser, role: 'super_admin' });
+    expect(result.skipped.map((a) => a.actionId)).toContain(money.actionId);
+    // The notes-only edit is not skipped: it is confirmed, or (when another edit of the same order ran first) it fails as stale
+    expect(result.skipped.map((a) => a.actionId)).not.toContain(plain.actionId);
+    expect([...result.done, ...result.failed].map((a) => a.actionId)).toContain(plain.actionId);
   });
 });
 

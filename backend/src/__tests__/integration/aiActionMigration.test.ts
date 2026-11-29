@@ -105,3 +105,42 @@ describe('M12-T15 migration: edit_orders switch split', () => {
     expect(switchesOn(grid)).toEqual(expect.arrayContaining(['update_order_status', 'edit_orders']));
   });
 });
+
+describe('M12-T15 migration: D10 no-confirm defaults', () => {
+  const d10 = migrationStatements('20261129170000_m12_confirm_free_defaults');
+  const runD10 = async () => { for (const sql of d10) await prismaBase.$executeRawUnsafe(sql); };
+  let d10Tenant: string;
+  const freeOfD10 = async (name: string) => (await prismaBase.role.findFirstOrThrow({ where: { tenantId: d10Tenant, name } })).confirmFreeTools;
+
+  beforeAll(async () => {
+    d10Tenant = (await createTenant('AiActionD10')).id;
+    await prismaBase.role.createMany({
+      data: [
+        { tenantId: d10Tenant, name: 'Manager', presetRole: 'manager' },
+        { tenantId: d10Tenant, name: 'Custom with one', confirmFreeTools: ['comment_add'] },
+        { tenantId: d10Tenant, name: 'Custom with both', confirmFreeTools: ['reminder_create', 'comment_add'] },
+        { tenantId: d10Tenant, name: 'Owner', presetRole: 'super_admin' },
+        { tenantId: d10Tenant, name: 'Admin', presetRole: 'admin' },
+        { tenantId: d10Tenant, name: LEGACY_MCP_ROLE_NAME, isSystem: true, confirmFreeTools: ['update_order_status'] },
+      ],
+    });
+  });
+
+  afterAll(async () => { await deleteTenantRows([d10Tenant]); });
+
+  it('is one data statement', () => {
+    expect(d10).toHaveLength(1);
+    expect(d10[0].startsWith('UPDATE')).toBe(true);
+  });
+
+  it('gives a non-admin role both keys once, keeps its other keys, and leaves Owner, Admin and Legacy alone', async () => {
+    await runD10();
+    await runD10();
+    expect(await freeOfD10('Manager')).toEqual(['comment_add', 'reminder_create']);
+    expect(await freeOfD10('Custom with one')).toEqual(['comment_add', 'reminder_create']);
+    expect(await freeOfD10('Custom with both')).toEqual(['reminder_create', 'comment_add']);
+    expect(await freeOfD10('Owner')).toEqual([]);
+    expect(await freeOfD10('Admin')).toEqual([]);
+    expect(await freeOfD10(LEGACY_MCP_ROLE_NAME)).toEqual(['update_order_status']);
+  });
+});

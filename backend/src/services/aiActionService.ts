@@ -207,6 +207,14 @@ export async function listActions(tenantId: string, q: { status?: AiActionStatus
   });
 }
 
+/** The stored tool input of some actions (the app's Confirm all reads it to tell a money edit from a plain one). Not part of ActionView. */
+export async function actionInputs(tenantId: string, ids: string[]): Promise<Map<string, unknown>> {
+  return runInTenant(tenantId, async () => {
+    const rows = await prisma.aiAction.findMany({ where: { id: { in: ids } }, select: { id: true, input: true } });
+    return new Map(rows.map((r) => [r.id, r.input]));
+  });
+}
+
 /** One action of the tenant (404 for another tenant's, and for another agent's when `proposerId` is given). */
 export async function getAction(tenantId: string, actionId: string, scope: { proposerId?: number } = {}): Promise<ActionView> {
   return runInTenant(tenantId, async () => {

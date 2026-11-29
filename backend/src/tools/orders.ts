@@ -248,6 +248,8 @@ registerToolDef(defineTool({
   kind: 'write',
   // F1 (M12-T15): the edit can change totalAmount and discount, so it is a money tool: its own switch (edit_orders) cannot be freed. The status switch is separate and stays freeable.
   money: true,
+  // D10: only an input that sets one of these waits for a confirm; notes, address, phone and name edits run at once. (The input has no items, prices, quantities or delivery fee.)
+  moneyFields: ['totalAmount', 'discount'],
   // The service's own planEdit runs here with no write: a locked field, a phone of another customer or an unconfirmed total throw as the edit would.
   preview: async (input, ctx) => {
     const fields = editFields(input);

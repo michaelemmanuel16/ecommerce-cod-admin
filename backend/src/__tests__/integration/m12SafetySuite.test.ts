@@ -159,7 +159,8 @@ const YESTERDAY = () => new Date(Date.now() - 86_400_000).toISOString().slice(0,
 let refSeq = 0;
 const CASES: Record<string, Case> = {
   orders_update_status: { hasText: true, input: (w, t) => ({ orderId: w.a.ids.order, status: 'delivered', notes: t ?? 'safety' }) },
-  order_update: { hasText: true, input: (w, t) => ({ orderId: w.a.ids.order, notes: t ?? 'safety note' }) },
+  // D10: a notes-only edit runs at once for a non-admin role, so the safety input carries a money field (the confirm still holds it)
+  order_update: { hasText: true, input: (w, t) => ({ orderId: w.a.ids.order, notes: t ?? 'safety note', discount: 0 }) },
   order_assign: { hasText: false, input: (w) => ({ orderId: w.a.ids.order, customerRepId: w.a.users.salesRep.id }) },
   partner_payout_record: {
     hasText: true,

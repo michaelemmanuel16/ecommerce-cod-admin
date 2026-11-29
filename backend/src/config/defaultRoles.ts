@@ -34,35 +34,38 @@ export const LEGACY_TOOL_NAMES: readonly ToolName[] = Object.freeze([
   'financial_summary', 'orders_search', 'orders_summary', 'orders_update_status', 'products_inventory', 'reps_status', 'reps_performance',
 ]);
 
+/** D10: every non-admin role starts with these two switches on the no-confirm list (the role screen can turn the confirm back on). Switch keys (OV4). */
+export const DEFAULT_CONFIRM_FREE: readonly string[] = Object.freeze(['comment_add', 'reminder_create']);
+
 export const DEFAULT_ROLES: DefaultRole[] = [
   {
     name: 'Owner', presetRole: 'super_admin', area: 'Management', isSystem: false,
     contract: { purpose: 'Runs the business and sees everything.' },
   },
   {
-    name: 'Call rep', presetRole: 'sales_rep', area: 'Sales', isSystem: false, confirmFreeTools: ['comment_add', 'reminder_create'],
+    name: 'Call rep', presetRole: 'sales_rep', area: 'Sales', isSystem: false, confirmFreeTools: [...DEFAULT_CONFIRM_FREE],
     contract: { purpose: 'Calls new customers and confirms their orders.' },
   },
   {
-    name: 'Delivery', presetRole: 'delivery_agent', area: 'Delivery', isSystem: false,
+    name: 'Delivery', presetRole: 'delivery_agent', area: 'Delivery', isSystem: false, confirmFreeTools: [...DEFAULT_CONFIRM_FREE],
     contract: { purpose: 'Delivers orders and collects the cash.' },
   },
   {
-    name: 'Finance clerk', presetRole: 'accountant', area: 'Finance', isSystem: false,
+    name: 'Finance clerk', presetRole: 'accountant', area: 'Finance', isSystem: false, confirmFreeTools: [...DEFAULT_CONFIRM_FREE],
     contract: { purpose: 'Keeps the books and checks cash from deliveries.' },
   },
   {
     // No UserRole value: its holders keep base role `manager` (PRD F-1155).
-    name: 'Marketing', presetRole: 'manager', area: 'Marketing', isSystem: false,
+    name: 'Marketing', presetRole: 'manager', area: 'Marketing', isSystem: false, confirmFreeTools: [...DEFAULT_CONFIRM_FREE],
     permissions: { orders: ['view'], customers: ['view'], analytics: ['view', 'export'], marketing: ['view', 'update'] },
     contract: { purpose: 'Runs ads and reads what they bring in.' },
   },
   {
-    name: 'Stock keeper', presetRole: 'inventory_manager', area: 'Stock', isSystem: false,
+    name: 'Stock keeper', presetRole: 'inventory_manager', area: 'Stock', isSystem: false, confirmFreeTools: [...DEFAULT_CONFIRM_FREE],
     contract: { purpose: 'Counts stock and prepares orders for dispatch.' },
   },
   { name: 'Admin', presetRole: 'admin', area: 'Management', isSystem: false, contract: { purpose: 'Runs the daily work of the business.' } },
-  { name: 'Manager', presetRole: 'manager', area: 'Management', isSystem: false, contract: { purpose: 'Leads the team and reads the numbers.' } },
+  { name: 'Manager', presetRole: 'manager', area: 'Management', isSystem: false, confirmFreeTools: [...DEFAULT_CONFIRM_FREE], contract: { purpose: 'Leads the team and reads the numbers.' } },
   {
     // R6: the Logiswift sync keeps writing order status at once. Set here and by the M12 backfill only; the role has no screen (OV3).
     name: LEGACY_MCP_ROLE_NAME, area: 'Integrations', isSystem: true, confirmFreeTools: ['update_order_status'], tools: [...LEGACY_TOOL_NAMES],

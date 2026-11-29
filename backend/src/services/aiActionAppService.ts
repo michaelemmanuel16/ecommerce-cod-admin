@@ -4,9 +4,10 @@ import { TOOL_PERMISSIONS, ToolName } from '../config/toolPermissions';
 import { splitCell } from '../config/roleToolRules';
 import { runInTenant } from '../utils/tenantContext';
 import { hasPermission } from './permissionService';
-import { ActionView, confirm, ConfirmResult, getAction, listActions, reject } from './aiActionService';
+import { ActionView, actionInputs, confirm, ConfirmResult, getAction, listActions, reject } from './aiActionService';
 import { waitingRecipients } from './aiActionInbox';
 import { getTool } from '../tools/registry';
+import { movesMoney } from '../config/confirmRules';
 import '../tools'; // the tool names, so an action's tool has a permission cell
 
 /**
@@ -75,12 +76,14 @@ export async function confirmAll(tenantId: string, person: Person): Promise<Conf
   return runInTenant(tenantId, async () => {
     const all = await listForPerson(tenantId, person, { status: 'proposed', limit: 200 });
     // F11: money and stock changes are never part of Confirm all. They are listed as skipped and stay waiting, and they do not use up the 50.
-    const oneByOne = (tool: string) => { const def = getTool(tool); return Boolean(def?.money || def?.destructive); };
-    const waiting = all.filter((a) => !oneByOne(a.tool));
+    // D10: a tool with money fields (order_update) is one by one only when the stored input sets one of them.
+    const inputs = await actionInputs(tenantId, all.map((a) => a.actionId));
+    const oneByOne = (a: ActionView) => { const def = getTool(a.tool); return Boolean(def && (movesMoney(def, inputs.get(a.actionId)) || def.destructive)); };
+    const waiting = all.filter((a) => !oneByOne(a));
     const batch = waiting.slice(0, CONFIRM_ALL_LIMIT);
     const result: ConfirmAllResult = {
       done: [], failed: [], remaining: waiting.length - batch.length,
-      skipped: all.filter((a) => oneByOne(a.tool)).map((a) => ({ actionId: a.actionId, summary: a.summary, reason: CONFIRM_ONE_BY_ONE })),
+      skipped: all.filter((a) => oneByOne(a)).map((a) => ({ actionId: a.actionId, summary: a.summary, reason: CONFIRM_ONE_BY_ONE })),
     };
     for (const action of batch) {
       try {

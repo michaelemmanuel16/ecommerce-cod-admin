@@ -62,7 +62,8 @@ describe('role view', () => {
 
     const one = await request(app).get(`/api/roles/${roleId}`).set(bearer(ownerToken));
     expect(one.status).toBe(200);
-    expect(one.body.role).toMatchObject({ confirmFreeTools: [], adminAgent: false });
+    // D10: a new role starts with the two defaults
+    expect(one.body.role).toMatchObject({ confirmFreeTools: ['comment_add', 'reminder_create'], adminAgent: false });
     expect(one.body.role.confirmLocked).toEqual(expect.arrayContaining(['record_payout']));
   });
 
@@ -79,13 +80,16 @@ describe('PUT /api/roles/:id/confirm-free', () => {
     const admin = await put(pair.a.ids.adminRole, ['update_order_status']);
     expect(admin.status).toBe(400);
     expect(admin.body.code).toBe('ADMIN_ROLE_LOCKED');
-    expect((await prismaBase.role.findUniqueOrThrow({ where: { id: roleId } })).confirmFreeTools).toEqual([]);
+    expect((await prismaBase.role.findUniqueOrThrow({ where: { id: roleId } })).confirmFreeTools).toEqual(['comment_add', 'reminder_create']);
     expect((await prismaBase.role.findUniqueOrThrow({ where: { id: pair.a.ids.adminRole } })).confirmFreeTools).toEqual([]);
   });
 
   it('turning "Needs confirm" off for a switch makes the next call of a key of the role run at once, and the view shows it', async () => {
     const { key } = await agentOf(pair.a.id, { slug: 'airole-k', roleId });
     const call = async () => runTool('comment_add', { subjectType: 'order', subjectId: pair.a.ids.order, body: 'confirm-free check' }, await contextOfKey(pair.a.id, key));
+    // D10: the role starts with comment_add free; the toggle turned back on (the key removed) makes it propose
+    expect((await call()).status).toBe('ok');
+    expect((await put(roleId, [])).status).toBe(200);
     expect((await call()).status).toBe('proposed');
 
     // The edit switch cannot be turned off on a custom role (order_update can change the total)
