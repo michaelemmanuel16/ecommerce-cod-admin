@@ -98,9 +98,6 @@ export function InboxView({ title, subtitle, views, linkFor, openerFor, hideThre
     } catch (e) { fail(e, 'Could not mark them read'); }
   };
 
-  const refreshCounts = async () => {
-    try { applyCounts(await inboxService.counts()); } catch { /* the 60 second poll will catch up */ }
-  };
   // M12: Confirm or Reject a change an AI agent proposed. The server closes every person's row for it, so the row leaves this list.
   const onAiConfirm = async (item: InboxItem) => {
     const id = aiActionOf(item)?.actionId;
@@ -108,7 +105,7 @@ export function InboxView({ title, subtitle, views, linkFor, openerFor, hideThre
     try {
       const r = await aiActionsService.confirm(id);
       feed.remove(item.id);
-      await refreshCounts();
+      void useInboxStore.getState().fetchCounts();
       say(r.status === 'done' ? 'Confirmed. The change ran.' : `It did not run: ${r.reason ?? 'The change failed.'}`);
     } catch (e) {
       fail(e, 'Could not confirm it');
@@ -121,7 +118,7 @@ export function InboxView({ title, subtitle, views, linkFor, openerFor, hideThre
     try {
       await aiActionsService.reject(id, reason || undefined);
       feed.remove(item.id);
-      await refreshCounts();
+      await useInboxStore.getState().fetchCounts();
       say('Rejected. The agent can read your reason.');
     } catch (e) {
       fail(e, 'Could not reject it');
@@ -135,7 +132,7 @@ export function InboxView({ title, subtitle, views, linkFor, openerFor, hideThre
     try {
       const r = await aiActionsService.confirmAll();
       setLastRun(r);
-      await Promise.all([feed.reload(), refreshCounts()]);
+      await Promise.all([feed.reload(), useInboxStore.getState().fetchCounts()]);
       say(r.failed.length === 0 ? `Confirmed ${r.done.length}` : `Confirmed ${r.done.length}, ${r.failed.length} did not run`);
     } catch (e) { fail(e, 'Could not confirm them'); } finally { setConfirmingAll(false); }
   };

@@ -1,6 +1,5 @@
 import { z, ZodError } from 'zod';
 import type { UserRole } from '@prisma/client';
-import type { ToolContext } from './registry';
 import { AppError } from '../middleware/errorHandler';
 import { getCurrency } from '../utils/currency';
 import { endOfDay, getStoreTimeZone, localDate, monthRange, parseBound, parseYmd, shiftYmd, startOfDay } from '../services/kpi/dates';
@@ -109,15 +108,26 @@ export function dateRangeOut(from: Date, to: Date): { from: string; to: string }
   return { from: from.toISOString(), to: new Date(to.getTime() - 1).toISOString() };
 }
 
-/**
- * The calling user as the app services see them ({ id, role }). The role is the actor's base role that the access check read
- * (every AI agent user has base role admin, never super_admin).
- */
-export const actorOfCtx = (ctx: ToolContext): { id: number; role: UserRole } => ({ id: ctx.actorId, role: (ctx.access?.baseRole ?? 'admin') as UserRole });
 /** Money input of a write tool: a number or a plain decimal string, 0 or more. The service parses it again (Money.tryParse). */
 export const moneyField = z.union([z.number().min(0), z.string().trim().regex(/^\d+(\.\d+)?$/, 'must be a number, 0 or more')]);
 
 /** The signed-in-user shape the order and stock services want, for an agent's call. The role is the agent user's base role (the tool's permission cell was checked already). */
 export function requesterOf(ctx: { actorId: number; access?: { baseRole: string | null } }): { id: number; role: UserRole } {
   return { id: ctx.actorId, role: (ctx.access?.baseRole ?? 'admin') as UserRole };
+}
+
+/** A database id in a tool input. */
+export const idField = z.number().int().positive();
+
+/** An exchange rate in a tool input: store currency per 1 unit of the other currency. */
+export const fxRateField = z.union([z.number().gt(0), z.string().trim().regex(/^\d+(\.\d+)?$/)]);
+
+/**
+ * A YYYY-MM-DD day as a date at 00:00 UTC. JS silently rolls an impossible day into the next month (2026-02-30 -> 2026-03-02),
+ * which would post to the wrong accounting period, so the value is round-tripped and a day that changes is a 400.
+ */
+export function ymdToUtcDate(value: string, label: string): Date {
+  const day = new Date(`${value}T00:00:00.000Z`);
+  if (Number.isNaN(day.getTime()) || day.toISOString().slice(0, 10) !== value) throw new AppError(`${label} "${value}" is not a valid calendar date`, 400);
+  return day;
 }

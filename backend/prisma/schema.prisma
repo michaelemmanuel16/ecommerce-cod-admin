@@ -1275,6 +1275,7 @@ model AuditLog {
   @@index([resource, resourceId])
   @@index([userId, createdAt])
   @@index([tenantId, createdAt])
+  @@index([aiActionId])
   @@map("audit_logs")
 }
 

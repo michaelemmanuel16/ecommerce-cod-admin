@@ -4,12 +4,21 @@ import { AppError } from '../middleware/errorHandler';
 import * as Money from '../utils/money';
 import * as shipments from '../services/shipmentService';
 import { COUNT_SOURCES } from '../services/stockCountService';
-import { moneyField, requesterOf } from './shared';
+import { fxRateField, idField, moneyField, requesterOf } from './shared';
 
 /**
  * M12-T06: shipment write tools. They call the shipment service the /api/shipments routes call (cost, landed cost, stock receipt, ledger entry,
  * supplier claim), so an agent's shipment is booked as a person's is. Permission cell: products:update_stock, as the routes.
  */
+
+type ShipmentPlan = ReturnType<typeof shipments.previewShipment>;
+/** The dry run for one input object: the gate asks the preview and the stale key for the same input, so they share one run. A confirm parses a new input and runs again. */
+const plans = new WeakMap<object, ShipmentPlan>();
+const planOf = (input: Parameters<typeof shipments.previewShipment>[0]): ShipmentPlan => {
+  let plan = plans.get(input);
+  if (!plan) plans.set(input, (plan = shipments.previewShipment(input)));
+  return plan;
+};
 
 const currencyField = z.string().trim().regex(/^[A-Za-z]{3}$/, 'currency must be a 3-letter currency code');
 
@@ -17,21 +26,21 @@ registerToolDef(defineTool({
   name: 'shipment_create',
   description: 'Record an incoming shipment of one product from one supplier (status pending, no stock moves yet). Input: productId, quantity (units shipped), optional unitCost, shippingCost, customsDuties, otherCosts (all in the shipment currency), currency (3-letter code, default the store currency), fxRate (store currency per 1 unit of the shipment currency; needed when no stored rate exists), supplier, notes, expectedArrivalDate (YYYY-MM-DD). The landed cost per unit is worked out when the shipment is received. Use shipment_receive when the goods arrive.',
   input: z.object({
-    productId: z.number().int().positive(),
+    productId: idField,
     quantity: z.number().int().min(1),
     unitCost: moneyField.optional(),
     shippingCost: moneyField.optional(),
     customsDuties: moneyField.optional(),
     otherCosts: moneyField.optional(),
     currency: currencyField.optional(),
-    fxRate: z.union([z.number().gt(0), z.string().trim().regex(/^\d+(\.\d+)?$/)]).optional(),
+    fxRate: fxRateField.optional(),
     supplier: z.string().trim().max(200).optional(),
     notes: z.string().trim().max(1000).optional(),
     expectedArrivalDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'expectedArrivalDate must be YYYY-MM-DD').optional(),
   }),
   kind: 'write',
   preview: async (input) => {
-    const p = await shipments.previewShipment(input);
+    const p = await planOf(input);
     const foreign = p.currency !== p.storeCurrency;
     return {
       summary: `Add a pending shipment of ${p.quantity} x ${p.productName}: total ${p.totalCost} ${p.currency}${foreign ? ` (${p.totalCostStore} ${p.storeCurrency})` : ''}, about ${p.landedCostPerUnit} ${p.storeCurrency} a unit if all arrive. No stock moves until it is received.`,
@@ -40,7 +49,7 @@ registerToolDef(defineTool({
   },
   // A create-type tool compares its target: the product the shipment is for, and what its cost in store currency depends on (the currency and rate).
   staleKey: async (input) => {
-    const p = await shipments.previewShipment(input);
+    const p = await planOf(input);
     return { productId: p.productId, productName: p.productName, currency: p.currency, totalCostStore: p.totalCostStore };
   },
   handler: async (input, ctx, trace) => {
@@ -62,13 +71,13 @@ registerToolDef(defineTool({
 }));
 
 const receiveInput = z.object({
-  shipmentId: z.number().int().positive(),
-  locationId: z.number().int().positive(),
+  shipmentId: idField,
+  locationId: idField,
   receivedAt: z.string().trim().min(1),
   quantityCounted: z.number().int().min(0),
   countSource: z.enum(COUNT_SOURCES as unknown as [string, ...string[]]),
   note: z.string().trim().max(500).optional(),
-  fxRate: z.union([z.number().gt(0), z.string().trim().regex(/^\d+(\.\d+)?$/)]).optional(),
+  fxRate: fxRateField.optional(),
 });
 
 /** The values a receive depends on: whether it is still pending, and the figures the landed cost comes from. */

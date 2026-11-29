@@ -9,7 +9,7 @@ import { ROLE_TOOLS, applySwitches, gridOfRole, grants, hasOwnGrid, isRoleTool, 
 import { getTenantMatrix, getUserPermissions } from './permissionService';
 import { invalidateAccess } from './accessService';
 import { lockedSwitchKeys } from './confirmLockService';
-import { assertMayTouchRole, findRole, isCustomGrid, liveHolders, roleView } from './roleService';
+import { assertMayTouchRole, findRole, isCustomGrid, liveHolders, roleViewLocked } from './roleService';
 
 /**
  * M6-T04 (F-1153, F-1154): the tool switches and the permission matrix of one role. `Role.permissions` is the one store of what
@@ -48,7 +48,7 @@ export async function setRoleTools(actor: Requester, roleId: number, tools: stri
   if (missing.length) throw new AppError(`Needs ${missing.join(' and ')}`, 400, 'TOOL_NEEDS_READ');
   const { before, after } = await saveGrid(roleId, role.grid, applySwitches(role.grid, unique));
   const holders = await liveHolders(roleId);
-  return { role: roleView({ ...role, permissions: after }, holders, role.matrix, true, [...(await lockedSwitchKeys())]), before: switchesOn(before) };
+  return { role: await roleViewLocked({ ...role, permissions: after }, holders, role.matrix), before: switchesOn(before) };
 }
 
 /**

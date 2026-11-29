@@ -1,5 +1,5 @@
 import { UserRole } from '@prisma/client';
-import { ALL_TOOL_NAMES, ToolName } from './toolPermissions';
+import { ToolName } from './toolPermissions';
 import { PermissionGrid, mergeRolePermissions } from './defaultRolePermissions';
 
 /** M2-T02: the roles every tenant starts with. M6 extends the shape (F-1150). */
@@ -25,8 +25,14 @@ export function roleToolList(tools: unknown): string[] {
 
 export const LEGACY_MCP_ROLE_NAME = 'Legacy MCP (14 tools)';
 
-/** Tools added after the 14 that old MCP keys were issued with. The Legacy role never gets them: an old key must not gain a tool that moves money. */
-const ADDED_AFTER_LEGACY: readonly ToolName[] = ['partner_payout_record', 'comment_add', 'reminder_create', 'expense_add', 'stock_adjust', 'stock_transfer', 'stock_allocate', 'ai_action_list', 'ai_action_status', 'ai_action_confirm', 'ai_action_reject', 'shipment_create', 'shipment_receive', 'order_update', 'order_assign', 'collection_verify', 'deposit_create'];
+/**
+ * The 14 tools old MCP keys were issued with. Frozen: a new tool is never added here, so the Legacy role cannot gain a tool
+ * that moves money. (It is an allow-list; a tool nobody lists is not on the Legacy role.)
+ */
+export const LEGACY_TOOL_NAMES: readonly ToolName[] = Object.freeze([
+  'agents_status', 'agents_performance', 'analytics_daily', 'analytics_weekly', 'analytics_monthly', 'customers_lookup', 'deliveries_active',
+  'financial_summary', 'orders_search', 'orders_summary', 'orders_update_status', 'products_inventory', 'reps_status', 'reps_performance',
+]);
 
 export const DEFAULT_ROLES: DefaultRole[] = [
   {
@@ -59,7 +65,7 @@ export const DEFAULT_ROLES: DefaultRole[] = [
   { name: 'Manager', presetRole: 'manager', area: 'Management', isSystem: false, contract: { purpose: 'Leads the team and reads the numbers.' } },
   {
     // R6: the Logiswift sync keeps writing order status at once. Set here and by the M12 backfill only; the role has no screen (OV3).
-    name: LEGACY_MCP_ROLE_NAME, area: 'Integrations', isSystem: true, confirmFreeTools: ['update_order_status'], tools: ALL_TOOL_NAMES.filter((t) => !ADDED_AFTER_LEGACY.includes(t)),
+    name: LEGACY_MCP_ROLE_NAME, area: 'Integrations', isSystem: true, confirmFreeTools: ['update_order_status'], tools: [...LEGACY_TOOL_NAMES],
     contract: { purpose: 'Old MCP keys keep working with all 14 tools until the owner tightens them.' },
   },
 ];

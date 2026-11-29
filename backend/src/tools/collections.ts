@@ -7,6 +7,8 @@ import * as Money from '../utils/money';
 import agentReconciliationService from '../services/agentReconciliationService';
 import { loadPartner } from '../services/deliveryPartnerAdminService';
 import { outstandingOf } from '../utils/collectionCash';
+import { fullName } from '../utils/nameUtils';
+import { idField } from './shared';
 
 /**
  * M12-T08: cash-held write tools. They call the reconciliation service the app calls (verify a collection, create and verify a
@@ -14,7 +16,7 @@ import { outstandingOf } from '../utils/collectionCash';
  * "Needs confirm" (money). Permission cell: payouts:create, the cell of partner_payout_record, the other tool that posts a deposit.
  */
 
-const nameOf = (u: { firstName?: string | null; lastName?: string | null } | null | undefined) => `${u?.firstName ?? ''} ${u?.lastName ?? ''}`.trim() || 'the partner';
+const nameOf = (u: { firstName: string; lastName: string } | null | undefined) => fullName(u) || 'the partner';
 const heldOf = async (partnerId: number) => Money.orZero((await agentReconciliationService.getAgentBalance(partnerId))?.currentBalance);
 
 // ---- collection_verify ----
@@ -31,7 +33,7 @@ async function loadVerifiable(collectionId: number) {
 registerToolDef(defineTool({
   name: 'collection_verify',
   description: 'Verify the cash collected by a delivery partner on one delivered order (a draft collection): the collection becomes reconciled, the order\'s payment status becomes reconciled, and the partner\'s cash held goes down by what no deposit has covered yet. Posts no ledger entry: the cash moves to the bank when a deposit is verified. Input: collectionId. Refused when the collection is already verified or when it is more than the partner\'s cash held.',
-  input: z.object({ collectionId: z.number().int().positive() }),
+  input: z.object({ collectionId: idField }),
   kind: 'write',
   money: true,
   preview: async (input) => {
@@ -78,7 +80,7 @@ registerToolDef(defineTool({
 const DEPOSIT_METHODS = ['bank_transfer', 'cash', 'mobile_money', 'check'] as const;
 
 const depositInput = z.object({
-  partnerId: z.number().int().positive(),
+  partnerId: idField,
   amount: z.union([z.number().min(0.1).max(999999999.99), z.string().trim().regex(/^\d+(\.\d+)?$/, 'amount must be a number')]),
   depositMethod: z.enum(DEPOSIT_METHODS),
   referenceNumber: z.string().trim().min(1).max(100),

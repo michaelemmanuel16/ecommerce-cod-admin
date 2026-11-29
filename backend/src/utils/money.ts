@@ -158,6 +158,9 @@ export function jsonReplacer(this: any, key: string, value: unknown): unknown {
   return Decimal.isDecimal(original) ? toApi(original) : value;
 }
 
+/** Plain JSON of a value (Money and Dates become strings): what an AiAction stores. */
+export const plainJson = (v: unknown): any => JSON.parse(JSON.stringify(v ?? null, jsonReplacer));
+
 /** Paystack boundary: major units to integer minor units (pesewas/kobo), half up. */
 export function toMinor(a: MoneyInput): number {
   return roundHalfUp(mul(a, 100), 0).toNumber();

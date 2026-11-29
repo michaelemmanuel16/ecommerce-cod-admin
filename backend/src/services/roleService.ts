@@ -82,19 +82,23 @@ export function isCustomGrid(role: { name: string; presetRole: UserRole | null }
  * reads. The plain list leaves the tool names out.
  */
 /**
- * `confirmLocked` = the switch keys that stay on "Needs confirm" (lockedSwitchKeys; the caller reads it once). The detail view carries it
+ * `confirmLocked` = the switch keys that stay on "Needs confirm" (lockedSwitchKeys; `null` gives the plain list with no tools; roleViewLocked reads the keys itself). The detail view carries it
  * with `confirmFreeTools` (the switches that run with no confirm) and `adminAgent` (no toggles on an Admin agent role), so the screen holds no list of its own.
  */
-export const roleView = ({ tools, permissions, ...role }: RoleRow, holderCount: number, matrix: Matrix, withTools = true, confirmLocked: readonly string[] = []) => {
+export const roleView = ({ tools, permissions, ...role }: RoleRow, holderCount: number, matrix: Matrix, confirmLocked: readonly string[] | null) => {
   const grid = gridOfRole({ permissions, presetRole: role.presetRole, name: role.name }, matrix);
   const list = role.isSystem ? roleToolList(tools) : switchesOn(grid);
   return {
-    ...role, ...(withTools && { tools: list, toolCatalog: ROLE_TOOL_CATALOG, confirmLocked, adminAgent: isAdminAgentRole(role) }), toolCount: list.length, toolTotal: ROLE_TOOL_TOTAL, holderCount,
+    ...role, ...(confirmLocked && { tools: list, toolCatalog: ROLE_TOOL_CATALOG, confirmLocked, adminAgent: isAdminAgentRole(role) }), toolCount: list.length, toolTotal: ROLE_TOOL_TOTAL, holderCount,
     // How a person in this role can be paid (a custom role pays like the base role the invite falls back to, a manager)
     payPolicy: payPolicyFor(role.presetRole ?? 'manager'),
     custom: !role.isSystem && isCustomGrid(role, grid),
   };
 };
+
+/** The detail view of a role, with the locked switch keys read here: no caller passes them, so none can leave them out. */
+export const roleViewLocked = async (role: RoleRow, holderCount: number, matrix: Matrix) =>
+  roleView(role, holderCount, matrix, [...(await lockedSwitchKeys())]);
 
 /** A role of the current tenant, or 404. */
 export async function findRole(id: number): Promise<RoleRow> {
@@ -113,12 +117,12 @@ export async function listRoles() {
     tenantMatrix(),
   ]);
   const byRole = new Map(counts.map((r) => [r.roleId, r._count._all]));
-  return roles.map((r) => roleView(r, byRole.get(r.id) ?? 0, matrix, false));
+  return roles.map((r) => roleView(r, byRole.get(r.id) ?? 0, matrix, null));
 }
 
 export async function getRole(id: number) {
   const [role, holders, matrix] = await Promise.all([findRole(id), liveHolders(id), tenantMatrix()]);
-  return roleView(role, holders, matrix, true, [...(await lockedSwitchKeys())]);
+  return roleViewLocked(role, holders, matrix);
 }
 
 /**
@@ -157,7 +161,7 @@ export async function roleOverview() {
   const locked = [...(await lockedSwitchKeys())];
   return roles.map((role) => {
     const holders = holdersOf.get(role.id) ?? [];
-    return { ...roleView(role, holders.length, matrix, true, locked), holders, target: targetOf.get(role.id) ?? null };
+    return { ...roleView(role, holders.length, matrix, locked), holders, target: targetOf.get(role.id) ?? null };
   });
 }
 
@@ -201,7 +205,7 @@ export async function createRole(tenantId: string, input: CreateRoleInput) {
       },
       select: roleSelect,
     });
-    return roleView(role, 0, await tenantMatrix(), true, [...(await lockedSwitchKeys())]);
+    return roleViewLocked(role, 0, await tenantMatrix());
   } catch (e) {
     if (isUniqueViolation(e)) throw new AppError(NAME_TAKEN, 409);
     throw e;
@@ -243,7 +247,7 @@ export async function updateRole(actor: Requester, id: number, input: UpdateRole
     ]);
     // The base role decides the grid of a role that has none of its own
     if (input.presetRole !== undefined) await invalidateAccess(id);
-    return roleView(updated, holders, matrix, true, [...(await lockedSwitchKeys())]);
+    return roleViewLocked(updated, holders, matrix);
   } catch (e) {
     if (isUniqueViolation(e)) throw new AppError(NAME_TAKEN, 409);
     throw e;

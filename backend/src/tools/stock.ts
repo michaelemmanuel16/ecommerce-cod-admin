@@ -4,7 +4,7 @@ import type { AuditTrace } from './registry';
 import { AppError } from '../middleware/errorHandler';
 import { LevelView, levelView } from '../services/stockService';
 import { ADJUST_REASONS, CreateTransferInput, RETURN_REASONS, adjustStock, assertTransferRoute, createTransfer } from '../services/transferService';
-import { actorOfCtx } from './shared';
+import { idField, requesterOf } from './shared';
 
 /**
  * M12-T05: the three stock write tools. Destructive: stock moves are hard to undo, so they always wait for a confirm.
@@ -16,7 +16,6 @@ import { actorOfCtx } from './shared';
  * order is delivered from a holder that has too few units (stockService.fulfilOrder), not by these tools.
  */
 
-const id = z.number().int().positive();
 const note = z.string().trim().max(500).optional();
 
 const shown = (v: LevelView) => ({ locationId: v.locationId, location: v.locationName, productId: v.productId, product: v.productName });
@@ -32,7 +31,7 @@ registerToolDef(defineTool({
   description:
     'Set the on-hand quantity of one product at one stock location to a counted number (writes one adjustment movement). Input: locationId, productId, ' +
     `newQuantity (whole number, 0 or more), reason (${ADJUST_REASONS.join(', ')}), note (required when the reason is other). Use it to correct a count, not to move stock between locations.`,
-  input: z.object({ locationId: id, productId: id, newQuantity: z.number().int().min(0), reason: z.enum(ADJUST_REASONS), note }),
+  input: z.object({ locationId: idField, productId: idField, newQuantity: z.number().int().min(0), reason: z.enum(ADJUST_REASONS), note }),
   kind: 'write',
   destructive: true,
   preview: async (input) => {
@@ -49,7 +48,7 @@ registerToolDef(defineTool({
   staleKey: async (input) => staleOf(await viewOne(input.locationId, input.productId)),
   handler: async (input, ctx, trace) => {
     trace.before = quantityOf(await viewOne(input.locationId, input.productId));
-    const result = await adjustStock(actorOfCtx(ctx), input);
+    const result = await adjustStock(requesterOf(ctx), input);
     trace.after = quantityOf(await viewOne(input.locationId, input.productId));
     trace.resourceId = String(result.movement.id);
     return { movementId: result.movement.id, previousQuantity: result.previousQuantity, newQuantity: result.newQuantity, ...('warning' in result ? { warning: result.warning } : {}) };
@@ -57,10 +56,10 @@ registerToolDef(defineTool({
 }));
 
 const ALLOCATE_FIELDS = {
-  productId: id,
+  productId: idField,
   quantity: z.number().int().positive(),
-  fromLocationId: id,
-  toLocationId: id,
+  fromLocationId: idField,
+  toLocationId: idField,
   note,
 };
 
@@ -91,7 +90,7 @@ async function previewMove(input: MoveInput) {
 
 async function runMove(input: MoveInput, ctx: ToolContext, trace: AuditTrace) {
   trace.before = quantityOf(await endsOf(input));
-  const transfer = await createTransfer(actorOfCtx(ctx), input);
+  const transfer = await createTransfer(requesterOf(ctx), input);
   trace.after = quantityOf(await endsOf(input));
   trace.resourceId = String(transfer.id);
   return { transferId: transfer.id, status: transfer.status, type: input.type, quantity: transfer.quantity, fromLocationId: input.fromLocationId, toLocationId: input.toLocationId };
@@ -106,9 +105,9 @@ registerToolDef(defineTool({
   input: z.object({ ...ALLOCATE_FIELDS, reason: z.enum(RETURN_REASONS).optional(), type: z.enum(['agent_transfer', 'return_to_warehouse']).default('agent_transfer') }),
   kind: 'write',
   destructive: true,
-  preview: (input) => previewMove(input),
+  preview: previewMove,
   staleKey: async (input) => staleOf(await endsOf(input)),
-  handler: (input, ctx, trace) => runMove(input, ctx, trace),
+  handler: runMove,
 }));
 
 registerToolDef(defineTool({

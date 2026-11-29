@@ -51,7 +51,7 @@ export interface AuditTrace {
 }
 
 /** What a write would change, shown before it runs. `summary` is one plain sentence; before and after are the exact values. */
-export interface ToolPreview {
+interface ToolPreview {
   summary: string;
   before?: unknown;
   after?: unknown;
@@ -175,9 +175,6 @@ async function checkToolAccess(def: ToolDef, ctx: ToolContext): Promise<{ denial
   return { denial: decide(def, ctx.channel, facts, permitted), facts };
 }
 
-/** Plain JSON of a value (Money and Dates become strings): what an AiAction stores. */
-const plainJson = (v: unknown) => JSON.parse(JSON.stringify(v ?? null, Money.jsonReplacer));
-
 /**
  * The confirm gate (M12). A write tool called with a role (an MCP key) does not run when `needsConfirm` says so: the exact change
  * and its stale key are saved as an AiAction (proposed) and the caller gets the preview. A call with no role (internal callers, no key)
@@ -194,14 +191,15 @@ async function gate(def: ToolDef, input: unknown, rawInput: unknown, ctx: ToolCo
   if (!needsConfirm(def, facts.confirm)) return null;
   if (!def.preview || !def.staleKey) throw new Error(`Write tool ${def.name} has no preview or stale key`);
   const [preview, staleKey] = await Promise.all([def.preview(input, ctx), def.staleKey(input, ctx)]);
+  const previewJson = Money.plainJson(preview);
   const saved = await createProposal({
-    tenantId: ctx.tenantId, tool: def.name, input: plainJson(rawInput ?? {}), preview: plainJson(preview), staleKey: plainJson(staleKey),
+    tenantId: ctx.tenantId, tool: def.name, input: Money.plainJson(rawInput ?? {}), preview: previewJson, staleKey: Money.plainJson(staleKey),
     proposerId: ctx.actorId, keyId: ctx.keyId ?? null, roleId: ctx.roleId, channel: ctx.channel,
   });
   setActionId(saved.id);
   // M12-T11 (R3, OV12): an action from a non-admin agent waits in the Inbox of the Owner, Admin and Manager role holders. An Admin agent's does not (the owner confirms in chat).
-  if (!facts.confirm.admin) await announceProposal(ctx.tenantId, saved.id, { tool: def.name, preview: plainJson(preview), proposerId: ctx.actorId });
-  return { status: 'proposed', actionId: saved.id, preview: plainJson(preview) };
+  if (!facts.confirm.admin) await announceProposal(ctx.tenantId, saved.id, { tool: def.name, preview: previewJson, proposerId: ctx.actorId });
+  return { status: 'proposed', actionId: saved.id, preview: previewJson };
 }
 
 /** The tools this actor may run: tools/list uses it. One load of the actor's facts, then the decision for every tool in memory. */

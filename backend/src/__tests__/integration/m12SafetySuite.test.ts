@@ -17,7 +17,7 @@ import { listTools, runTool, ToolContext, ToolDef } from '../../tools/registry';
 import '../../tools';
 import { clearAuthCache, disconnectPrisma } from '../../mcp/auth';
 import { needsConfirm } from '../../config/confirmRules';
-import { DEFAULT_ROLES, LEGACY_MCP_ROLE_NAME } from '../../config/defaultRoles';
+import { DEFAULT_ROLES, LEGACY_MCP_ROLE_NAME, LEGACY_TOOL_NAMES } from '../../config/defaultRoles';
 import { ROLE_TOOLS, switchKeyOfTool } from '../../config/roleToolRules';
 import { TOOL_PERMISSIONS } from '../../config/toolPermissions';
 import { createTwoTenants, TwoTenants, TestTenant } from './helpers/twoTenants';
@@ -57,9 +57,10 @@ describe('static: every write tool', () => {
     expect(def.settles).toBe('admin');
   });
 
-  it('the Legacy MCP role lists no write tool except the one it had before M12 (the others are in ADDED_AFTER_LEGACY)', () => {
+  it('the Legacy MCP role lists no write tool except the one it had before M12 (the role is built from the frozen LEGACY_TOOL_NAMES)', () => {
     const legacy = DEFAULT_ROLES.find((r) => r.isSystem && r.name === LEGACY_MCP_ROLE_NAME);
     expect(legacy?.tools?.length).toBeGreaterThan(0);
+    expect(legacy!.tools).toEqual([...LEGACY_TOOL_NAMES]);
     const listed = writes.map((t) => t.name).filter((n) => legacy!.tools!.includes(n));
     expect(listed.sort()).toEqual(LEGACY_WRITE_TOOLS.filter((n) => writes.some((t) => t.name === n)));
     // and it runs that one with no confirm, as before (R6), nothing else
