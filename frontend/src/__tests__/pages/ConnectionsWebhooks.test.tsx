@@ -12,6 +12,8 @@ const wh = vi.hoisted(() => ({
 }));
 vi.mock('../../services/webhooks.service', () => ({ webhooksService: wh }));
 vi.mock('../../services/products.service', () => ({ productsService: { getProducts: vi.fn().mockResolvedValue([{ id: 5, name: 'Copybook set' }]) } }));
+const cf = vi.hoisted(() => ({ getCheckoutForms: vi.fn() }));
+vi.mock('../../services/checkout-forms.service', () => ({ checkoutFormsService: cf }));
 vi.mock('../../services/admin.service', () => ({ adminService: { getSystemConfig: vi.fn().mockResolvedValue({}) } }));
 vi.mock('../../components/settings/integrations/MetaAdsIntegration', () => ({ MetaAdsIntegration: () => <div /> }));
 vi.mock('../../components/settings/integrations/McpIntegration', () => ({ McpIntegration: () => <div /> }));
@@ -46,6 +48,7 @@ beforeEach(() => {
   wh.retryWebhook.mockResolvedValue({});
   wh.deleteWebhook.mockResolvedValue(undefined);
   wh.createWebhook.mockResolvedValue({ ...HOOK, id: 10, name: 'New one' });
+  cf.getCheckoutForms.mockResolvedValue([]);
 });
 
 describe('Webhooks tab (M9-T45)', () => {
@@ -156,5 +159,66 @@ describe('Activity tab (M9-T45)', () => {
   it('shows an empty state', async () => {
     renderTab('/connections?tab=activity');
     expect(await screen.findByText('Nothing yet')).toBeInTheDocument();
+  });
+});
+
+describe('Webhook tracking from checkout form (COD-200)', () => {
+  const FORMS = [
+    { id: 31, name: 'Zeta other', productId: 8, pixelConfig: { facebookPixelId: '999' } },
+    { id: 32, name: 'Beta copybook', productId: 5, pixelConfig: { facebookPixelId: '555000111' } },
+    { id: 33, name: 'Alpha other', productId: 8 },
+    { id: 34, name: 'Alpha copybook', productId: 5 },
+  ];
+  beforeEach(() => { cf.getCheckoutForms.mockResolvedValue(FORMS); });
+
+  const openEdit = async () => {
+    renderTab();
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit Landing page B' }));
+    return screen.findByLabelText('Tracking from checkout form');
+  };
+
+  it('defaults to None and shows the help line', async () => {
+    const select = (await openEdit()) as HTMLSelectElement;
+    expect(select.value).toBe('');
+    expect(within(select).getAllByRole('option')[0]).toHaveTextContent('None');
+    expect(screen.getByText("Webhook orders use this form's Meta pixel and token to send Confirmed and Delivered events.")).toBeInTheDocument();
+    expect(screen.queryByText(/Meta pixel:/)).not.toBeInTheDocument();
+  });
+
+  it("lists the webhook product's forms first, each group by name", async () => {
+    const select = await openEdit();
+    await waitFor(() => expect(within(select).getAllByRole('option')).toHaveLength(5));
+    expect(within(select).getAllByRole('option').map((o) => o.textContent))
+      .toEqual(['None', 'Alpha copybook', 'Beta copybook', 'Alpha other', 'Zeta other']);
+  });
+
+  it("shows the chosen form's pixel id, or that it has none", async () => {
+    const select = await openEdit();
+    await waitFor(() => expect(within(select).getAllByRole('option')).toHaveLength(5));
+    await userEvent.selectOptions(select, '32');
+    expect(screen.getByText('Meta pixel: 555000111')).toBeInTheDocument();
+    await userEvent.selectOptions(select, '34');
+    expect(screen.getByText('This form has no Meta pixel set.')).toBeInTheDocument();
+  });
+
+  // Regression: ISSUE-001 — tracking form list empty (limit 200 > API max 100)
+  // Found by /qa on 2026-11-28
+  it('asks for at most 100 forms (the API refuses a bigger limit)', async () => {
+    const select = await openEdit();
+    await waitFor(() => expect(within(select).getAllByRole('option')).toHaveLength(5));
+    expect(cf.getCheckoutForms).toHaveBeenCalled();
+    for (const [params] of cf.getCheckoutForms.mock.calls) expect(params.limit).toBeLessThanOrEqual(100);
+  });
+
+  it('saves trackingFormId, and null when None is picked', async () => {
+    const select = await openEdit();
+    await waitFor(() => expect(within(select).getAllByRole('option')).toHaveLength(5));
+    await userEvent.selectOptions(select, '32');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(wh.updateWebhook).toHaveBeenCalledWith(9, expect.objectContaining({ trackingFormId: 32 })));
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit Landing page B' }));
+    await userEvent.selectOptions(await screen.findByLabelText('Tracking from checkout form'), '');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(wh.updateWebhook).toHaveBeenLastCalledWith(9, expect.objectContaining({ trackingFormId: null })));
   });
 });

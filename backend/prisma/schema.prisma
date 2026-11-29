@@ -93,6 +93,8 @@ model Tenant {
   confirmTokens            ConfirmToken[]
   metaAdAccounts           MetaAdAccount[]
   metaSpendDays            MetaSpendDay[]
+  metaAdSpendDays          MetaAdSpendDay[]
+  metaCapiEvents           MetaCapiEvent[]
   metaCampaignMappings     MetaCampaignMapping[]
   messageEvents            MessageEvent[]
   conversations            Conversation[]
@@ -378,6 +380,22 @@ model Order {
   // placed through the hosted checkout with a Facebook Pixel configured.
   fbp                String?                 @map("fbp")
   fbc                String?                 @map("fbc")
+  // M8b attribution: captured at intake, never backfilled (existing rows stay NULL).
+  clientIp           String?                 @map("client_ip")
+  clientUserAgent    String?                 @map("client_user_agent")
+  eventSourceUrl     String?                 @map("event_source_url")
+  utmSource          String?                 @map("utm_source")
+  utmMedium          String?                 @map("utm_medium")
+  utmCampaign        String?                 @map("utm_campaign")
+  utmTerm            String?                 @map("utm_term")
+  utmContent         String?                 @map("utm_content")
+  metaCampaignId     String?                 @map("meta_campaign_id")
+  metaAdsetId        String?                 @map("meta_adset_id")
+  metaAdId           String?                 @map("meta_ad_id")
+  attributionQuality AttributionQuality?     @map("attribution_quality")
+  webhookConfigId    Int?                    @map("webhook_config_id")
+  webhookConfig      WebhookConfig?          @relation("OrderWebhookConfig", fields: [webhookConfigId], references: [id], onDelete: SetNull)
+  metaCapiEvents     MetaCapiEvent[]
   deliveryAddress    String?                 @map("delivery_address")
   deliveryState      String?                 @map("delivery_state")
   deliveryArea       String?                 @map("delivery_area")
@@ -468,6 +486,8 @@ model Order {
   @@index([deletedAt])
   @@index([deletedAt, status])
   @@index([deletedAt, customerId])
+  @@index([tenantId, metaAdId])
+  @@index([webhookConfigId])
   @@index([revenueRecognized])
   @@index([glJournalEntryId])
   @@index([status, deliveryDate])
@@ -772,26 +792,30 @@ model WorkflowExecution {
 }
 
 model WebhookConfig {
-  id               Int          @id @default(autoincrement())
+  id               Int           @id @default(autoincrement())
   name             String
   url              String
   secret           String
-  requireSignature Boolean      @default(false) @map("require_signature")
-  apiKey           String?      @map("api_key")
-  isActive         Boolean      @default(true) @map("is_active")
-  fieldMapping     Json         @map("field_mapping")
+  requireSignature Boolean       @default(false) @map("require_signature")
+  apiKey           String?       @map("api_key")
+  isActive         Boolean       @default(true) @map("is_active")
+  fieldMapping     Json          @map("field_mapping")
   headers          Json?
-  createdAt        DateTime     @default(now()) @map("created_at")
-  updatedAt        DateTime     @updatedAt @map("updated_at")
-  uniqueUrl        String       @unique @default(uuid()) @map("unique_url")
-  productId        Int?         @map("product_id")
-  product          Product?     @relation(fields: [productId], references: [id])
+  createdAt        DateTime      @default(now()) @map("created_at")
+  updatedAt        DateTime      @updatedAt @map("updated_at")
+  uniqueUrl        String        @unique @default(uuid()) @map("unique_url")
+  productId        Int?          @map("product_id")
+  product          Product?      @relation(fields: [productId], references: [id])
   logs             WebhookLog[]
-  tenantId         String?      @map("tenant_id")
-  tenant           Tenant?      @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  orders           Order[]       @relation("OrderWebhookConfig")
+  trackingFormId   Int?          @map("tracking_form_id")
+  trackingForm     CheckoutForm? @relation("WebhookTrackingForm", fields: [trackingFormId], references: [id], onDelete: SetNull)
+  tenantId         String?       @map("tenant_id")
+  tenant           Tenant?       @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@index([productId])
   @@index([tenantId])
+  @@index([trackingFormId])
   @@map("webhook_configs")
 }
 
@@ -938,6 +962,7 @@ model CheckoutForm {
   product                Product          @relation(fields: [productId], references: [id])
   packages               FormPackage[]
   submissions            FormSubmission[]
+  trackingWebhooks       WebhookConfig[]  @relation("WebhookTrackingForm")
   upsells                FormUpsell[]
   tenantId               String?          @map("tenant_id")
   tenant                 Tenant?          @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
@@ -1051,6 +1076,8 @@ model PendingCheckout {
   // settlement so the Paystack Purchase CAPI event gets the same match keys as COD.
   fbp                 String?            @map("fbp")
   fbc                 String?            @map("fbc")
+  // M8b: utm_* values and eventSourceUrl, carried to the Order created at settlement.
+  attribution         Json?              @map("attribution")
   // Provider that holds the payment (F-400). Settlement picks the adapter from it.
   provider            String             @default("paystack")
   providerId          Int?               @map("provider_id")
@@ -2479,30 +2506,34 @@ enum MetaMappingKind {
 
 /// M8: one row per connected Meta ad account. accessToken holds ciphertext only (`enc:v1:`).
 model MetaAdAccount {
-  id              Int                   @id @default(autoincrement())
-  accountId       String                @map("account_id")
-  name            String
-  currency        String                @db.VarChar(3)
-  timezone        String
-  enabled         Boolean               @default(true)
-  status          MetaConnectionStatus  @default(connected)
-  statusReason    String?               @map("status_reason")
-  accessToken     String                @map("access_token")
-  tokenType       String?               @map("token_type")
-  tokenExpiresAt  DateTime?             @map("token_expires_at")
-  scopes          String[]              @default([])
-  connectedById   Int?                  @map("connected_by_id")
-  lastPulledAt    DateTime?             @map("last_pulled_at")
-  lastPullError   String?               @map("last_pull_error")
-  failedPullCount Int                   @default(0) @map("failed_pull_count")
-  createdAt       DateTime              @default(now()) @map("created_at")
-  updatedAt       DateTime              @updatedAt @map("updated_at")
-  tenantId        String                @map("tenant_id")
-  tenant          Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
-  connectedBy     User?                 @relation("MetaAdAccountConnector", fields: [connectedById], references: [id], onDelete: SetNull)
-  spendDays       MetaSpendDay[]
-  mappings        MetaCampaignMapping[]
-  expenses        Expense[]
+  id                    Int                   @id @default(autoincrement())
+  accountId             String                @map("account_id")
+  name                  String
+  currency              String                @db.VarChar(3)
+  timezone              String
+  enabled               Boolean               @default(true)
+  status                MetaConnectionStatus  @default(connected)
+  statusReason          String?               @map("status_reason")
+  accessToken           String                @map("access_token")
+  tokenType             String?               @map("token_type")
+  tokenExpiresAt        DateTime?             @map("token_expires_at")
+  scopes                String[]              @default([])
+  connectedById         Int?                  @map("connected_by_id")
+  lastPulledAt          DateTime?             @map("last_pulled_at")
+  lastPullError         String?               @map("last_pull_error")
+  failedPullCount       Int                   @default(0) @map("failed_pull_count")
+  // M8b: Meta custom conversion IDs for OrderConfirmed / OrderDelivered.
+  confirmedConversionId String?               @map("confirmed_conversion_id")
+  deliveredConversionId String?               @map("delivered_conversion_id")
+  createdAt             DateTime              @default(now()) @map("created_at")
+  updatedAt             DateTime              @updatedAt @map("updated_at")
+  tenantId              String                @map("tenant_id")
+  tenant                Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  connectedBy           User?                 @relation("MetaAdAccountConnector", fields: [connectedById], references: [id], onDelete: SetNull)
+  spendDays             MetaSpendDay[]
+  adSpendDays           MetaAdSpendDay[]
+  mappings              MetaCampaignMapping[]
+  expenses              Expense[]
 
   @@unique([tenantId, accountId])
   @@index([tenantId])
@@ -2868,4 +2899,80 @@ model ConnectionEvent {
   @@index([tenantId, createdAt])
   @@index([tenantId, connection, level])
   @@map("connection_events")
+}
+
+enum AttributionQuality {
+  full
+  phone_only
+  none
+}
+
+enum MetaCapiEventName {
+  OrderConfirmed
+  OrderDelivered
+}
+
+enum MetaCapiEventStatus {
+  pending
+  sent
+  failed
+  skipped_too_old
+  skipped_no_config
+  skipped_deleted
+}
+
+/// M8b: outbox of OrderConfirmed / OrderDelivered events for Meta CAPI. eventId = order-<id>-<eventName>.
+model MetaCapiEvent {
+  id            Int                 @id @default(autoincrement())
+  orderId       Int                 @map("order_id")
+  eventName     MetaCapiEventName   @map("event_name")
+  eventId       String              @unique @map("event_id")
+  eventTime     DateTime            @map("event_time")
+  status        MetaCapiEventStatus @default(pending)
+  attempts      Int                 @default(0)
+  nextAttemptAt DateTime?           @map("next_attempt_at")
+  lastError     String?             @map("last_error")
+  fbtraceId     String?             @map("fbtrace_id")
+  sentAt        DateTime?           @map("sent_at")
+  createdAt     DateTime            @default(now()) @map("created_at")
+  updatedAt     DateTime            @updatedAt @map("updated_at")
+  tenantId      String              @map("tenant_id")
+  tenant        Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  order         Order               @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([status, eventTime])
+  @@index([tenantId])
+  @@index([orderId])
+  @@map("meta_capi_events")
+}
+
+/// M8b: ad-level daily spend, one row per (account, ad, date).
+model MetaAdSpendDay {
+  id            Int           @id @default(autoincrement())
+  adAccountId   Int           @map("ad_account_id")
+  campaignId    String        @map("campaign_id")
+  campaignName  String        @map("campaign_name")
+  adsetId       String        @map("adset_id")
+  adsetName     String        @map("adset_name")
+  adId          String        @map("ad_id")
+  adName        String        @map("ad_name")
+  adStatus      String?       @map("ad_status")
+  date          DateTime      @db.Date
+  currency      String        @db.VarChar(3)
+  spend         Decimal       @db.Decimal(19, 4)
+  impressions   Int           @default(0)
+  linkClicks    Int           @default(0) @map("link_clicks")
+  purchases     Int           @default(0)
+  metaConfirmed Int           @default(0) @map("meta_confirmed")
+  metaDelivered Int           @default(0) @map("meta_delivered")
+  pulledAt      DateTime      @map("pulled_at")
+  tenantId      String        @map("tenant_id")
+  tenant        Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  adAccount     MetaAdAccount @relation(fields: [adAccountId], references: [id], onDelete: Cascade)
+
+  @@unique([adAccountId, adId, date])
+  @@index([tenantId, date])
+  @@index([tenantId, campaignId])
+  @@index([tenantId, adId])
+  @@map("meta_ad_spend_days")
 }

@@ -3,7 +3,7 @@
 // embed widget so the two paths post a provably identical shape.
 import type { PublicCheckoutForm } from '../services/public-orders.service';
 import type { CheckoutFormData } from '../components/public/CheckoutForm';
-import { getFbCookies } from '../utils/pixelTracking';
+import { getAttribution, getFbCookies, type CheckoutAttribution } from '../utils/pixelTracking';
 
 export interface BuiltOrder {
   payload: {
@@ -147,12 +147,12 @@ export type PlaceOrderResult =
 export async function placeOrder(
   form: PublicCheckoutForm,
   data: CheckoutFormData,
-  submit: (payload: BuiltOrder['payload'] & { fbp?: string; fbc?: string }) => Promise<OrderReply>,
+  submit: (payload: BuiltOrder['payload'] & { fbp?: string; fbc?: string; attribution?: CheckoutAttribution }) => Promise<OrderReply>,
 ): Promise<PlaceOrderResult> {
   if (!form.packages.some((p) => p.id === data.selectedPackageId)) throw new Error('Please choose a package.');
   const { payload, totalAmount } = buildOrderPayload(form, data);
-  // Attach Meta click ids so the Purchase CAPI event can match this buyer.
-  const reply = await submit({ ...payload, ...getFbCookies() });
+  // Attach Meta click ids so the Purchase CAPI event can match this buyer, and the ad data (utm_*, fbclid, page URL).
+  const reply = await submit({ ...payload, ...getFbCookies(), attribution: getAttribution() });
   if (reply.success === false) throw new Error(reply.message || 'We could not place your order. Please try again.');
 
   // Online payment: the order is created after payment, so there is no order id here.

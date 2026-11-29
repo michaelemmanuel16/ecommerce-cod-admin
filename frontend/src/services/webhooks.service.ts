@@ -57,6 +57,7 @@ export const webhooksService = {
       url: data.url,
       secret: data.secret,
       productId: data.productId,
+      trackingFormId: data.trackingFormId,
       apiKey: data.apiKey,
       fieldMapping: data.fieldMapping,
       headers: data.headers || {}

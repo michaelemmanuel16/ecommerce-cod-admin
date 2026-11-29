@@ -9,15 +9,25 @@ import { findAndReactivateCustomerByPhone } from '../utils/customerLookup';
 import { normalizePhoneForStorage } from '../utils/phone';
 import * as Money from '../utils/money';
 import orderService from './orderService';
+import type { AttributionInput } from '../utils/attribution';
 
 
 export const MIN_WEBHOOK_SECRET_LENGTH = 16;
+
+/** Internal attribution name -> the key a sender's payload uses when the field mapping does not supply it. */
+const ATTRIBUTION_RAW_KEYS = {
+  fbc: 'fbc', fbp: 'fbp', fbclid: 'fbclid',
+  utmSource: 'utm_source', utmMedium: 'utm_medium', utmCampaign: 'utm_campaign', utmTerm: 'utm_term', utmContent: 'utm_content',
+  clientIp: 'client_ip', clientUserAgent: 'client_user_agent', eventSourceUrl: 'event_source_url',
+} as const;
 
 /** Internal field names a mapping may fill. A mapped value for any other name goes to the order notes. */
 const KNOWN_FIELDS = new Set([
   'customerPhone', 'alternativePhone', 'customerFirstName', 'customerLastName', 'customerEmail',
   'deliveryAddress', 'deliveryState', 'deliveryArea', 'notes', 'quantity', 'package', 'price',
   'subtotal', 'shippingCost', 'deliveryFee', 'totalAmount', 'productName',
+  // M8b ad data: stored on the order's attribution columns, not in the notes.
+  ...Object.keys(ATTRIBUTION_RAW_KEYS),
 ]);
 
 /** A secret or header value for the API: only the last 4 characters show. */
@@ -26,12 +36,44 @@ export const maskValue = (value: string): string => `${'*'.repeat(8)}${value.sli
 const maskHeaders = (headers: unknown): Record<string, string> =>
   Object.fromEntries(Object.entries((headers as Record<string, unknown>) || {}).map(([k, v]) => [k, maskValue(String(v))]));
 
-/** A config as the API shows it: the secret and every header value masked. */
-const toApi = <T extends { secret?: string | null; headers?: unknown }>(config: T): T => ({
+/** Read shape of the linked tracking form: id, name and pixel id only. The CAPI token is never selected. */
+const TRACKING_FORM_SELECT = { select: { id: true, name: true, pixelConfig: true } } as const;
+
+/** The relations a webhook config is read with for the API: its product (id, name, SKU) and its tracking form. */
+const API_INCLUDE = {
+  product: { select: { id: true, name: true, sku: true } },
+  trackingForm: TRACKING_FORM_SELECT,
+} as const;
+
+type WithTrackingForm = { secret?: string | null; headers?: unknown; trackingForm?: { id: number; name: string; pixelConfig: unknown } | null };
+
+/**
+ * A config as the API shows it: the secret and every header value masked, and the linked tracking form reduced to
+ * id, name and the pixel id read from pixelConfig (no token).
+ */
+const toApi = <T extends WithTrackingForm>({ trackingForm, ...config }: T) => ({
   ...config,
   secret: config.secret ? maskValue(config.secret) : config.secret,
   headers: maskHeaders(config.headers),
+  trackingForm: trackingForm
+    ? {
+        id: trackingForm.id,
+        name: trackingForm.name,
+        facebookPixelId: (trackingForm.pixelConfig as { facebookPixelId?: string } | null)?.facebookPixelId ?? null,
+      }
+    : null,
 });
+
+/** A tracking form id must be a whole number or null, and the form must exist in the current tenant. */
+async function checkTrackingForm(trackingFormId: unknown): Promise<number | null> {
+  if (trackingFormId === null) return null;
+  if (typeof trackingFormId !== 'number' || !Number.isInteger(trackingFormId)) {
+    throw new AppError('trackingFormId must be a checkout form id or null.', 400, 'INVALID_TRACKING_FORM');
+  }
+  const form = await prisma.checkoutForm.findFirst({ where: { id: trackingFormId }, select: { id: true } });
+  if (!form) throw new AppError('Checkout form not found', 400);
+  return form.id;
+}
 
 /** Headers to store: names and values must be text. A value that is the mask of the stored one is kept as stored. */
 function cleanHeaders(input: unknown, stored: unknown): Record<string, string> {
@@ -148,6 +190,8 @@ interface CreateWebhookData {
   requireSignature?: boolean;
   apiKey?: string;
   productId?: number;
+  /** Checkout form whose Meta pixel and token this webhook's orders use. Null clears it. */
+  trackingFormId?: number | null;
   fieldMapping: Record<string, string>;
   headers?: Record<string, string>;
 }
@@ -179,18 +223,10 @@ export class WebhookService {
     const webhooks = await prisma.webhookConfig.findMany({
       where: {},
       orderBy: { createdAt: 'desc' },
-      include: {
-        product: {
-          select: {
-            id: true,
-            name: true,
-            sku: true
-          }
-        }
-      }
+      include: API_INCLUDE
     });
 
-    return webhooks.map(toApi);
+    return webhooks.map((w) => toApi(w));
   }
 
   /**
@@ -199,6 +235,7 @@ export class WebhookService {
   async createWebhook(data: CreateWebhookData) {
     checkSecret(data.secret);
     const headers = data.headers === undefined ? {} : cleanHeaders(data.headers, {});
+    const trackingFormId = data.trackingFormId === undefined ? undefined : await checkTrackingForm(data.trackingFormId);
 
     const webhook = await prisma.webhookConfig.create({
       data: {
@@ -208,11 +245,13 @@ export class WebhookService {
         requireSignature: data.requireSignature ?? false,
         apiKey: data.apiKey,
         productId: data.productId,
+        trackingFormId,
         fieldMapping: data.fieldMapping,
         headers,
       },
       include: {
-        product: true
+        product: true,
+        trackingForm: TRACKING_FORM_SELECT
       }
     });
 
@@ -233,13 +272,7 @@ export class WebhookService {
     const webhook = await prisma.webhookConfig.findUnique({
       where: { id: webhookId },
       include: {
-        product: {
-          select: {
-            id: true,
-            name: true,
-            sku: true
-          }
-        },
+        ...API_INCLUDE,
         logs: {
           orderBy: { processedAt: 'desc' },
           take: 10
@@ -277,19 +310,12 @@ export class WebhookService {
       data.secret = checkSecret(updateData.secret);
     }
     if (updateData.headers !== undefined) data.headers = cleanHeaders(updateData.headers, webhook.headers);
+    if (updateData.trackingFormId !== undefined) data.trackingFormId = await checkTrackingForm(updateData.trackingFormId);
 
     const updated = await prisma.webhookConfig.update({
       where: { id: webhookId },
       data,
-      include: {
-        product: {
-          select: {
-            id: true,
-            name: true,
-            sku: true
-          }
-        }
-      }
+      include: API_INCLUDE
     });
 
     logger.info('Webhook configuration updated', { webhookId });
@@ -654,7 +680,12 @@ export class WebhookService {
             deliveryState: mappedData.deliveryState || externalOrder.state || customer.state || '',
             deliveryArea: mappedData.deliveryArea || externalOrder.area || customer.area || '',
             notes,
-            webhook: { externalOrderId: externalId, data: externalOrder, fingerprint },
+            webhook: { externalOrderId: externalId, data: externalOrder, fingerprint, webhookConfigId: webhookConfig.id },
+            // Ad data comes from the sender's payload only. The HTTP request's own IP and user agent are the
+            // sender's server, never the buyer, so they are never used here.
+            attribution: Object.fromEntries(
+              Object.entries(ATTRIBUTION_RAW_KEYS).map(([name, rawKey]) => [name, mappedData[name] ?? externalOrder[rawKey]]),
+            ) as AttributionInput,
           });
         } catch (err: any) {
           // P2002 = unique constraint violation — another concurrent request already created this order

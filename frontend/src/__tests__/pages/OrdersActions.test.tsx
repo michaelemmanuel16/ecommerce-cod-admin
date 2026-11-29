@@ -268,13 +268,29 @@ describe('Orders actions: bulk bar (M3-T44, F-313 to F-315)', () => {
     expect(screen.getByText('#24117: A delivered order cannot be deleted.')).toBeInTheDocument();
   });
 
-  it('says "None of these orders can be deleted." when nothing was deleted', async () => {
-    svc.bulkDeleteOrders.mockResolvedValue({ message: 'ok', deletedCount: 0, deleted: 0, skipped: [{ id: 24117, reason: 'x' }] });
+  it('shows the server reason when nothing was deleted for one reason', async () => {
+    svc.bulkDeleteOrders.mockResolvedValue({ message: 'ok', deletedCount: 0, deleted: 0, skipped: [{ id: 24117, reason: 'Delivered and returned orders cannot be deleted.' }] });
     renderPage();
     await pick(24117);
     await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
     await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(toast()).toHaveTextContent('Delivered and returned orders cannot be deleted.'));
+  });
+
+  it('says "None of these orders can be deleted." and lists the reasons when they differ', async () => {
+    svc.bulkDeleteOrders.mockResolvedValue({ message: 'ok', deletedCount: 0, deleted: 0, skipped: [
+      { id: 24117, reason: 'Delivered and returned orders cannot be deleted.' },
+      { id: 24112, reason: 'Cancel or return the order first.' },
+    ] });
+    renderPage();
+    await pick(24117);
+    await pick(24112);
+    await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(toast()).toHaveTextContent('None of these orders can be deleted.'));
+    await userEvent.click(within(toast()).getByRole('button', { name: 'Show them' }));
+    expect(screen.getByText('#24117: Delivered and returned orders cannot be deleted.')).toBeInTheDocument();
+    expect(screen.getByText('#24112: Cancel or return the order first.')).toBeInTheDocument();
   });
 
   it('the bulk assign menu is capped to the space on screen and scrolls inside (T5)', async () => {

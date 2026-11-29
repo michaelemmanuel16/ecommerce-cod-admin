@@ -398,6 +398,9 @@ describe('clone', () => {
 describe('tracking', () => {
   it.each([
     [{ facebookPixelId: '12ab' }],
+    [{ facebookPixelId: '123/../me' }],
+    [{ facebookPixelId: 123456 }],
+    [{ facebookPixelId: { a: 1 } }],
     [{ googleAnalyticsId: 'UA-1' }],
     [{ googleTagManagerId: 'G-1' }],
   ])('a bad tracking id is refused: %j', async (pixelConfig) => {

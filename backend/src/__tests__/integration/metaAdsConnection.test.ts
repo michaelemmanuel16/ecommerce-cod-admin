@@ -144,6 +144,24 @@ describe('Meta Ads connection (T04)', () => {
     expect(bad.status).toBe(400);
   });
 
+  it('PATCH /conversions saves, clears and validates the two custom conversion IDs; the list returns them', async () => {
+    const h = bearer(pair.a.users.admin.token);
+    const url = `/api/meta-ads/accounts/${accountDbId}/conversions`;
+    const ok = await request(app).patch(url).set(h).send({ confirmedConversionId: '123456789', deliveredConversionId: ' 987654321 ' });
+    expect(ok.status).toBe(200);
+    expect(ok.body).toEqual({ id: accountDbId, confirmedConversionId: '123456789', deliveredConversionId: '987654321' });
+    const list = await request(app).get('/api/meta-ads/accounts').set(h);
+    expect(list.body.accounts.find((x: any) => x.id === accountDbId)).toMatchObject({ confirmedConversionId: '123456789', deliveredConversionId: '987654321' });
+    expect(JSON.stringify(list.body)).not.toContain('accessToken');
+    const bad = await request(app).patch(url).set(h).send({ confirmedConversionId: '12ab56', deliveredConversionId: null });
+    expect(bad.status).toBe(400);
+    expect((await request(app).patch(url).set(h).send({ confirmedConversionId: '123', deliveredConversionId: '' })).status).toBe(400);
+    expect((await prismaBase.metaAdAccount.findUniqueOrThrow({ where: { id: accountDbId } })).confirmedConversionId).toBe('123456789');
+    const clear = await request(app).patch(url).set(h).send({ confirmedConversionId: '', deliveredConversionId: null });
+    expect(clear.status).toBe(200);
+    expect(clear.body).toMatchObject({ confirmedConversionId: null, deliveredConversionId: null });
+  });
+
   it('reconnect replaces the token and clears the disconnected state', async () => {
     const { a } = pair;
     await prismaBase.metaAdAccount.updateMany({
@@ -171,6 +189,7 @@ describe('Meta Ads connection (T04)', () => {
     expect(list.body.accounts).toEqual([]);
     expect((await request(app).patch(`/api/meta-ads/accounts/${accountDbId}`).set(hb).send({ enabled: true })).status).toBe(404);
     expect((await request(app).delete(`/api/meta-ads/accounts/${accountDbId}`).set(hb)).status).toBe(404);
+    expect((await request(app).patch(`/api/meta-ads/accounts/${accountDbId}/conversions`).set(hb).send({ confirmedConversionId: '123456', deliveredConversionId: null })).status).toBe(404);
 
     // A's pick session is not reachable by B
     const { location } = await connect(a.users.admin.token, []);

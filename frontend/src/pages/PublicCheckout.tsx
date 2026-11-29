@@ -5,7 +5,7 @@ import { OrderSuccess } from '../components/public/OrderSuccess';
 import { FormNotAvailable } from '../components/public/FormNotAvailable';
 import { publicOrdersService, PublicCheckoutForm } from '../services/public-orders.service';
 import { placeOrder } from '../lib/orderPayload';
-import { initPixels, fireInitiateCheckoutWithCapi } from '../utils/pixelTracking';
+import { initPixels, fireInitiateCheckoutWithCapi, getAttribution } from '../utils/pixelTracking';
 import { PixelConfig } from '../types/checkout-form';
 import { useConfigStore } from '../stores/configStore';
 
@@ -60,6 +60,12 @@ export const PublicCheckout: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<LoadError | null>(null);
   const [placed, setPlaced] = useState<Placed | null>(null);
+
+  // Read fbclid and utm_* from the page URL at load and keep them for the visit (sessionStorage), so the order
+  // carries the ad data even if the buyer reloads without the query.
+  useEffect(() => {
+    getAttribution();
+  }, []);
 
   // the public config route needs this form's slug to find the tenant
   useEffect(() => {

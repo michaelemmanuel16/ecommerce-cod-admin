@@ -1,8 +1,13 @@
 import { createHash } from 'crypto';
+import { Prisma } from '@prisma/client';
 import prisma from '../utils/prisma';
 import logger from '../utils/logger';
 import { decryptString } from '../utils/providerCrypto';
 import * as Money from '../utils/money';
+import { ADS_GRAPH_API_VERSION } from './metaOAuthService';
+import { redactSecrets } from '../utils/safeError';
+import { CONFIG_FORM_SELECT, META_CONFIG_ORDER_SELECT } from './metaConfigSelect';
+import { isPixelId } from '../utils/checkoutFormRules';
 
 // Meta Conversion API (server-side Purchase events). Restores conversion signal
 // that iOS / in-app-browser blockers eat from the client-side Pixel. Events
@@ -11,8 +16,6 @@ import * as Money from '../utils/money';
 // Best-effort by contract: a CAPI failure NEVER breaks the order flow. The
 // caller fires this and ignores the result; everything here is wrapped so it
 // can't throw into the order path.
-
-const GRAPH_API_VERSION = 'v18.0';
 
 // Minimal full-name → ISO-3166 alpha-2 map for the markets CodAdmin serves.
 // Meta wants a lowercased 2-letter country code; unknown names are omitted
@@ -24,8 +27,9 @@ const COUNTRY_ISO: Record<string, string> = {
   'south africa': 'za',
 };
 
+// Same Graph version as the M8 ads/insights calls (defined once in metaOAuthService).
 const GRAPH_URL = (pixelId: string, accessToken: string): string =>
-  `https://graph.facebook.com/${GRAPH_API_VERSION}/${pixelId}/events?access_token=${encodeURIComponent(accessToken)}`;
+  `https://graph.facebook.com/${ADS_GRAPH_API_VERSION}/${pixelId}/events?access_token=${encodeURIComponent(accessToken)}`;
 
 const sha256 = (value: string): string => createHash('sha256').update(value).digest('hex');
 
@@ -43,15 +47,152 @@ function hash(value: string | null | undefined): string | undefined {
   return normalized ? sha256(normalized) : undefined;
 }
 
-// Phones hash on digits only (no '+', spaces, or dashes) per Meta guidance.
-function hashPhone(value: string | null | undefined): string | undefined {
-  const digits = value?.replace(/\D/g, '');
-  return digits ? sha256(digits) : undefined;
+// Country calling code + national number length (without the trunk 0), keyed by the
+// form's country text lowercased with spaces removed. Other markets send no phone.
+const PHONE_RULES: Record<string, { code: string; national: number }> = {
+  ghana: { code: '233', national: 9 },
+  nigeria: { code: '234', national: 10 },
+};
+
+/**
+ * Turn a phone into E.164 digits (no '+') for Meta, or undefined when it fits no rule.
+ * Strips non-digits, then per country: `0` + national → code + national; national alone →
+ * code + national; code + national → kept. Unknown country or odd length → undefined.
+ */
+export function normalizePhone(phone: string | null | undefined, country: string | null | undefined): string | undefined {
+  const digits = phone?.replace(/\D/g, '');
+  const rule = PHONE_RULES[(country || '').toLowerCase().replace(/\s+/g, '')];
+  if (!digits || !rule) return undefined;
+  const { code, national } = rule;
+  if (digits.length === code.length + national && digits.startsWith(code)) return digits;
+  if (digits.length === national + 1 && digits.startsWith('0')) return code + digits.slice(1);
+  if (digits.length === national) return code + digits;
+  return undefined;
+}
+
+// Hash the normalized phone; undefined (key dropped) when it can't be normalized.
+function hashPhone(value: string | null | undefined, country: string | null | undefined): string | undefined {
+  const normalized = normalizePhone(value, country);
+  return normalized ? sha256(normalized) : undefined;
 }
 
 // Drops undefined keys so the hashed user_data object only carries real match keys.
 function compact<T extends Record<string, unknown>>(obj: T): Partial<T> {
   return Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined)) as Partial<T>;
+}
+
+/** The form's pixel id as text. An old row may hold it as a JSON number; that is still a valid id. */
+function pixelIdOf(pixelConfig: unknown): string | undefined {
+  const v = (pixelConfig as { facebookPixelId?: unknown } | null)?.facebookPixelId;
+  if (typeof v === 'number' && Number.isSafeInteger(v) && v > 0) return String(v);
+  return typeof v === 'string' ? v : undefined;
+}
+
+/**
+ * The buyer's IP and user agent for an event: the order's own columns first (set at intake), else the latest checkout
+ * form submission. One rule for Purchase and the outbox sender.
+ */
+export function orderClientData(
+  order: { clientIp?: string | null; clientUserAgent?: string | null },
+  submission?: { ipAddress?: string | null; userAgent?: string | null } | null,
+): { clientIp: string | null | undefined; clientUserAgent: string | null | undefined } {
+  return {
+    clientIp: order.clientIp ?? submission?.ipAddress,
+    clientUserAgent: order.clientUserAgent ?? submission?.userAgent,
+  };
+}
+
+export interface UserDataCustomer {
+  email?: string | null;
+  phoneNumber?: string | null;
+  firstName?: string | null;
+  lastName?: string | null;
+  state?: string | null;
+  area?: string | null;
+}
+
+/**
+ * The Meta `user_data` object: hashed phone (E.164), email, names, city/region, country and
+ * external_id; raw fbp/fbc/IP/user agent. Keys with no value are dropped. Shared by every CAPI event.
+ */
+export function buildUserData(params: {
+  customer?: UserDataCustomer | null;
+  fbp?: string | null;
+  fbc?: string | null;
+  clientIp?: string | null;
+  clientUserAgent?: string | null;
+  country?: string | null;
+  externalId?: string | number | null;
+}): Record<string, unknown> {
+  const { customer, country } = params;
+  return compact({
+    em: hash(customer?.email),
+    ph: hashPhone(customer?.phoneNumber, country),
+    fn: hash(customer?.firstName),
+    ln: hash(customer?.lastName),
+    ct: hash(customer?.area || customer?.state),
+    country: hash(COUNTRY_ISO[(country || '').trim().toLowerCase()]),
+    external_id: params.externalId != null ? hash(String(params.externalId)) : undefined,
+    // Un-hashed match keys — Meta requires these RAW, never SHA-256'd. fbp/fbc
+    // are the strongest signals when PII (email) is fake/blank, as it often is for COD.
+    fbp: raw(params.fbp),
+    fbc: raw(params.fbc),
+    client_ip_address: raw(params.clientIp),
+    client_user_agent: raw(params.clientUserAgent),
+  });
+}
+
+export interface MetaConfig {
+  formId: number;
+  pixelId: string;
+  accessToken: string;
+  testEventCode: string | null;
+  country: string;
+  currency: string;
+  productId: number;
+}
+
+type ConfigForm = Prisma.CheckoutFormGetPayload<{ select: typeof CONFIG_FORM_SELECT }>;
+export type OrderForMetaConfig = Prisma.OrderGetPayload<{ select: typeof META_CONFIG_ORDER_SELECT }>;
+
+/** D2 lookup order: the form of the order's latest FormSubmission; else the webhook config's tracking form; else none. */
+export const metaConfigFormOf = (order: OrderForMetaConfig): ConfigForm | null =>
+  order.formSubmissions[0]?.form ?? order.webhookConfig?.trackingForm ?? null;
+
+/**
+ * Pure half of `resolveMetaConfig`: the Meta config of an order that is already loaded with META_CONFIG_ORDER_SELECT.
+ * A form with no pixel ID or no decryptable token is no config (null). The token is never logged.
+ */
+export function metaConfigFromOrder(order: OrderForMetaConfig): MetaConfig | null {
+  const form = metaConfigFormOf(order);
+  if (!form) return null;
+
+  const pixelId = pixelIdOf(form.pixelConfig);
+  const accessToken = decryptString(form.metaCapiAccessToken);
+  if (!pixelId || !accessToken) return null;
+  if (!isPixelId(pixelId)) {
+    logger.warn('Meta CAPI skipped: the pixel id is not digits only', { formId: form.id });
+    return null;
+  }
+
+  return {
+    formId: form.id,
+    pixelId,
+    accessToken,
+    testEventCode: form.metaCapiTestEventCode ?? null,
+    country: form.country,
+    currency: form.currency,
+    productId: form.productId,
+  };
+}
+
+/**
+ * The one place that answers "which Meta pixel and token does this order use?" (D2): loads the order, then
+ * `metaConfigFromOrder`. Reads through the tenant-scoped prisma.
+ */
+export async function resolveMetaConfig(orderId: number): Promise<MetaConfig | null> {
+  const order = await prisma.order.findUnique({ where: { id: orderId }, select: META_CONFIG_ORDER_SELECT });
+  return order ? metaConfigFromOrder(order) : null;
 }
 
 // Shared send-path for every CAPI event type: wrap the event in Meta's envelope,
@@ -94,6 +235,52 @@ async function postCapiEvent(
   return { ok: res.ok, status: res.status, body: answer };
 }
 
+export interface CapiBatchResult {
+  ok: boolean;
+  status: number;
+  /** Meta's error code (190 = the token is invalid), when it sent one. */
+  errorCode?: number;
+  /** Meta's error text with token values removed. */
+  errorMessage?: string;
+  fbtraceId?: string;
+}
+
+/**
+ * Send a batch of events to one pixel in one request (the CAPI sender queue, COD-202). Never throws on an HTTP
+ * answer: the caller reads `ok`, `errorCode` and `fbtraceId`. A network error or a timeout does throw.
+ * Nothing here logs the token or the request URL.
+ */
+export async function postCapiEvents(
+  pixelId: string,
+  accessToken: string,
+  events: Record<string, unknown>[],
+  testEventCode: string | null | undefined,
+  timeoutMs = 30_000,
+): Promise<CapiBatchResult> {
+  const res = await fetch(GRAPH_URL(pixelId, accessToken), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ data: events, ...(testEventCode ? { test_event_code: testEventCode } : {}) }),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  const text = await res.text().catch(() => '');
+  let body: any = null;
+  try {
+    body = text ? JSON.parse(text) : null;
+  } catch {
+    // not JSON: no code or trace id
+  }
+  if (res.ok) return { ok: true, status: res.status, fbtraceId: body?.fbtrace_id };
+  const message = typeof body?.error?.message === 'string' ? redactSecrets(body.error.message).split(accessToken).join('[redacted]') : undefined;
+  return {
+    ok: false,
+    status: res.status,
+    errorCode: typeof body?.error?.code === 'number' ? body.error.code : undefined,
+    errorMessage: message?.slice(0, 300),
+    fbtraceId: body?.error?.fbtrace_id,
+  };
+}
+
 /**
  * Fire a server-side Purchase event for an order, if its checkout form has Meta
  * CAPI configured. Idempotent via Order.capiEventFired, so it's safe to call
@@ -102,39 +289,27 @@ async function postCapiEvent(
  */
 async function fireCapiPurchaseEvent(orderId: number): Promise<void> {
   try {
-    // Single query: the order, its customer, and the form behind it (the
-    // order→form link runs through FormSubmission, which is not unique per
-    // order, so take the latest submission's form). CAPI + pixel config live on
-    // the form.
+    // The order, its customer and the checkout submission (IP/UA). The Meta config
+    // (pixel, token, form settings) comes from metaConfigFromOrder, off the same read.
     const order = await prisma.order.findUnique({
       where: { id: orderId },
       select: {
         id: true,
+        customerId: true,
         totalAmount: true,
         paymentReference: true,
         capiEventFired: true,
         fbp: true,
         fbc: true,
+        clientIp: true,
+        clientUserAgent: true,
         customer: {
           select: { email: true, phoneNumber: true, firstName: true, lastName: true, state: true, area: true },
         },
+        ...META_CONFIG_ORDER_SELECT,
         formSubmissions: {
-          orderBy: { createdAt: 'desc' },
-          take: 1,
-          select: {
-            ipAddress: true,
-            userAgent: true,
-            form: {
-              select: {
-                productId: true,
-                currency: true,
-                country: true,
-                pixelConfig: true,
-                metaCapiAccessToken: true,
-                metaCapiTestEventCode: true,
-              },
-            },
-          },
+          ...META_CONFIG_ORDER_SELECT.formSubmissions,
+          select: { ipAddress: true, userAgent: true, ...META_CONFIG_ORDER_SELECT.formSubmissions.select },
         },
       },
     });
@@ -143,30 +318,19 @@ async function fireCapiPurchaseEvent(orderId: number): Promise<void> {
     // Idempotency: only the first settlement site fires; the rest no-op.
     if (order.capiEventFired) return;
 
-    const form = order.formSubmissions[0]?.form;
-    if (!form) return;
+    // CAPI not configured for this order — nothing to do.
+    const config = metaConfigFromOrder(order);
+    if (!config) return;
 
-    const pixelId = (form.pixelConfig as { facebookPixelId?: string } | null)?.facebookPixelId;
-    const accessToken = decryptString(form.metaCapiAccessToken);
-    // CAPI not configured for this form — nothing to do.
-    if (!pixelId || !accessToken) return;
-
-    const customer = order.customer;
     const submission = order.formSubmissions[0];
-    const userData = compact({
-      em: hash(customer?.email),
-      ph: hashPhone(customer?.phoneNumber),
-      fn: hash(customer?.firstName),
-      ln: hash(customer?.lastName),
-      ct: hash(customer?.area || customer?.state),
-      country: hash(COUNTRY_ISO[(form.country || '').trim().toLowerCase()]),
-      // Un-hashed match keys — Meta requires these RAW, never SHA-256'd. fbp/fbc
-      // are the strongest signals when PII (email) is fake/blank, as it often is
-      // for COD. IP/UA come from the checkout submission that created the order.
-      fbp: raw(order.fbp),
-      fbc: raw(order.fbc),
-      client_ip_address: raw(submission?.ipAddress),
-      client_user_agent: raw(submission?.userAgent),
+    const userData = buildUserData({
+      customer: order.customer,
+      fbp: order.fbp,
+      fbc: order.fbc,
+      // IP/UA: the order's own columns first, then the checkout submission that created it.
+      ...orderClientData(order, submission),
+      country: config.country,
+      externalId: order.customerId,
     });
 
     const event = {
@@ -179,13 +343,13 @@ async function fireCapiPurchaseEvent(orderId: number): Promise<void> {
       custom_data: {
         // Meta needs a JSON number here (a Decimal serializes as a string): external boundary, display value only
         value: Money.parse(order.totalAmount).toNumber(),
-        currency: form.currency || 'GHS',
-        content_ids: [form.productId],
+        currency: config.currency || 'GHS',
+        content_ids: [config.productId],
         content_type: 'product',
       },
     };
 
-    const { ok } = await postCapiEvent('Purchase', pixelId, accessToken, event, form.metaCapiTestEventCode, { orderId });
+    const { ok } = await postCapiEvent('Purchase', config.pixelId, config.accessToken, event, config.testEventCode, { orderId });
     if (!ok) return; // leave capiEventFired false so a later settlement site can retry
 
     // Mark fired only after a successful POST so a transient failure can retry.
@@ -229,16 +393,21 @@ async function fireCapiInitiateCheckoutEvent(params: {
     });
     if (!form) return;
 
-    const pixelId = (form.pixelConfig as { facebookPixelId?: string } | null)?.facebookPixelId;
+    const pixelId = pixelIdOf(form.pixelConfig);
     const accessToken = decryptString(form.metaCapiAccessToken);
     // CAPI not configured for this form — nothing to do.
     if (!pixelId || !accessToken) return;
+    if (!isPixelId(pixelId)) {
+      logger.warn('Meta CAPI skipped: the pixel id is not digits only', { slug: params.slug });
+      return;
+    }
 
-    const userData = compact({
-      fbp: raw(params.fbp),
-      fbc: raw(params.fbc),
-      client_ip_address: raw(params.clientIpAddress),
-      client_user_agent: raw(params.clientUserAgent),
+    // No customer yet, so no phone to normalize; the form's country is left out on purpose (no PII at this step).
+    const userData = buildUserData({
+      fbp: params.fbp,
+      fbc: params.fbc,
+      clientIp: params.clientIpAddress,
+      clientUserAgent: params.clientUserAgent,
     });
     // Meta rejects events with no match keys at all; skip rather than send a
     // guaranteed-rejected event (should not happen — IP/UA are always present).
@@ -286,9 +455,12 @@ async function sendTestEvent(params: {
     event_time: Math.floor(Date.now() / 1000),
     action_source: 'website',
     event_id: `test-${Date.now()}`,
-    user_data: compact({ em: hash('test@example.com'), ph: hashPhone('233200000000') }),
+    user_data: compact({ em: hash('test@example.com'), ph: hashPhone('233200000000', 'Ghana') }),
     custom_data: { value: 1, currency: params.currency || 'GHS', content_ids: [params.productId], content_type: 'product' },
   };
+  if (!isPixelId(params.pixelId)) {
+    return { ok: false, status: 0, metaResponse: { error: { message: 'The Facebook Pixel ID must be digits only.' } } };
+  }
   try {
     const { ok, status, body } = await postCapiEvent('test', params.pixelId, params.accessToken, event, params.testEventCode, { productId: params.productId }, 10_000);
     return { ok, status, metaResponse: body };

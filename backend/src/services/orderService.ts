@@ -31,6 +31,7 @@ import { kpiWindow } from './kpi/dates';
 import { deliveredRevenue, revenueScope } from './kpi/revenue';
 import { duplicateCandidatesWhere, IMPORT_BLOCKED_STATUSES, isDuplicateOf, isForwardStatus } from './orderImportService';
 import { cleanText, deliveryAddressOf } from '../utils/checkoutLocation';
+import { buildAttribution, type AttributionInput } from '../utils/attribution';
 import { normalizeOrderRegion } from './regionService';
 import { customerNeedsManualCall } from './refusalRuleService';
 
@@ -73,7 +74,9 @@ interface CreateOrderData {
    * Inbound order webhook (M9-T28). Marks the order source 'webhook', keeps the sender's id, body and dedup
    * fingerprint, and does not refuse the order for stock: the customer already ordered, staff sort it out.
    */
-  webhook?: { externalOrderId?: string; data: unknown; fingerprint: string };
+  webhook?: { externalOrderId?: string; data: unknown; fingerprint: string; webhookConfigId?: number };
+  /** M8b: ad data the sender supplied (webhook orders only). Other sources have none, and get `phone_only` or `none` quality. */
+  attribution?: AttributionInput;
   requester?: Requester;
 }
 
@@ -246,6 +249,11 @@ function editableFields(status: OrderStatus): string[] {
 const DELETABLE_STATUSES: OrderStatus[] = [
   'pending_confirmation', 'payment_pending', 'payment_failed', 'confirmed', 'preparing', 'ready_for_pickup', 'cancelled', 'failed_delivery',
 ];
+
+/** Refusal text of a delete. A finished order has money and stock effects; any other blocked state can still move on. */
+const DELETE_REFUSED_FINISHED = 'Delivered and returned orders cannot be deleted.';
+const DELETE_REFUSED_OPEN = 'Cancel or return the order first.';
+const FINISHED_STATUSES: OrderStatus[] = ['delivered', 'returned', 'digital_delivered'];
 
 /** One bulk request covers up to 200 orders (F-313, F-314). */
 export const BULK_ORDER_LIMIT = 200;
@@ -567,7 +575,9 @@ export class OrderService {
             externalOrderId: data.webhook.externalOrderId,
             webhookData: data.webhook.data as Prisma.InputJsonValue,
             webhookFingerprint: data.webhook.fingerprint,
+            webhookConfigId: data.webhook.webhookConfigId,
           } : {}),
+          ...buildAttribution(data.attribution ?? {}, { now: new Date(), hasPhone: Boolean(customer.phoneNumber) }),
           estimatedDelivery: data.estimatedDelivery || null,
           createdById: data.createdById,
           customerRepId,
@@ -835,6 +845,8 @@ export class OrderService {
                 // Created at the start; the machine moves it to the file's status below (F-301, F-319)
                 status: 'pending_confirmation',
                 source: 'bulk_import',
+                // No click data in a file: same builder as every other intake, so quality is phone_only or none
+                ...buildAttribution({}, { now: new Date(), hasPhone: Boolean(customer.phoneNumber) }),
                 createdById,
                 customerRepId,
                 deliveryAgentId,
@@ -1592,7 +1604,7 @@ export class OrderService {
       }, 'order')) {
         skipped.push({ id, reason: 'You do not have permission to delete this order', httpStatus: 403, code: 'FORBIDDEN' });
       } else if (!DELETABLE_STATUSES.includes(order.status)) {
-        skipped.push({ id, reason: 'Cancel or return the order first.', httpStatus: 409, code: 'ORDER_NOT_DELETABLE' });
+        skipped.push({ id, reason: FINISHED_STATUSES.includes(order.status) ? DELETE_REFUSED_FINISHED : DELETE_REFUSED_OPEN, httpStatus: 409, code: 'ORDER_NOT_DELETABLE' });
       } else {
         deleted.push(order);
       }

@@ -241,11 +241,16 @@ describe('DELETE /api/orders/:id (F-316)', () => {
     expect((await prismaBase.order.findUniqueOrThrow({ where: { id } })).deletedAt).not.toBeNull();
   });
 
-  it.each([['out_for_delivery'], ['delivered'], ['digital_delivered'], ['returned']])('%s is refused with 409', async (status) => {
+  it.each([
+    ['out_for_delivery', 'Cancel or return the order first.'],
+    ['delivered', 'Delivered and returned orders cannot be deleted.'],
+    ['digital_delivered', 'Delivered and returned orders cannot be deleted.'],
+    ['returned', 'Delivered and returned orders cannot be deleted.'],
+  ])('%s is refused with 409', async (status, text) => {
     const id = await mkOrder(status);
     const res = await del('admin', id);
     expect(res.status).toBe(409);
-    expect(res.body.error ?? res.body.message).toBe('Cancel or return the order first.');
+    expect(res.body.error ?? res.body.message).toBe(text);
     expect((await prismaBase.order.findUniqueOrThrow({ where: { id } })).deletedAt).toBeNull();
   });
 
@@ -281,7 +286,7 @@ describe('DELETE /api/orders/bulk (F-315)', () => {
     expect(res.body.deletedCount).toBe(3);
     expect(res.body.skipped).toEqual(expect.arrayContaining([
       { id: blocked[0], reason: 'Cancel or return the order first.' },
-      { id: blocked[1], reason: 'Cancel or return the order first.' },
+      { id: blocked[1], reason: 'Delivered and returned orders cannot be deleted.' },
       { id: 999999999, reason: 'Order not found' },
     ]));
     expect(res.body.skipped).toHaveLength(3);
@@ -297,7 +302,7 @@ describe('DELETE /api/orders/bulk (F-315)', () => {
     const id = await mkOrder('delivered');
     const res = await bulkDel('admin', [id]);
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ deleted: 0, skipped: [{ id, reason: 'Cancel or return the order first.' }] });
+    expect(res.body).toMatchObject({ deleted: 0, skipped: [{ id, reason: 'Delivered and returned orders cannot be deleted.' }] });
   });
 
   it('more than 100 ids is 400; a rep gets 403', async () => {

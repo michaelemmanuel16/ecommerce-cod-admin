@@ -7,7 +7,7 @@ import { metaAdsService, MetaAdAccount } from '../../services/metaAds.service';
 vi.mock('../../services/metaAds.service', () => ({
   metaAdsService: {
     initiate: vi.fn(), getPickAccounts: vi.fn(), savePick: vi.fn(), getAccounts: vi.fn(),
-    setEnabled: vi.fn(), remove: vi.fn(), refresh: vi.fn(),
+    setEnabled: vi.fn(), setConversionIds: vi.fn(), remove: vi.fn(), refresh: vi.fn(),
   },
 }));
 
@@ -23,7 +23,7 @@ const svc = metaAdsService as unknown as Record<string, ReturnType<typeof vi.fn>
 const account = (over: Partial<MetaAdAccount> = {}): MetaAdAccount => ({
   id: 1, accountId: '111222333', name: 'Main store', currency: 'GHS', timezone: 'Africa/Accra', enabled: true,
   status: 'connected', statusReason: null, tokenType: 'system_user', tokenExpiresAt: null,
-  lastPulledAt: new Date(Date.now() - 3 * 3600 * 1000).toISOString(), lastPullError: null, ...over,
+  lastPulledAt: new Date(Date.now() - 3 * 3600 * 1000).toISOString(), lastPullError: null, confirmedConversionId: null, deliveredConversionId: null, ...over,
 });
 
 const days = (n: number) => new Date(Date.now() + n * 24 * 3600 * 1000).toISOString();
@@ -143,5 +143,20 @@ describe('MetaAdsIntegration', () => {
     expect(soonEl.style.color).toBe('var(--warn-ink)');
     expect(laterEl.style.color).toBe('var(--ink-3)');
     expect(screen.getByTestId('meta-account-3')).toHaveTextContent('Never expires');
+  });
+
+  it('shows the saved custom conversion IDs and Save sends both', async () => {
+    svc.getAccounts.mockResolvedValue([account({ id: 7, confirmedConversionId: '111222', deliveredConversionId: null })]);
+    svc.setConversionIds.mockResolvedValue({ confirmedConversionId: '111222', deliveredConversionId: '333444' });
+    renderCard();
+    const dlg = await openModal();
+    const confirmed = within(dlg).getByLabelText('OrderConfirmed custom conversion ID') as HTMLInputElement;
+    const delivered = within(dlg).getByLabelText('OrderDelivered custom conversion ID') as HTMLInputElement;
+    expect(confirmed.value).toBe('111222');
+    expect(delivered.value).toBe('');
+    expect(within(dlg).getByText(/From Events Manager > Custom conversions/)).toBeInTheDocument();
+    fireEvent.change(delivered, { target: { value: '333444' } });
+    fireEvent.click(within(dlg).getByRole('button', { name: /^Save$/ }));
+    await waitFor(() => expect(svc.setConversionIds).toHaveBeenCalledWith(7, '111222', '333444'));
   });
 });

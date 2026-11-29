@@ -402,6 +402,14 @@ describe('OrderService (extended branch coverage)', () => {
         ...mockOrder,
         status: 'delivered' as OrderStatus,
       }] as any);
+      await expect(orderService.deleteOrder(1)).rejects.toMatchObject({ statusCode: 409, message: 'Delivered and returned orders cannot be deleted.' });
+    });
+
+    it('throws 409 with the cancel-or-return text for an out-for-delivery order', async () => {
+      (prismaMock.order.findMany as any).mockResolvedValue([{
+        ...mockOrder,
+        status: 'out_for_delivery' as OrderStatus,
+      }] as any);
       await expect(orderService.deleteOrder(1)).rejects.toMatchObject({ statusCode: 409, message: 'Cancel or return the order first.' });
     });
   });

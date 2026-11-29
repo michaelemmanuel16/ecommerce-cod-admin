@@ -53,6 +53,10 @@ export const publicOrigin = (): string => {
 export const formUrl = (slug: string, origin: string = publicOrigin()): string =>
   `${origin}/form/${slug}`;
 
+/**
+ * The iframe snippet also forwards the host page's ad data (fbclid, utm_*, page URL as `src_url`, `_fbp` / `_fbc`
+ * cookies) in the iframe URL, so the order keeps its ad source. The checkout page reads them (utils/pixelTracking).
+ */
 export const buildEmbedSnippet = (
   form: EmbedSnippetForm,
   origin: string = publicOrigin()
@@ -68,7 +72,22 @@ export const buildEmbedSnippet = (
 <script>
   (function() {
     var iframe = document.createElement('iframe');
-    iframe.src = '${url}';
+    // Pass the host page's ad data to the checkout: fbclid, utm_*, its URL (src_url) and its _fbp / _fbc cookies.
+    var params = new URLSearchParams();
+    var hostParams = new URLSearchParams(window.location.search);
+    ['fbclid', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content'].forEach(function(k) {
+      var v = hostParams.get(k);
+      if (v) params.set(k, v);
+    });
+    params.set('src_url', window.location.href);
+    document.cookie.split('; ').forEach(function(c) {
+      var i = c.indexOf('=');
+      var name = c.slice(0, i);
+      if (name === '_fbp' || name === '_fbc') {
+        try { params.set(name, decodeURIComponent(c.slice(i + 1))); } catch (err) {}
+      }
+    });
+    iframe.src = '${url}?' + params.toString();
     iframe.title = '${title}';
     iframe.style.width = '100%';
     iframe.style.minHeight = '800px';

@@ -1,0 +1,181 @@
+<title>M5 Sprint Plan</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Serif:wght@500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one reading column, ledger-style tables, a "what I need from you" box at the end (same as the M4 plan) */
+:root{
+  --bg:#f6f7f5; --surface:#ffffff; --fg:#1d2321; --muted:#5b6662; --line:#d9dfdc;
+  --accent:#1f6b52; --accent-soft:#e3f0ea; --warn:#9a5b00; --warn-soft:#fbf0dc;
+  --display:"IBM Plex Serif",Georgia,serif; --body:"IBM Plex Sans",system-ui,sans-serif; --mono:"IBM Plex Mono",ui-monospace,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#141917; --surface:#1b211f; --fg:#e4e9e6; --muted:#9aa6a1; --line:#2d3633;
+  --accent:#6cc3a0; --accent-soft:#1e3229; --warn:#e5b25d; --warn-soft:#3a2d16; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#141917; --surface:#1b211f; --fg:#e4e9e6; --muted:#9aa6a1; --line:#2d3633;
+  --accent:#6cc3a0; --accent-soft:#1e3229; --warn:#e5b25d; --warn-soft:#3a2d16; color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font-family:var(--body);font-size:15px;line-height:1.55;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:32px 64px}
+main{max-width:980px;margin:0 auto;display:flex;flex-direction:column;gap:36px}
+section,header{min-width:0}
+h1,h2{font-family:var(--display);text-wrap:balance;margin:0}
+h1{font-size:2rem;line-height:1.2}
+h2{font-size:1.3rem;margin-bottom:10px}
+p{margin:0 0 10px;max-width:68ch}
+.eyebrow{font-family:var(--mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-top:16px}
+.fact{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:12px 14px}
+.fact b{display:block;font-family:var(--mono);font-size:1.25rem;font-variant-numeric:tabular-nums}
+.fact span{color:var(--muted);font-size:13px}
+.tbl{overflow-x:auto;background:var(--surface);border:1px solid var(--line);border-radius:6px}
+table{border-collapse:collapse;width:100%;min-width:640px}
+th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid var(--line)}
+th{font-size:12px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);font-weight:600}
+tr:last-child td{border-bottom:0}
+td.id,td.num{font-family:var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+.pill{display:inline-block;font-size:12px;padding:1px 8px;border-radius:99px;background:var(--accent-soft);color:var(--accent);font-weight:500}
+.pill.w{background:var(--warn-soft);color:var(--warn)}
+ol,ul{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:6px;max-width:72ch}
+.ask{background:var(--accent-soft);border:1px solid var(--accent);border-radius:6px;padding:18px 20px}
+.ask h2{color:var(--accent)}
+.note{background:var(--warn-soft);border-left:3px solid var(--warn);padding:12px 14px;border-radius:4px;max-width:72ch}
+code{font-family:var(--mono);font-size:.9em}
+</style>
+
+<main>
+<header>
+  <div class="eyebrow">CodAdmin rebuild · Milestone M5 · Settlement and finance</div>
+  <h1>M5 sprint plan for approval</h1>
+  <p style="margin-top:10px">M5 makes Finance show the true unpaid cash. Each delivery fee is booked one time only. When an outside agent records a partner payout, the app matches it to the orders with no hand step. One payout form pays rep commission and rewards. The Finance pages are rebuilt.</p>
+  <div class="facts">
+    <div class="fact"><b>9 issues</b><span>COD-47 to COD-55</span></div>
+    <div class="fact"><b>41 tasks</b><span>from docs/plan/M5.md</span></div>
+    <div class="fact"><b>~239 h</b><span>likely builder hours (~319 h with buffer)</span></div>
+    <div class="fact"><b>1 branch, 1 PR</b><span>feature/m5-settlement-and-finance → develop</span></div>
+  </div>
+</header>
+
+<section>
+  <h2>Ready to start</h2>
+  <ul>
+    <li><code>develop</code> is at <code>aa5c701</code> (the M4 merge) and matches GitHub.</li>
+    <li>M5 needs M0, M1, M2, M3b and M4. All five are merged.</li>
+    <li><code>FeeRule</code> and <code>Finding</code> already exist from M1. <code>DeliveryPartnerProfile</code> and <code>StockLocation</code> exist from M4. M5 extends them.</li>
+    <li>The Finance mockup is at <code>docs/mockups/v2/finance.html</code>.</li>
+  </ul>
+</section>
+
+<section>
+  <h2>The queue</h2>
+  <p>Backend comes first, then the pages, then the milestone tests. COD-52 and COD-54 are split over two lanes (see below). An issue goes to Done only when all its tasks are merged.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>#</th><th>Issue</th><th>What it builds</th><th>Tasks</th><th>Hours</th></tr></thead>
+    <tbody>
+      <tr><td class="num">1</td><td class="id">COD-47</td><td>New settlement and commission tables. New accounts 2040, 2050, 3010, 5070, 5080 for each store. Accounts 1020 and 5040 set to inactive. The <code>Payout</code> table reshaped with no data loss.</td><td class="id">T02–T04</td><td class="num">14</td></tr>
+      <tr><td class="num">2</td><td class="id">COD-48</td><td>One fee rule per partner (delivered, failed, returned). The fee is stamped on the order once, inside the order status flow. One 5070 expense per outcome. One cash account (1015) for cash that partners hold, so 1010 never goes up twice.</td><td class="id">T05–T07</td><td class="num">20</td></tr>
+      <tr><td class="num">3</td><td class="id">COD-49</td><td>Findings list, assign and resolve. One "record partner payout" action (API and MCP tool, any partner). Auto-match to orders, auto-reconcile, one deposit for the net amount. Manual payout to the oldest unpaid orders. Partner CSV import.</td><td class="id">T08, T10–T12, T17</td><td class="num">30</td></tr>
+      <tr><td class="num">4</td><td class="id">COD-50</td><td>Verify and reconcile a deposit in one step. Reject needs a reason. Aging buckets 0-3, 4-7, 8-14, 15+ days for each store. "Unpaid by agent" tab on Orders.</td><td class="id">T13–T15</td><td class="num">16</td></tr>
+      <tr><td class="num">5</td><td class="id">COD-51</td><td>Commission posts to 5050 and 2020. A return reverses it. Backfill of old unpaid commission. One payout service for reps (commission, upsell, target reward).</td><td class="id">T18–T19</td><td class="num">13</td></tr>
+      <tr><td class="num">6</td><td class="id">COD-52</td><td>Overview tiles service, monthly P&L with the Aug and Sep note, balance sheet, profit by product, cash flow fix, expenses service, journal and exports. Backfill of the 1,321 old draft collections (dry run on a copy).</td><td class="id">T24–T30</td><td class="num">49</td></tr>
+      <tr><td class="num">7</td><td class="id">COD-53</td><td>Fee rule screen, Finance Overview page, Findings page, Agent collections page, manual payout modal.</td><td class="id">T32, T34–T37</td><td class="num">30</td></tr>
+      <tr><td class="num">8</td><td class="id">COD-54</td><td>One payout form and Rep commissions tab. Expenses, Statements, Cash flow, chart of accounts and ledger pages. Reports "Products and profit" tab. Old Finance code removed.</td><td class="id">T38–T42, T44–T45</td><td class="num">41</td></tr>
+      <tr><td class="num">9</td><td class="id">COD-55</td><td>Worked-example tests, two-tenant and replay tests, full checks, browser check, your review.</td><td class="id">T46–T51</td><td class="num">26</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section>
+  <h2>Parallel lanes</h2>
+  <p>Up to 3 builder agents work at the same time, the same as M4. A lane starts a task only when the tasks it depends on are merged.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>Wave</th><th>Lane A (money backend)</th><th>Lane B (commission and payouts)</th><th>Lane C (expenses, ledger, pages)</th></tr></thead>
+    <tbody>
+      <tr><td class="num">1</td><td>COD-47: all schema and account changes (T02, T03, T04)</td><td>Waits</td><td>Waits</td></tr>
+      <tr><td class="num">2</td><td>COD-48 fee rules, fee posting, cash chain. Then COD-49 Findings, payouts, matching.</td><td>COD-51 commission posting and payout service</td><td>COD-52 part 1: expenses service (T28), journal and exports (T29). Then their pages: Expenses (T39), chart of accounts and ledger (T42).</td></tr>
+      <tr><td class="num">3</td><td>COD-50 collections and aging. Then COD-52 part 2: Overview service, P&L, profit by product, cash flow, backfill (T24–T27, T30).</td><td>Payout form (T38), fee rule screen (T32), manual payout modal (T37)</td><td>Agent collections page (T36)</td></tr>
+      <tr><td class="num">4</td><td>Waits, or helps with test fixtures</td><td>Finance Overview (T34), Findings page (T35)</td><td>Statements (T40), Cash flow (T41), Reports tab (T44), then old code cleanup (T45)</td></tr>
+      <tr><td class="num">5</td><td colspan="3">COD-55 milestone tests, checks and review. One lane only, because it tests everything together.</td></tr>
+    </tbody>
+  </table></div>
+  <p style="margin-top:12px"><b>How I stop the lanes from clashing (same rules as M4):</b></p>
+  <ul>
+    <li>Each lane has its own git worktree, its own branch and its own test database (<code>ecommerce_cod_test_a/b/c</code>).</li>
+    <li>Only Lane A changes <code>schema.prisma</code> and adds migrations. Two tasks in other lanes may need data changes: the old expense category mapping (T28) and the deposit status change (T13, already in Lane A). If T28 needs a migration file, Lane A writes it.</li>
+    <li>Lanes do not edit shared docs, CHANGELOG or Linear. I do that on the milestone branch.</li>
+    <li>I merge each finished task group into <code>feature/m5-settlement-and-finance</code> one at a time. After each merge I run all checks again on the joined code.</li>
+    <li>The Finance routes, sidebar and permission list are the shared files where conflicts can happen. I fix those myself during the merge.</li>
+    <li>I run browser checks one at a time on the joined branch.</li>
+  </ul>
+  <div class="note" style="margin-top:14px">The critical path is 74 hours on one line (T02, T05, T06, T07, T11, T14, T24, T34, then the close-out). Lane A carries most of it. Lanes B and C shorten the calendar time. They do not make the total work smaller.</div>
+</section>
+
+<section>
+  <h2>How I run each issue</h2>
+  <ol>
+    <li>I check the tasks against the code and write a build spec.</li>
+    <li>The builder agent writes the code and the tests.</li>
+    <li>I read the whole diff myself.</li>
+    <li>I run <code>/simplify</code> and the builder fixes the valid findings.</li>
+    <li>I run every check myself: backend build, lint, unit tests, integration tests; frontend build, lint, vitest; workflow validation.</li>
+    <li>For pages, I test in the browser on the fixture data and take screenshots in light and dark mode. For backend-only work (COD-47 to COD-52), I check the API answers against the fixture numbers.</li>
+    <li>If a check fails, the builder fixes it and I run all checks again.</li>
+    <li>When all pass: I commit the docs and changelog, set the Linear issue to Done with a comment, and push the branch as a backup. A branch push deploys nothing.</li>
+  </ol>
+</section>
+
+<section>
+  <h2>How I close the milestone</h2>
+  <ol>
+    <li>I run <code>/cso</code> (security audit) on the full M5 diff. The payout action takes input from outside agents, so it gets a close look.</li>
+    <li>I run <code>/qa</code> on the local app only. It fixes M5 bugs. Older bugs become Backlog tickets.</li>
+    <li>I fix all critical and high findings. Medium and low findings become Backlog tickets.</li>
+    <li>I show you the findings table.</li>
+    <li>I open the PR to <code>develop</code> and wait for CI to pass.</li>
+    <li>I stop. I do not merge without your OK.</li>
+  </ol>
+</section>
+
+<section>
+  <h2>Safety rules I keep</h2>
+  <ul>
+    <li>No change to production. The backfill of the 1,321 draft collections (T30) runs only on a copy, in dry-run mode first. Running it on production is a separate step that needs your OK.</li>
+    <li>August and September ledger rows are not changed (decision D5). A test checks this.</li>
+    <li>The fee is stamped inside the order status flow. Then every path books it: the screen, the agent app, MCP and import.</li>
+    <li>Payout, fee and commission posting can be sent twice with no change. A replay test proves this for each one.</li>
+    <li>Every new table is scoped by store. A test proves store B never sees store A's money data.</li>
+    <li>Every number in the plan's "Done when" list is checked in a test. Examples: Kofi's fee GH₵25 booked once, account 1020 stays at 0, Adwoa owed GH₵2,034, Nana GH₵134, October margin about -16%.</li>
+    <li>I hand-migrate the test databases after each new migration. Jest runs with <code>--forceExit</code> and a time limit.</li>
+  </ul>
+  <div class="note" style="margin-top:14px">I cannot promise zero bugs. I can promise this: every issue passes tests built on the real worked examples, a second review, a security audit, a QA pass and a browser check before you see the PR.</div>
+</section>
+
+<section>
+  <h2>Decisions with suggested defaults</h2>
+  <p>The plan lists these as "decide at task time". I will use the default unless you change it.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>Question</th><th>Default</th><th></th></tr></thead>
+    <tbody>
+      <tr><td>One cash account for bank and MoMo, or two?</td><td>Keep one (1010) and rename it "Cash at bank and MoMo"</td><td><span class="pill w">your call</span></td></tr>
+      <tr><td>How much to raise the backend test coverage gate</td><td>Lines from 37% to 45%. Branches from 25% to 35%.</td><td><span class="pill w">your call</span></td></tr>
+      <tr><td>Return fee for each partner</td><td>0 until you enter it on the fee rule screen</td><td><span class="pill w">your call</span></td></tr>
+      <tr><td>How a payout line finds its order</td><td>Order ID first, then reference, then phone and amount</td><td><span class="pill">default</span></td></tr>
+      <tr><td>Charge difference that opens a Finding</td><td>5%</td><td><span class="pill">default</span></td></tr>
+      <tr><td>Ad spend used for cash runway</td><td>Average of the last 7 days</td><td><span class="pill">default</span></td></tr>
+      <tr><td>Old cost-of-goods expense rows</td><td>Check production categories first, map them to Other, print the list</td><td><span class="pill">default</span></td></tr>
+      <tr><td>A store already has an account with a new code (2040, 2050, 3010, 5070, 5080)</td><td>The migration stops and lists the clash</td><td><span class="pill">default</span></td></tr>
+      <tr><td>Days to pay when a partner has none</td><td>Settings default, then 8 days</td><td><span class="pill">default</span></td></tr>
+      <tr><td>Partner CSV columns</td><td>Phone, order number, status, date</td><td><span class="pill">default</span></td></tr>
+      <tr><td>Ledger export size that runs in the background</td><td>Above 50,000 lines</td><td><span class="pill">default</span></td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section class="ask">
+  <h2>What I need from you</h2>
+  <ol>
+    <li><b>Approve the plan</b> above, or tell me what to change.</li>
+    <li><b>Confirm the M4 setup</b>: mode A (I approve each issue after all checks and a browser check), up to 3 parallel lanes, and I stop before the merge. You already said yes to this. I list it here so the record is complete.</li>
+    <li><b>Confirm the three "your call" defaults</b>: one cash account 1010, coverage gate 45% and 35%, return fee 0 until you enter it.</li>
+  </ol>
+</section>
+</main>

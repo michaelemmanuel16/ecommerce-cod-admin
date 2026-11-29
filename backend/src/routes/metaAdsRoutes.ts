@@ -3,7 +3,7 @@ import rateLimit from 'express-rate-limit';
 import { param } from 'express-validator';
 import { authenticate, requireResourcePermission } from '../middleware/auth';
 import { validate } from '../middleware/validation';
-import { initiate, pickList, pickSave, list, toggle, remove, refresh } from '../controllers/metaAdsController';
+import { initiate, pickList, pickSave, list, toggle, setConversions, remove, refresh } from '../controllers/metaAdsController';
 
 const router = Router();
 
@@ -26,6 +26,7 @@ router.get('/oauth/pick/:pickId', authenticate, canUpdate, pickList);
 router.post('/oauth/pick/:pickId', authenticate, canUpdate, pickSave);
 router.get('/accounts', authenticate, canView, list);
 router.patch('/accounts/:id', authenticate, canUpdate, toggle);
+router.patch('/accounts/:id/conversions', authenticate, canUpdate, setConversions);
 router.delete('/accounts/:id', authenticate, canUpdate, remove);
 router.post('/accounts/:id/refresh', authenticate, canUpdate, [param('id').isInt({ min: 1 }).toInt()], validate, refreshLimiter, refresh);
 

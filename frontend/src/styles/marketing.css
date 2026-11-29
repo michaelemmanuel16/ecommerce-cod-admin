@@ -48,6 +48,20 @@
 .v2 .mkt .note{padding:12px 20px 18px;color:var(--ink-2);font-size:13px}
 .v2 .mkt .ct select{max-width:220px}
 
+/* new (M8b-T11): campaign > ad set > ad drill-down, from docs/mockups/v2/marketing-ads.html */
+.v2 .mkt .chevbtn{background:none;border:0;cursor:pointer;color:var(--ink-3);padding:2px;display:inline-grid;place-items:center;vertical-align:middle;margin-right:4px;border-radius:6px}
+.v2 .mkt .chevbtn:hover{color:var(--ink)}
+.v2 .mkt .chevbtn:focus-visible{outline:2px solid var(--pine);outline-offset:2px}
+.v2 .mkt .chevbtn svg{width:16px;height:16px;transition:transform .15s}
+.v2 .mkt .chevbtn[aria-expanded="true"] svg{transform:rotate(90deg)}
+.v2 .mkt .dt .spacer{display:inline-block;width:24px}
+.v2 .mkt .dt tr.l1 td:first-child{padding-left:44px}
+.v2 .mkt .dt tr.l2 td:first-child{padding-left:72px}
+.v2 .mkt .dt tr.l1 td{background:var(--hover)}
+.v2 .mkt .dt tr.l2 td{background:color-mix(in srgb,var(--hover) 55%,transparent)}
+.v2 .mkt .dt tr.unat td{color:var(--ink-2);font-style:italic}
+.v2 .mkt .metanote{padding-bottom:0}
+
 /* new: a button that reads as a link or a chip, so a table cell can open the mapping dialog */
 .v2 .linkbtn{font:inherit;font-weight:600;color:var(--pine);text-decoration:underline;text-underline-offset:2px;padding:0;text-align:left}
 .v2 .linkbtn:focus-visible,.v2 .chipbtn:focus-visible{outline:2px solid var(--pine);outline-offset:2px;border-radius:8px}

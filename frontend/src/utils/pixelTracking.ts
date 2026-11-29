@@ -159,15 +159,86 @@ function readCookie(name: string): string | undefined {
   return match ? decodeURIComponent(match[1]) : undefined;
 }
 
+/** Ad data from the ad click, sent with the order (M8b). Every value is text the server clamps and checks. */
+export interface CheckoutAttribution {
+  utmSource?: string;
+  utmMedium?: string;
+  utmCampaign?: string;
+  utmTerm?: string;
+  utmContent?: string;
+  fbclid?: string;
+  eventSourceUrl?: string;
+}
+
+const ATTRIBUTION_STORAGE_KEY = 'codadmin_attribution';
+
+// The URL parameter that carries each stored value. The embed snippet puts the host page's values in the same
+// parameters of the iframe URL, so one read covers the hosted page and the iframe.
+const ATTRIBUTION_URL_KEYS = {
+  utmSource: 'utm_source',
+  utmMedium: 'utm_medium',
+  utmCampaign: 'utm_campaign',
+  utmTerm: 'utm_term',
+  utmContent: 'utm_content',
+  fbclid: 'fbclid',
+} as const;
+
+type StoredAttribution = Partial<Record<keyof typeof ATTRIBUTION_URL_KEYS, string>>;
+
+function readStoredAttribution(): StoredAttribution {
+  try {
+    const raw = window.sessionStorage.getItem(ATTRIBUTION_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : null;
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function isHttpUrl(value: string | null): value is string {
+  if (!value) return false;
+  try {
+    const u = new URL(value);
+    return u.protocol === 'http:' || u.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+// fbclid and utm_* from the page URL, kept in sessionStorage for the visit so a later step on the same visit (or a
+// reload without the query) still has them. A value in the URL replaces the stored one. Works without storage.
+// eventSourceUrl is the page URL, or the host page's URL (`src_url`) when the checkout runs in an embed iframe.
+export function getAttribution(): CheckoutAttribution {
+  const params = new URLSearchParams(window.location.search);
+  const current: StoredAttribution = {};
+  for (const [name, key] of Object.entries(ATTRIBUTION_URL_KEYS)) {
+    const value = params.get(key)?.trim();
+    if (value) current[name as keyof StoredAttribution] = value;
+  }
+  const merged = { ...readStoredAttribution(), ...current };
+  if (Object.keys(current).length > 0) {
+    try {
+      window.sessionStorage.setItem(ATTRIBUTION_STORAGE_KEY, JSON.stringify(merged));
+    } catch {
+      /* storage blocked: the values still go with this order */
+    }
+  }
+  const srcUrl = params.get('src_url');
+  return { ...merged, eventSourceUrl: isHttpUrl(srcUrl) ? srcUrl : window.location.href };
+}
+
 // Meta click identifiers for server-side (CAPI) matching. `_fbp` is set by
 // fbevents.js; `_fbc` is derived from the `fbclid` URL param. When fbevents.js is
 // blocked (common in the FB in-app browser) `_fbc` won't exist, so we reconstruct
-// it from `fbclid` in Meta's canonical `fb.1.<ts>.<fbclid>` form.
+// it from `fbclid` in Meta's canonical `fb.1.<ts>.<fbclid>` form. In an embed iframe
+// the host page's cookies arrive as `_fbp` / `_fbc` URL parameters and are used when
+// the checkout's own cookies are missing.
 export function getFbCookies(): { fbp?: string; fbc?: string } {
-  const fbp = readCookie('_fbp');
-  let fbc = readCookie('_fbc');
+  const params = new URLSearchParams(window.location.search);
+  const fbp = readCookie('_fbp') || params.get('_fbp') || undefined;
+  let fbc = readCookie('_fbc') || params.get('_fbc') || undefined;
   if (!fbc) {
-    const fbclid = new URLSearchParams(window.location.search).get('fbclid');
+    const fbclid = getAttribution().fbclid;
     if (fbclid) fbc = `fb.1.${Date.now()}.${fbclid}`;
   }
   const result: { fbp?: string; fbc?: string } = {};
@@ -227,7 +298,7 @@ export function fireInitiateCheckoutWithCapi(
 ): void {
   const eventId = trackInitiateCheckout(config);
   if (!eventId || !config.facebookPixelId) return;
-  void sendCapi({ eventId, eventSourceUrl: window.location.href, ...getFbCookies() }).catch(() => {
+  void sendCapi({ eventId, eventSourceUrl: getAttribution().eventSourceUrl ?? window.location.href, ...getFbCookies() }).catch(() => {
     /* tracking is best-effort — never disrupt checkout */
   });
 }

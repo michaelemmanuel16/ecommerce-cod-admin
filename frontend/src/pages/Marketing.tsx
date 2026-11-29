@@ -95,7 +95,7 @@ export function Marketing() {
       <Part name="Products" block={products} height={160}>{(rows) => <ProductsCard rows={rows} rangeText={label} />}</Part>
       {unmapped.data && <UnmappedStrip unmapped={unmapped.data} onMap={canMap ? () => setMapping(stripTargets(unmapped.data!)) : undefined} />}
       <Part name="Campaigns" block={campaigns} height={260}>
-        {(c) => <CampaignsCard rows={c.campaigns} totals={c.totals} rangeText={label} onMap={canMap ? (r) => setMapping([rowTarget(r)]) : undefined} />}
+        {(c) => <CampaignsCard rows={c.campaigns} totals={c.totals} unattributed={c.unattributed} statusSource={c.statusSource} rangeText={label} onMap={canMap ? (r) => setMapping([rowTarget(r)]) : undefined} />}
       </Part>
       <Part name="Daily spend vs orders" block={daily} height={380}>{(d) => <DailyCard daily={d} />}</Part>
       {mapping && <MappingDialog targets={mapping} onClose={() => setMapping(null)} onSaved={refreshAfterMapping} />}

@@ -545,4 +545,164 @@ describe('WebhookService', () => {
       expect(result.pagination.pages).toBe(1);
     });
   });
+
+  describe('tracking form (COD-200)', () => {
+    const baseCreate = {
+      name: 'Goshop', url: 'https://example.com/webhook', secret: 'secret-key-1234567890',
+      fieldMapping: { customerPhone: 'phone_number' },
+    };
+    const formRow = { id: 7, name: 'Main form', pixelConfig: { facebookPixelId: '123456789', metaCapiAccessToken: 'SECRET-TOKEN' } };
+
+    it('rejects a form that is not in the current tenant with 400', async () => {
+      // the tenant extension scopes findFirst, so another tenant's form id finds nothing
+      prismaMock.checkoutForm.findFirst.mockResolvedValue(null);
+      prismaMock.webhookConfig.findUnique.mockResolvedValue({ id: 1, secret: 'x'.repeat(16), headers: {} } as any);
+
+      await expect(webhookService.createWebhook({ ...baseCreate, trackingFormId: 99 }))
+        .rejects.toMatchObject({ statusCode: 400, message: 'Checkout form not found' });
+      await expect(webhookService.updateWebhook(1, { trackingFormId: 99 }))
+        .rejects.toMatchObject({ statusCode: 400, message: 'Checkout form not found' });
+      expect(prismaMock.webhookConfig.create).not.toHaveBeenCalled();
+      expect(prismaMock.webhookConfig.update).not.toHaveBeenCalled();
+    });
+
+    it('rejects a trackingFormId that is not a number or null', async () => {
+      prismaMock.webhookConfig.findUnique.mockResolvedValue({ id: 1, secret: 'x'.repeat(16), headers: {} } as any);
+      await expect(webhookService.updateWebhook(1, { trackingFormId: '7' as any }))
+        .rejects.toMatchObject({ statusCode: 400, errorCode: 'INVALID_TRACKING_FORM' });
+    });
+
+    it('saves a form of this tenant on create', async () => {
+      prismaMock.checkoutForm.findFirst.mockResolvedValue({ id: 7 } as any);
+      prismaMock.webhookConfig.create.mockResolvedValue({ id: 1, ...baseCreate, trackingFormId: 7, trackingForm: formRow } as any);
+
+      await webhookService.createWebhook({ ...baseCreate, trackingFormId: 7 });
+
+      expect(prismaMock.checkoutForm.findFirst).toHaveBeenCalledWith({ where: { id: 7 }, select: { id: true } });
+      expect((prismaMock.webhookConfig.create.mock.calls[0][0] as any).data.trackingFormId).toBe(7);
+    });
+
+    it('null clears the link on update without a form lookup', async () => {
+      prismaMock.webhookConfig.findUnique.mockResolvedValue({ id: 1, secret: 'x'.repeat(16), headers: {} } as any);
+      prismaMock.webhookConfig.update.mockResolvedValue({ id: 1, secret: 'x'.repeat(16), headers: {}, trackingFormId: null, trackingForm: null } as any);
+
+      const result = await webhookService.updateWebhook(1, { trackingFormId: null });
+
+      expect((prismaMock.webhookConfig.update.mock.calls[0][0] as any).data.trackingFormId).toBeNull();
+      expect(prismaMock.checkoutForm.findFirst).not.toHaveBeenCalled();
+      expect(result.trackingForm).toBeNull();
+    });
+
+    it('leaves the link alone when trackingFormId is not sent', async () => {
+      prismaMock.webhookConfig.findUnique.mockResolvedValue({ id: 1, secret: 'x'.repeat(16), headers: {} } as any);
+      prismaMock.webhookConfig.update.mockResolvedValue({ id: 1, secret: 'x'.repeat(16), headers: {}, trackingForm: null } as any);
+
+      await webhookService.updateWebhook(1, { name: 'Renamed' });
+
+      expect((prismaMock.webhookConfig.update.mock.calls[0][0] as any).data).not.toHaveProperty('trackingFormId');
+    });
+
+    it('reads return id, name and pixel id, never the token', async () => {
+      const row = { id: 1, secret: 'x'.repeat(16), headers: {}, trackingFormId: 7, trackingForm: formRow };
+      prismaMock.webhookConfig.findMany.mockResolvedValue([row] as any);
+      prismaMock.webhookConfig.findUnique.mockResolvedValue(row as any);
+
+      const list = await webhookService.getAllWebhooks();
+      const one = await webhookService.getWebhookById(1);
+
+      for (const w of [list[0], one]) {
+        expect(w.trackingForm).toEqual({ id: 7, name: 'Main form', facebookPixelId: '123456789' });
+        expect(JSON.stringify(w)).not.toContain('SECRET-TOKEN');
+      }
+      // the query selects only id, name and pixelConfig of the form
+      expect((prismaMock.webhookConfig.findMany.mock.calls[0][0] as any).include.trackingForm)
+        .toEqual({ select: { id: true, name: true, pixelConfig: true } });
+    });
+
+    it('shows a null pixel id when the form has no pixel set', async () => {
+      const row = { id: 1, secret: 'x'.repeat(16), headers: {}, trackingForm: { id: 8, name: 'Bare', pixelConfig: null } };
+      prismaMock.webhookConfig.findUnique.mockResolvedValue(row as any);
+
+      const one = await webhookService.getWebhookById(1);
+
+      expect(one.trackingForm).toEqual({ id: 8, name: 'Bare', facebookPixelId: null });
+    });
+  });
+});
+
+describe('WebhookService ad data capture (M8b)', () => {
+  const webhookService = new WebhookService();
+  const baseConfig = {
+    id: 42,
+    tenantId: 'tenant-1',
+    name: 'Store',
+    apiKey: 'test-api-key',
+    isActive: true,
+    fieldMapping: { customerPhone: 'customer_phone', deliveryAddress: 'address', totalAmount: 'amount' } as Record<string, string>,
+  };
+  const buyerBody = { customer_phone: '+1234567890', address: '1 Main St', amount: 100 };
+
+  const run = async (
+    body: Record<string, unknown>,
+    fieldMapping: Record<string, string> = baseConfig.fieldMapping,
+    headers: Record<string, string> = { 'content-type': 'application/json' },
+  ) => {
+    (orderService.createOrder as any).mockResolvedValue({ id: 1 });
+    prismaMock.webhookLog.create.mockResolvedValue({ id: 'log-1' } as any);
+    prismaMock.webhookConfig.findFirst.mockResolvedValue({ ...baseConfig, fieldMapping } as any);
+    prismaMock.webhookLog.update.mockResolvedValue({} as any);
+    prismaMock.customer.findMany.mockResolvedValue([{ id: 7, phoneNumber: '+1234567890' } as any]);
+    prismaMock.order.count.mockResolvedValue(0);
+    const result = await webhookService.processWebhook({
+      apiKey: 'test-api-key', body, headers, endpoint: '/api/webhooks/receive', method: 'POST',
+    } as any);
+    expect(result.results.failed).toBe(0);
+    return (orderService.createOrder as any).mock.calls[0][0];
+  };
+
+  it('reads ad keys from the mapped data first', async () => {
+    const call = await run(
+      { ...buyerBody, my_campaign: 'camp-mapped', utm_campaign: 'camp-raw', pixel_cookie: 'fb.1.1.9' },
+      { ...baseConfig.fieldMapping, utmCampaign: 'my_campaign', fbp: 'pixel_cookie' },
+    );
+    expect(call.attribution.utmCampaign).toBe('camp-mapped');
+    expect(call.attribution.fbp).toBe('fb.1.1.9');
+  });
+
+  it('falls back to the raw payload keys', async () => {
+    const call = await run({
+      ...buyerBody, fbc: 'fb.1.5.abc', fbp: 'fb.1.5.def', fbclid: 'click1',
+      utm_source: 'meta', utm_medium: 'paid', utm_campaign: '120247881731110375', utm_term: '120247881731110376', utm_content: '120247881731110377',
+      client_ip: '41.66.1.2', client_user_agent: 'Mozilla/5.0 buyer', event_source_url: 'https://shop.example.com/p',
+    });
+    expect(call.attribution).toEqual({
+      fbc: 'fb.1.5.abc', fbp: 'fb.1.5.def', fbclid: 'click1',
+      utmSource: 'meta', utmMedium: 'paid', utmCampaign: '120247881731110375', utmTerm: '120247881731110376', utmContent: '120247881731110377',
+      clientIp: '41.66.1.2', clientUserAgent: 'Mozilla/5.0 buyer', eventSourceUrl: 'https://shop.example.com/p',
+    });
+  });
+
+  it('saves the webhook config id on the order', async () => {
+    const call = await run(buyerBody);
+    expect(call.webhook.webhookConfigId).toBe(42);
+  });
+
+  it("never uses the HTTP request's own IP or user agent", async () => {
+    const call = await run(buyerBody, baseConfig.fieldMapping, {
+      'x-forwarded-for': '203.0.113.9', 'x-real-ip': '203.0.113.9', 'user-agent': 'WooCommerce/9.0 sender',
+    });
+    expect(call.attribution.clientIp).toBeUndefined();
+    expect(call.attribution.clientUserAgent).toBeUndefined();
+    expect(JSON.stringify(call.attribution)).not.toContain('203.0.113.9');
+    expect(JSON.stringify(call.attribution)).not.toContain('WooCommerce');
+  });
+
+  it('keeps mapped attribution keys out of the notes', async () => {
+    const call = await run(
+      { ...buyerBody, camp: 'c1', ip: '41.66.1.2', agent: 'UA', page: 'https://x.com/p', note_extra: 'keep me' },
+      { ...baseConfig.fieldMapping, utmCampaign: 'camp', clientIp: 'ip', clientUserAgent: 'agent', eventSourceUrl: 'page', buyerNote: 'note_extra' },
+    );
+    expect(call.notes).toBe('buyerNote: keep me');
+    expect(call.attribution).toMatchObject({ utmCampaign: 'c1', clientIp: '41.66.1.2', clientUserAgent: 'UA', eventSourceUrl: 'https://x.com/p' });
+  });
 });
