@@ -210,36 +210,5 @@ jobs:
             echo "Running staging deployment script..."
             bash scripts/deploy-staging.sh
 
-  deploy-production:
-    name: Deploy to Production
-    runs-on: ubuntu-latest
-    needs: build-docker
-    if: github.ref == 'refs/heads/main'
-    environment:
-      name: production
-      url: https://codadminpro.com
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Deploy to production
-        uses: appleboy/ssh-action@55dabf81b49d4120609345970c91507e2d734799 # v1.0.0
-        with:
-          host: ${{ secrets.DEPLOY_HOST }}
-          username: ${{ secrets.DEPLOY_USER }}
-          key: ${{ secrets.DEPLOY_SSH_KEY }}
-          script: |
-            cd ${{ secrets.DEPLOY_PATH }}
-            echo "Pulling latest deployment scripts from GitHub..."
-            git fetch origin
-            git reset --hard origin/main
-            export META_APP_ID="${{ secrets.META_APP_ID }}"
-            export META_APP_SECRET="${{ secrets.META_APP_SECRET }}"
-            export META_ADS_CONFIG_ID="${{ secrets.META_ADS_CONFIG_ID }}"
-            export ARKESEL_CALLBACK_TOKEN="${{ secrets.ARKESEL_CALLBACK_TOKEN }}"
-            export PROVIDER_ENCRYPTION_KEY="${{ secrets.PROVIDER_ENCRYPTION_KEY }}"
-            export WHATSAPP_APP_SECRET="${{ secrets.WHATSAPP_APP_SECRET }}"
-            export VITE_SENTRY_DSN="${{ secrets.FRONTEND_SENTRY_DSN }}"
-            echo "Running deployment script..."
-            bash scripts/deploy-github-actions.sh
+  # Production deploys live in deploy-production.yml: one deploy per push to main,
+  # after BOTH this workflow and the other CI workflow have passed.

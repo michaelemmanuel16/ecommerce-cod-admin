@@ -18,6 +18,8 @@ COMPOSE_FILE="docker-compose.prod.yml"
 BACKUP_SCRIPT="./scripts/backup-database.sh"
 HEALTH_CHECK_TIMEOUT=30
 ROLLBACK_ENABLED=true
+BACKEND_IMAGE_REPO="ghcr.io/michaelemmanuel16/ecommerce-cod-admin/backend"
+FRONTEND_IMAGE_REPO="ghcr.io/michaelemmanuel16/ecommerce-cod-admin/frontend"
 
 echo -e "${BLUE}╔═══════════════════════════════════════════════════════════════╗${NC}"
 echo -e "${BLUE}║   E-Commerce COD Admin - Automated Deployment                ║${NC}"
@@ -44,15 +46,31 @@ echo ""
 # Step 2: Backup database
 echo -e "${BLUE}[2/7] Creating database backup...${NC}"
 
-if [ -f "$BACKUP_SCRIPT" ]; then
-    if bash "$BACKUP_SCRIPT"; then
-        echo -e "${GREEN}✓ Database backup completed${NC}"
-    else
-        echo -e "${YELLOW}Warning: Backup failed, continuing with deployment${NC}"
-    fi
-else
-    echo -e "${YELLOW}Warning: Backup script not found at $BACKUP_SCRIPT${NC}"
+# A missing, failed or empty backup stops the deploy here, before any image pull
+# or migration. The restore point must exist before the database can change.
+if [ ! -f "$BACKUP_SCRIPT" ]; then
+    echo -e "${RED}Error: backup script not found at $BACKUP_SCRIPT. Stopping the deployment.${NC}"
+    exit 1
 fi
+
+BACKUP_MARKER=$(mktemp)
+BACKUP_DIR_CHECK="${BACKUP_DIR:-$(grep -hE '^BACKUP_DIR=' .env .env.production 2>/dev/null | head -1 | cut -d= -f2-)}"
+BACKUP_DIR_CHECK="${BACKUP_DIR_CHECK:-./backups}"
+
+if ! bash "$BACKUP_SCRIPT"; then
+    rm -f "$BACKUP_MARKER"
+    echo -e "${RED}Error: database backup failed. Stopping the deployment (nothing was pulled or migrated).${NC}"
+    exit 1
+fi
+
+# Belt and braces: a fresh, non-empty backup file must exist
+NEW_BACKUP=$(find "$BACKUP_DIR_CHECK" -maxdepth 1 -name 'postgres_backup_*.sql.gz' -newer "$BACKUP_MARKER" -size +0c 2>/dev/null | sort | tail -1)
+rm -f "$BACKUP_MARKER"
+if [ -z "$NEW_BACKUP" ] || [ ! -s "$NEW_BACKUP" ]; then
+    echo -e "${RED}Error: no new non-empty backup file found in $BACKUP_DIR_CHECK. Stopping the deployment.${NC}"
+    exit 1
+fi
+echo -e "${GREEN}✓ Database backup completed: $NEW_BACKUP${NC}"
 echo ""
 
 # Step 3: Store current image tags for rollback
@@ -60,6 +78,32 @@ echo -e "${BLUE}[3/7] Storing current state for rollback...${NC}"
 
 CURRENT_BACKEND_IMAGE=$(docker inspect ecommerce-cod-backend --format='{{.Image}}' 2>/dev/null || echo "")
 CURRENT_FRONTEND_IMAGE=$(docker inspect ecommerce-cod-frontend --format='{{.Image}}' 2>/dev/null || echo "")
+
+# Compose runs the :main tag, so the rollback copy must be a tag of the same
+# repo. Tag the images that run now as :rollback BEFORE the pull moves :main.
+[ -n "$CURRENT_BACKEND_IMAGE" ] && docker tag "$CURRENT_BACKEND_IMAGE" "$BACKEND_IMAGE_REPO:rollback" 2>/dev/null || true
+[ -n "$CURRENT_FRONTEND_IMAGE" ] && docker tag "$CURRENT_FRONTEND_IMAGE" "$FRONTEND_IMAGE_REPO:rollback" 2>/dev/null || true
+
+# Run the previous images again: point :main back at :rollback, then recreate.
+# Usage: rollback_services backend frontend
+rollback_services() {
+    echo -e "${YELLOW}Rolling back to the images that ran before this deploy...${NC}"
+    echo -e "${YELLOW}NOTE: a code rollback does NOT undo database migrations. If this deploy${NC}"
+    echo -e "${YELLOW}ran a migration (for example the Decimal money migration), restore the${NC}"
+    echo -e "${YELLOW}pre-deploy backup (scripts/database-restore.sh, backup path shown in step 2).${NC}"
+    for svc in "$@"; do
+        case "$svc" in
+            backend)  repo="$BACKEND_IMAGE_REPO" ;;
+            frontend) repo="$FRONTEND_IMAGE_REPO" ;;
+        esac
+        if docker image inspect "$repo:rollback" > /dev/null 2>&1; then
+            docker tag "$repo:rollback" "$repo:main"
+        else
+            echo -e "${RED}No $svc rollback image found. $svc was NOT rolled back.${NC}"
+        fi
+    done
+    docker-compose -p production -f "$COMPOSE_FILE" up -d --no-deps "$@" || true
+}
 
 echo -e "${GREEN}✓ Current state saved${NC}"
 echo ""
@@ -153,8 +197,7 @@ else
         echo -e "${RED}Error: Failed to update backend${NC}"
         if [ "$ROLLBACK_ENABLED" = true ]; then
             echo -e "${YELLOW}Initiating rollback...${NC}"
-            docker tag "$CURRENT_BACKEND_IMAGE" ecommerce-cod-backend:rollback 2>/dev/null || true
-            docker-compose -p production -f "$COMPOSE_FILE" up -d --no-deps backend
+            rollback_services backend
         fi
         exit 1
     fi
@@ -167,8 +210,7 @@ else
         echo -e "${RED}Error: Failed to update frontend${NC}"
         if [ "$ROLLBACK_ENABLED" = true ]; then
             echo -e "${YELLOW}Initiating rollback...${NC}"
-            docker tag "$CURRENT_FRONTEND_IMAGE" ecommerce-cod-frontend:rollback 2>/dev/null || true
-            docker-compose -p production -f "$COMPOSE_FILE" up -d --no-deps frontend
+            rollback_services frontend
         fi
         exit 1
     fi
@@ -210,9 +252,7 @@ if [ "$BACKEND_HEALTHY" = false ]; then
 
     if [ "$ROLLBACK_ENABLED" = true ]; then
         echo -e "${YELLOW}Initiating rollback due to failed health checks...${NC}"
-        docker tag "$CURRENT_BACKEND_IMAGE" ecommerce-cod-backend:rollback 2>/dev/null || true
-        docker tag "$CURRENT_FRONTEND_IMAGE" ecommerce-cod-frontend:rollback 2>/dev/null || true
-        docker-compose -p production -f "$COMPOSE_FILE" up -d --no-deps backend frontend
+        rollback_services backend frontend
         echo -e "${RED}Deployment failed and rolled back${NC}"
         exit 1
     else
@@ -257,9 +297,7 @@ if [ "$FRONTEND_HEALTHY" = false ]; then
 
     if [ "$ROLLBACK_ENABLED" = true ]; then
         echo -e "${YELLOW}Initiating rollback due to failed health checks...${NC}"
-        docker tag "$CURRENT_BACKEND_IMAGE" ecommerce-cod-backend:rollback 2>/dev/null || true
-        docker tag "$CURRENT_FRONTEND_IMAGE" ecommerce-cod-frontend:rollback 2>/dev/null || true
-        docker-compose -p production -f "$COMPOSE_FILE" up -d --no-deps backend frontend
+        rollback_services backend frontend
         echo -e "${RED}Deployment failed and rolled back${NC}"
         exit 1
     else

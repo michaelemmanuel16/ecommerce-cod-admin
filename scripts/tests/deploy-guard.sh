@@ -28,6 +28,11 @@ exit 0
 FAKE
 for c in curl sleep; do printf '#!/bin/bash\nexit 0\n' > "$WORK/bin/$c"; done
 chmod +x "$WORK/bin/"*
+# Fake backup script: deploy-github-actions.sh stops without a fresh non-empty backup file.
+cat > "$WORK/repo/scripts/backup-database.sh" <<'FAKE'
+#!/bin/bash
+mkdir -p ./backups && echo "fake dump" > "./backups/postgres_backup_fake.sql.gz"
+FAKE
 
 fail=0
 for s in deploy-staging.sh deploy-github-actions.sh deploy.sh; do
