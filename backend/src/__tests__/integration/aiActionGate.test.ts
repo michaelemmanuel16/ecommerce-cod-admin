@@ -43,7 +43,7 @@ const destructiveOnFreeList = defineTool({
 
 const STATUS = { orderId: 0, status: 'preparing' as const };
 const PAYOUT = {
-  partnerId: 999999, payoutDate: '2026-11-01', payoutAmount: 100, reference: 'gate-ref', lines: [{ externalOrderRef: 'x1', expAmount: 100 }],
+  partnerId: 0, payoutDate: '2026-11-01', payoutAmount: 100, reference: 'gate-ref', lines: [{ externalOrderRef: 'x1', expAmount: 100 }],
 };
 
 const resetOrder = () => prismaBase.order.update({ where: { id: orderId }, data: { status: 'confirmed' } });
@@ -53,6 +53,7 @@ beforeAll(async () => {
   pair = await createTwoTenants('aigate');
   orderId = pair.a.ids.order;
   STATUS.orderId = orderId;
+  PAYOUT.partnerId = pair.a.users.deliveryAgent.id;
   ownerToken = await superAdminToken(pair.a.id, pair.a.slug);
 }, 90_000);
 
@@ -168,6 +169,13 @@ describe('the confirm gate: role x tool', () => {
     const res = await runTool('orders_update_status', { orderId: 987654321, status: 'preparing' }, ctx);
     expect(res).toMatchObject({ status: 'error', error: 'Order 987654321 not found' });
     expect(await count()).toBe(0);
+  });
+
+  it('a payout preview for a partner that does not exist is an error and saves no AiAction row', async () => {
+    const { ctx } = await agentOf(pair.a.id, { slug: 'gate-nopartner', roleName: 'Admin' });
+    const res = await runTool('partner_payout_record', { ...PAYOUT, partnerId: 999999 }, ctx);
+    expect(res).toMatchObject({ status: 'error', error: 'Delivery partner not found' });
+    expect(await prismaBase.aiAction.count({ where: { tenantId: pair.a.id, proposerId: ctx.actorId } })).toBe(0);
   });
 
   it('audit rows of proposals are not counted as ok (status proposed)', async () => {
