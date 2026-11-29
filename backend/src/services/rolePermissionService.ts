@@ -4,10 +4,11 @@ import { Requester, isOwner } from '../utils/authUtils';
 import { AppError } from '../middleware/errorHandler';
 import { resolveTenantId } from '../utils/tenantContext';
 import { PERMISSION_CATALOG, PermissionGrid } from '../config/defaultRolePermissions';
-import { ROLE_NAME_BY_USER_ROLE, isOwnerRole } from '../config/defaultRoles';
-import { ROLE_TOOLS, applySwitches, gridOfRole, grants, hasOwnGrid, isRoleTool, missingReadTools, switchKeyOfTool, switchesOn } from '../config/roleToolRules';
+import { ROLE_NAME_BY_USER_ROLE, isAdminAgentRole, isOwnerRole } from '../config/defaultRoles';
+import { ROLE_TOOLS, applySwitches, gridOfRole, grants, hasOwnGrid, isRoleTool, missingReadTools, switchesOn } from '../config/roleToolRules';
 import { getTenantMatrix, getUserPermissions } from './permissionService';
 import { invalidateAccess } from './accessService';
+import { lockedSwitchKeys } from './confirmLockService';
 import { assertMayTouchRole, findRole, isCustomGrid, liveHolders, roleView } from './roleService';
 
 /**
@@ -47,14 +48,7 @@ export async function setRoleTools(actor: Requester, roleId: number, tools: stri
   if (missing.length) throw new AppError(`Needs ${missing.join(' and ')}`, 400, 'TOOL_NEEDS_READ');
   const { before, after } = await saveGrid(roleId, role.grid, applySwitches(role.grid, unique));
   const holders = await liveHolders(roleId);
-  return { role: roleView({ ...role, permissions: after }, holders, role.matrix), before: switchesOn(before) };
-}
-
-/** The write switches that stay on "Needs confirm": a switch with a money or destructive tool. Read from the tools themselves (ToolDef.money, ToolDef.destructive), never from a second list. */
-async function lockedSwitchKeys(): Promise<Set<string>> {
-  // Loaded here, not at the top: the tool files import services, and this file must not be part of that cycle.
-  const [{ listTools }] = await Promise.all([import('../tools/registry'), import('../tools')]);
-  return new Set(listTools().filter((t) => t.kind === 'write' && (t.money || t.destructive)).map((t) => switchKeyOfTool(t.name)).filter((k): k is string => k !== null));
+  return { role: roleView({ ...role, permissions: after }, holders, role.matrix, true, [...(await lockedSwitchKeys())]), before: switchesOn(before) };
 }
 
 /**
@@ -65,6 +59,8 @@ async function lockedSwitchKeys(): Promise<Set<string>> {
 export async function setConfirmFree(actor: Requester, roleId: number, keys: string[]) {
   const role = await findRole(roleId);
   assertEditable(actor, role, 'switches');
+  // An Admin agent always proposes and the owner confirms in chat (R5), so its role has no list.
+  if (isAdminAgentRole(role)) throw new AppError('An Admin agent role has no Needs confirm switches.', 400, 'ADMIN_ROLE_LOCKED');
   const unique = [...new Set(keys)];
   const notWrite = unique.filter((k) => ROLE_TOOLS.find((t) => t.key === k)?.kind !== 'write');
   if (notWrite.length) throw new AppError(`Not a write tool: ${notWrite.join(', ')}`, 400, 'UNKNOWN_TOOL');

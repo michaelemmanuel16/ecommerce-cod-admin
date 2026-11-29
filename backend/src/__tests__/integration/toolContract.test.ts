@@ -36,7 +36,8 @@ const PINNED_HASH: Record<string, string> = {
 };
 
 /** The 14 tools the Legacy MCP role holds: partner_payout_record (M5) is not in it, so an old key never gains a money-moving tool. */
-const legacyToolNames = () => listTools().map((t) => t.name).filter((n) => n !== 'partner_payout_record').sort();
+// The four AiAction tools (M12-T09) are not on the Legacy role either
+const legacyToolNames = () => listTools().filter((t) => !t.settles).map((t) => t.name).filter((n) => n !== 'partner_payout_record').sort();
 
 const FROM = '2026-10-01';
 const TO = '2026-10-17';

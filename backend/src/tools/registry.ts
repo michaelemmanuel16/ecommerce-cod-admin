@@ -6,6 +6,7 @@ import { auditService, ToolCallStatus } from '../services/auditService';
 import { AccessFacts, loadAccessFacts, permittedCells } from '../services/toolAccessService';
 import { createProposal, isConfirmedFor } from '../services/aiActionStore';
 import { needsConfirm } from '../config/confirmRules';
+import { announceProposal } from '../services/aiActionInbox';
 import * as Money from '../utils/money';
 import { runInTenant } from '../utils/tenantContext';
 import logger from '../utils/logger';
@@ -80,11 +81,18 @@ export interface ToolDef<S extends ZodTypeAny = ZodTypeAny, R = unknown> {
   staleKey?: (input: z.infer<S>, ctx: ToolContext) => Promise<unknown> | unknown;
   /** Channels that may call the tool. Default: all. A call from any other channel is refused as "not available". */
   allowedChannels?: readonly AuditChannel[];
+  /**
+   * M12-T09: a tool that settles an AiAction (list, status, confirm, reject). It is never held by the confirm gate (a confirm must not
+   * create a new proposal), so it needs no preview or stale key. The usual cell and role tool list checks still apply. 'any' = every key
+   * (the handler shows a non-admin key only its own actions); 'admin' = an Admin agent only (also checked in `decide`, so the tool is
+   * not listed for other keys). Only these four tools use it (a lint test lists them).
+   */
+  settles?: 'any' | 'admin';
 }
 
 /** What a tool file writes: the permission cell is not its choice, and the rest have defaults. */
 export type ToolSpec<S extends ZodTypeAny, R> = Omit<ToolDef<S, R>, 'permission' | 'kind' | 'money' | 'destructive'> &
-  Partial<Pick<ToolDef<S, R>, 'kind' | 'money' | 'destructive' | 'allowedChannels'>>;
+  Partial<Pick<ToolDef<S, R>, 'kind' | 'money' | 'destructive' | 'allowedChannels' | 'settles'>>;
 
 /** Build a ToolDef: the permission cell always comes from TOOL_PERMISSIONS. */
 export function defineTool<S extends ZodTypeAny, R>(spec: ToolSpec<S, R>): ToolDef<S, R> {
@@ -146,6 +154,8 @@ function decide(def: ToolDef, channel: AuditChannel, facts: AccessFacts, permitt
   if (facts.roleTools !== null && !facts.roleTools.includes(def.name)) {
     return { shown: 'Your role does not include this tool.', detail: `the role does not list ${def.name}` };
   }
+  // M12-T09: confirm and reject are for an Admin agent only, on top of the checks above
+  if (def.settles === 'admin' && !facts.confirm?.admin) return { shown: 'Only an Admin agent can do this.', detail: `${def.name} is for an Admin agent` };
   return null;
 }
 
@@ -174,7 +184,7 @@ const plainJson = (v: unknown) => JSON.parse(JSON.stringify(v ?? null, Money.jso
  * is not gated. Returns the proposal outcome, or null when the handler may run now.
  */
 async function gate(def: ToolDef, input: unknown, rawInput: unknown, ctx: ToolContext, facts: AccessFacts, setActionId: (id: string) => void): Promise<ToolOutcome<never> | null> {
-  if (def.kind !== 'write' || ctx.roleId === null || !facts.confirm) return null;
+  if (def.kind !== 'write' || def.settles || ctx.roleId === null || !facts.confirm) return null;
   if (ctx.confirmedActionId) {
     // A re-run by the confirm: only from an AiAction that is confirmed for this very tool.
     if (!(await isConfirmedFor(ctx.confirmedActionId, def.name))) return { status: 'denied', error: 'This change is not confirmed.' };
@@ -189,6 +199,8 @@ async function gate(def: ToolDef, input: unknown, rawInput: unknown, ctx: ToolCo
     proposerId: ctx.actorId, keyId: ctx.keyId ?? null, roleId: ctx.roleId, channel: ctx.channel,
   });
   setActionId(saved.id);
+  // M12-T11 (R3, OV12): an action from a non-admin agent waits in the Inbox of the Owner, Admin and Manager role holders. An Admin agent's does not (the owner confirms in chat).
+  if (!facts.confirm.admin) await announceProposal(ctx.tenantId, saved.id, { tool: def.name, preview: plainJson(preview), proposerId: ctx.actorId });
   return { status: 'proposed', actionId: saved.id, preview: plainJson(preview) };
 }
 

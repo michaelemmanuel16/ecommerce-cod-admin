@@ -5,7 +5,8 @@ import { Tag } from '../../components/ui-v2';
 import { notificationText } from '../../components/shell/notificationText';
 import type { InboxItem, InboxStatus } from '../../services/inbox.service';
 import { formatDateTime, formatRelativeTime } from '../../utils/format';
-import { isNoteSubject, kindIcon, kindLabel, snoozeChoices, subjectLabel } from './model';
+import { AiActionCard } from './AiActionCard';
+import { AI_ACTION_EVENT, isNoteSubject, kindIcon, kindLabel, snoozeChoices, subjectLabel } from './model';
 
 export interface RowActions {
   onRead: (item: InboxItem) => void;
@@ -13,6 +14,9 @@ export interface RowActions {
   onSnooze: (item: InboxItem, at: Date | null) => void;
   onRemind: (item: InboxItem) => void;
   onThread: (item: InboxItem) => void;
+  /** M12: Confirm or Reject an "AI action waiting" row. Left out where the app has no such rows (the rep app). */
+  onAiConfirm?: (item: InboxItem) => Promise<void> | void;
+  onAiReject?: (item: InboxItem, reason: string) => Promise<void> | void;
 }
 
 interface Props extends RowActions {
@@ -29,7 +33,7 @@ interface Props extends RowActions {
 }
 
 /** One row of the feed (M9-T37): type, title, who, link, time, unread mark and the row actions. */
-export function InboxRow({ item, status, writable, linkFor, openerFor, hideThread, onRead, onDone, onSnooze, onRemind, onThread }: Props) {
+export function InboxRow({ item, status, writable, linkFor, openerFor, hideThread, onRead, onDone, onSnooze, onRemind, onThread, onAiConfirm, onAiReject }: Props) {
   const { icon: Icon, tone } = kindIcon(item.kind);
   const text = notificationText({ title: item.title, message: item.message, data: item.data, type: item.event });
   const subject = item.subject;
@@ -80,6 +84,14 @@ export function InboxRow({ item, status, writable, linkFor, openerFor, hideThrea
             ))}
           </span>
         </div>
+        {item.event === AI_ACTION_EVENT && (
+          <AiActionCard
+            item={item}
+            canDecide={writable && status === 'open' && !!onAiConfirm && !!onAiReject}
+            onConfirm={(i) => onAiConfirm?.(i)}
+            onReject={(i, reason) => onAiReject?.(i, reason)}
+          />
+        )}
       </div>
 
       {writable && (

@@ -110,6 +110,10 @@
 .v2 .trow{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid var(--line);border-radius:11px;font-size:13px}
 .v2 .trow span{min-width:0}
 .v2 .trow .sw,.v2 .pcell{position:relative}
+.v2 .trow .tctl{display:flex;align-items:center;gap:12px;flex:none}
+.v2 .trow .lockwhy{display:block;margin-top:2px;font-size:11.5px;color:var(--ink-3)}
+.v2 .trow .sw.nc{display:inline-flex;align-items:center;gap:6px}
+.v2 .trow .sw.nc .nct{font-size:11.5px;color:var(--ink-3);white-space:nowrap}
 .v2 .sw input:disabled+.tg{opacity:.55;cursor:not-allowed}
 .v2 .detail .err{color:var(--coral);font-size:12.5px;margin-top:6px}
 .v2 .advperm{margin:0;box-shadow:none}

@@ -46,7 +46,7 @@ export const COMPANY = { currency: 'GHS', baseCommission: 8, upsellPercent: 10 }
 /** A role card of GET /api/roles/overview, for a role of ROLES. */
 export const roleCard = (role: StaffRole, over: Partial<RoleCard> = {}): RoleCard => ({
   id: role.roleId, name: role.name, area: null, contract: null, presetRole: role.presetRole, isSystem: false,
-  tools: ['view_orders', 'view_customers'], toolCatalog: TOOL_CATALOG, payPolicy: role.payPolicy, toolCount: 2, toolTotal: 16, holderCount: 0, custom: false, holders: [], target: null, ...over,
+  tools: ['view_orders', 'view_customers'], toolCatalog: TOOL_CATALOG, payPolicy: role.payPolicy, toolCount: 2, toolTotal: 16, confirmFreeTools: [], confirmLocked: [], adminAgent: false, holderCount: 0, custom: false, holders: [], target: null, ...over,
 });
 
 export const holder = (over: Partial<RoleHolder> & Pick<RoleHolder, 'id' | 'name'>): RoleHolder => ({
