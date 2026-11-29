@@ -114,3 +114,10 @@ export function dateRangeOut(from: Date, to: Date): { from: string; to: string }
  * (every AI agent user has base role admin, never super_admin).
  */
 export const actorOfCtx = (ctx: ToolContext): { id: number; role: UserRole } => ({ id: ctx.actorId, role: (ctx.access?.baseRole ?? 'admin') as UserRole });
+/** Money input of a write tool: a number or a plain decimal string, 0 or more. The service parses it again (Money.tryParse). */
+export const moneyField = z.union([z.number().min(0), z.string().trim().regex(/^\d+(\.\d+)?$/, 'must be a number, 0 or more')]);
+
+/** The signed-in-user shape the order and stock services want, for an agent's call. The role is the agent user's base role (the tool's permission cell was checked already). */
+export function requesterOf(ctx: { actorId: number; access?: { baseRole: string | null } }): { id: number; role: UserRole } {
+  return { id: ctx.actorId, role: (ctx.access?.baseRole ?? 'admin') as UserRole };
+}

@@ -20,6 +20,7 @@ import { createMcpServer } from '../../mcp/createServer';
 import { clearAuthCache, disconnectPrisma } from '../../mcp/auth';
 import { DEFAULT_ROLES, LEGACY_MCP_ROLE_NAME } from '../../config/defaultRoles';
 import { listTools, REGISTRY_VERSION } from '../../tools/registry';
+import { DEFAULT_ROLES, LEGACY_MCP_ROLE_NAME } from '../../config/defaultRoles';
 import '../../tools';
 import analyticsService from '../../services/analyticsService';
 import { runInTenant } from '../../utils/tenantContext';

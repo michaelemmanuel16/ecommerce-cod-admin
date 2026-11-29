@@ -15,5 +15,7 @@ import './notes';
 import './expenses';
 import './stock';
 import './aiActions';
+import './shipments';
+import './collections';
 
 export { getTool, listTools, runTool, REGISTRY_VERSION } from './registry';

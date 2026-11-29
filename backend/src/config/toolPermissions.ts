@@ -31,6 +31,14 @@ export const TOOL_PERMISSIONS = {
   ai_action_status: 'comments:create',
   ai_action_confirm: 'comments:create',
   ai_action_reject: 'comments:create',
+  // M12 lane C (T06-T08): the cells the app routes check. Shipments: products:update_stock. Orders: PUT /orders/:id and the assign routes.
+  // Deposits and collection verify use payouts:create, the cell of the other tool that posts a partner deposit.
+  shipment_create: 'products:update_stock',
+  shipment_receive: 'products:update_stock',
+  order_update: 'orders:update',
+  order_assign: 'orders:assign',
+  collection_verify: 'payouts:create',
+  deposit_create: 'payouts:create',
   products_inventory: 'products:view',
   reps_status: 'users:view',
   reps_performance: 'analytics:view',

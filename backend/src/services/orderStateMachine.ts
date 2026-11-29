@@ -347,18 +347,21 @@ async function run(
   }
 }
 
-async function move(
+/**
+ * The checks of a move, in the order `move` runs them: the force permission, the F-301 table and the role gate, the integration
+ * jump, the closed-collection lock. Throws the OrderTransitionError the move would. Fills `meta` (reason, jump). Writes nothing, so
+ * `checkTransition` can run it for a preview.
+ */
+async function validateMove(
   tx: TransactionClient,
   order: any,
   to: OrderStatus,
   actor: TransitionActor,
   options: TransitionOptions,
-): Promise<TransitionResult> {
+  meta: Record<string, unknown>,
+): Promise<{ forced: boolean; jump: boolean; reason: string | undefined }> {
   const orderId: number = order.id;
   const from: OrderStatus = order.status;
-  if (from === to) return { changed: false, from };
-
-  const meta: Record<string, unknown> = { ...(options.metadata ?? {}) };
   let forced = false;
   let jump = false;
   let reason: string | undefined;
@@ -404,6 +407,46 @@ async function move(
       throw new OrderTransitionError('COLLECTION_VERIFIED', 'Reverse the collection first', { from, to });
     }
   }
+  return { forced, jump, reason };
+}
+
+/**
+ * Dry run of a move (M12 preview): the same checks as `transitionOrder`, nothing written. Same status is not an error (a move to the
+ * status the order has is a no-op). Throws the AppError the move would, `allowed` filled in.
+ */
+export async function checkTransition(
+  orderId: number,
+  to: OrderStatus,
+  actor: TransitionActor,
+  options: TransitionOptions = {},
+): Promise<{ from: OrderStatus; changed: boolean; forced: boolean; jump: boolean }> {
+  const order: any = await prisma.order.findFirst({ where: { id: orderId, deletedAt: null } });
+  if (!order) throw new AppError('Order not found', 404);
+  if (order.status === to) return { from: order.status, changed: false, forced: false, jump: false };
+  try {
+    const { forced, jump } = await validateMove(prisma, order, to, actor, options, { ...(options.metadata ?? {}) });
+    return { from: order.status, changed: true, forced, jump };
+  } catch (err) {
+    if (err instanceof OrderTransitionError && !err.details?.allowed) {
+      err.setAllowed(allowedTransitions(order, actor).normal);
+    }
+    throw err;
+  }
+}
+
+async function move(
+  tx: TransactionClient,
+  order: any,
+  to: OrderStatus,
+  actor: TransitionActor,
+  options: TransitionOptions,
+): Promise<TransitionResult> {
+  const orderId: number = order.id;
+  const from: OrderStatus = order.status;
+  if (from === to) return { changed: false, from };
+
+  const meta: Record<string, unknown> = { ...(options.metadata ?? {}) };
+  const { forced, jump, reason } = await validateMove(tx, order, to, actor, options, meta);
 
   const fields = moveFields(order, from, to, actor, { ...options, metadata: meta });
   // The delivery fee of the outcome is looked up before the lock update and written with it (F-703). Leaving

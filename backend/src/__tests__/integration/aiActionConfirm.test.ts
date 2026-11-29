@@ -7,6 +7,8 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from '@jest/glo
 import '../mocks/logger.mock';
 import '../mocks/socketInstance.mock';
 import { prismaBase } from '../../utils/prisma';
+import orderService from '../../services/orderService';
+import { AppError } from '../../middleware/errorHandler';
 import { runTool } from '../../tools/registry';
 import '../../tools';
 import { clearAuthCache, disconnectPrisma } from '../../mcp/auth';
@@ -93,9 +95,12 @@ describe('confirm', () => {
   });
 
   it('a handler error ends as failed with the reason', async () => {
-    // digital_delivered is the one move the state machine refuses an agent; the preview does not run the state machine, the handler does
-    const { actionId } = await propose('digital_delivered');
+    // The preview now runs the state machine (M12-T07), so a move it refuses never becomes a proposal. A handler error at confirm is
+    // made here by the service failing after the proposal was saved.
+    const { actionId } = await propose('preparing');
+    const spy = jest.spyOn(orderService, 'updateOrderStatus').mockRejectedValueOnce(new AppError('The move was refused.', 409));
     const res = await confirm(pair.a.id, actionId, APP());
+    spy.mockRestore();
     expect(res.status).toBe('failed');
     expect(res.reason).toBeTruthy();
     expect(await statusOfOrder()).toBe('confirmed');

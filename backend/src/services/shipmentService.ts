@@ -149,7 +149,8 @@ export async function getShipment(id: number) {
   return present(row, await getCurrency());
 }
 
-export async function createShipment(actor: StockActor, input: ShipmentInput) {
+/** The checks and the figures of a new shipment, shared by `createShipment` and its preview. Writes nothing. */
+async function prepareShipment(input: ShipmentInput) {
   const tenantId = resolveTenantId();
   const { productId, quantity } = input;
   if (!productId || quantity == null || !Number.isInteger(quantity) || quantity < 1) throw new AppError('Product and quantity (>= 1) are required', 400);
@@ -164,13 +165,34 @@ export async function createShipment(actor: StockActor, input: ShipmentInput) {
   const shipping = moneyInput(input.shippingCost);
   const customs = moneyInput(input.customsDuties);
   const other = moneyInput(input.otherCosts);
+  const totalCost = computeTotal(unitCost, quantity, shipping, customs, other);
+  return { product, quantity, storeCurrency, currency, fxRate, fxRateSource, unitCost, shipping, customs, other, totalCost };
+}
+
+/**
+ * M12: dry run of `createShipment` for the `shipment_create` preview. The same checks; the figures a pending shipment shows:
+ * total in the shipment currency, total in store currency, and the live landed cost per unit shipped (D2).
+ */
+export async function previewShipment(input: ShipmentInput) {
+  const p = await prepareShipment(input);
+  const totalCostStore = Money.roundHalfUp(Money.mul(p.totalCost, p.fxRate ?? 1), 4);
+  return {
+    productId: p.product.id, productName: p.product.name, quantity: p.quantity,
+    currency: p.currency, storeCurrency: p.storeCurrency,
+    totalCost: Money.toApi(p.totalCost), totalCostStore: Money.toApi(totalCostStore),
+    landedCostPerUnit: Money.toApi(computeLanded(totalCostStore, p.quantity) ?? Money.ZERO),
+  };
+}
+
+export async function createShipment(actor: StockActor, input: ShipmentInput) {
+  const { product, quantity, storeCurrency, currency, fxRate, fxRateSource, unitCost, shipping, customs, other, totalCost } = await prepareShipment(input);
 
   const created = await prisma.$transaction(async (tx) => {
     const row = await tx.inventoryShipment.create({
       data: {
         productId: product.id, supplier: input.supplier || null, quantity,
         unitCost, shippingCost: shipping, customsDuties: customs, otherCosts: other,
-        totalCost: computeTotal(unitCost, quantity, shipping, customs, other),
+        totalCost,
         currency: currency === storeCurrency ? null : currency, fxRate, fxRateSource,
         expectedArrivalDate: input.expectedArrivalDate ? new Date(input.expectedArrivalDate) : null,
         notes: input.notes || null, createdById: actor.id,
@@ -242,11 +264,8 @@ export async function deleteShipment(actor: StockActor, id: number) {
   });
 }
 
-/**
- * Receive a shipment: once, atomically. The shipment row is locked first, then the product. Counted 0 to shipped; the units
- * counted go to `locationId` as one `receipt` movement. Landed cost per unit = total in store currency / counted (D2).
- */
-export async function receiveShipment(actor: StockActor, id: number, input: ReceiveInput) {
+/** The checks of a receive that need no lock, shared by `receiveShipment` and its preview. Writes nothing. */
+async function prepareReceive(id: number, input: ReceiveInput) {
   const tenantId = resolveTenantId();
   const receivedAt = new Date(input.receivedAt);
   if (Number.isNaN(receivedAt.getTime())) throw new AppError('receivedAt must be a date', 400);
@@ -264,6 +283,37 @@ export async function receiveShipment(actor: StockActor, id: number, input: Rece
   const currency = peek.currency ?? storeCurrency;
   // The rate of the received date (F-606). Looked up before the lock; the shipment's currency is checked again under it.
   const { fxRate, fxRateSource } = await resolveRate(tenantId, currency, storeCurrency, receivedAt, input.fxRate);
+  return { tenantId, receivedAt, storeCurrency, location, currency, fxRate, fxRateSource };
+}
+
+/**
+ * M12: dry run of `receiveShipment` for the `shipment_receive` preview. The same checks as the receive (a shipment that is not
+ * pending is a 409 here too, so the tool answers "already received" before it asks this). The figures it would post: landed cost per
+ * counted unit (total in store currency over the units counted, D2), the units short, the supplier claim and the stock move.
+ */
+export async function previewReceive(id: number, input: ReceiveInput) {
+  const { storeCurrency, location, fxRate } = await prepareReceive(id, input);
+  const shipment = await prisma.inventoryShipment.findUniqueOrThrow({ where: { id }, include: { product: { select: { name: true } } } });
+  const counted = input.quantityCounted;
+  if (counted > shipment.quantity) throw new AppError(`Counted quantity cannot be above the ${shipment.quantity} shipped`, 400);
+  const short = shipment.quantity - counted;
+  const totalCostStore = Money.roundHalfUp(Money.mul(shipment.totalCost, fxRate ?? 1), 4);
+  const landed = computeLanded(totalCostStore, counted);
+  return {
+    productName: shipment.product.name, shipped: shipment.quantity, counted, short, storeCurrency,
+    locationId: location.id, locationName: location.name,
+    totalCostStore: Money.toApi(totalCostStore),
+    landedCostPerUnit: landed ? Money.toApi(landed) : null,
+    claimAmount: Money.toApi(short > 0 ? Money.roundHalfUp(Money.mul(short, Money.mul(shipment.unitCost, fxRate ?? 1)), 4) : Money.ZERO),
+  };
+}
+
+/**
+ * Receive a shipment: once, atomically. The shipment row is locked first, then the product. Counted 0 to shipped; the units
+ * counted go to `locationId` as one `receipt` movement. Landed cost per unit = total in store currency / counted (D2).
+ */
+export async function receiveShipment(actor: StockActor, id: number, input: ReceiveInput) {
+  const { tenantId, receivedAt, storeCurrency, location, currency, fxRate, fxRateSource } = await prepareReceive(id, input);
 
   const received = await prisma.$transaction(async (tx) => {
     const shipment = await lockShipment(tx, id);

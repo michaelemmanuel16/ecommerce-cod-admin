@@ -7,13 +7,28 @@ import * as Money from '../utils/money';
 import orderService from '../services/orderService';
 import { deliveredRevenue } from '../services/kpi/revenue';
 import { rates } from '../services/kpi/rates';
-import { cursorId, dateRangeOut, limitField, nextCursorOf, periodField, storeRange, withCurrency, ymdField } from './shared';
+import { cursorId, dateRangeOut, limitField, moneyField, nextCursorOf, periodField, requesterOf, storeRange, withCurrency, ymdField } from './shared';
 
 /**
  * Order tools. Query logic lives in orderService; money is a 2-decimal string next to the tenant currency code.
  */
 
 const ORDER_STATUSES = Object.values(OrderStatus) as [OrderStatus, ...OrderStatus[]];
+
+/**
+ * deliveryDate (YYYY-MM-DD) as a date, or undefined. A calendar validity check on top of the schema's digit-shape regex.
+ * JS silently rolls impossible calendar days into the next month (e.g. 2026-02-30 -> 2026-03-02, 2026-02-29 -> 2026-03-01 since
+ * 2026 isn't a leap year), which would post GL revenue into the wrong accounting period. Round-tripping through toISOString
+ * catches both an outright Invalid Date and this silent rollover in one check. The preview and the handler both run it.
+ */
+function calendarDate(value: string | undefined): Date | undefined {
+  if (!value) return undefined;
+  const candidate = new Date(`${value}T00:00:00.000Z`);
+  if (candidate.toISOString().slice(0, 10) !== value) {
+    throw new AppError(`deliveryDate "${value}" is not a valid calendar date`, 400);
+  }
+  return candidate;
+}
 
 registerToolDef(defineTool({
   name: 'orders_search',
@@ -114,39 +129,41 @@ registerToolDef(defineTool({
     runWorkflows: z.boolean().optional(),
   }),
   kind: 'write',
-  // M12-T03: the least the confirm gate needs. T07 owns the full versions (state machine errors in the preview).
+  // M12-T07: the preview runs the state machine's checks for the same actor as the handler (`integration`), so a move that cannot run
+  // shows its error here and nothing is saved. It adds what the move does to the ledger and stock.
   preview: async (input) => {
     const existing = await orderService.findForStatusUpdate(input.orderId);
     if (!existing) throw new AppError(`Order ${input.orderId} not found`, 404);
+    calendarDate(input.deliveryDate);
+    const move = await orderService.previewStatusUpdate(input.orderId, {
+      status: input.status, actor: { kind: 'integration' },
+    });
+    if (!move.changed) {
+      return {
+        summary: `Order ${input.orderId} is already "${input.status}". No change.`,
+        before: { status: existing.status },
+        after: { status: existing.status },
+      };
+    }
+    const { revenue, amount, stock } = move.accounting;
+    const effect = revenue === 'post' ? ` Posts revenue of ${amount} to the ledger and takes the stock out; payment status becomes collected.`
+      : revenue === 'reverse' ? ` Reverses the ${amount} revenue entry and puts the stock back.`
+      : stock === 'out' ? ' Takes the stock out; payment status becomes collected.'
+      : stock === 'back' ? ' Puts the stock back.' : '';
     return {
-      summary: existing.status === input.status
-        ? `Order ${input.orderId} is already "${input.status}". No change.`
-        : `Move order ${input.orderId} from "${existing.status}" to "${input.status}".`,
-      before: { status: existing.status },
-      after: { status: input.status },
+      summary: `Move order ${input.orderId} from "${move.from}" to "${input.status}".${effect}`,
+      before: { status: move.from },
+      after: { status: input.status, accounting: move.accounting },
     };
   },
   staleKey: async (input) => {
     const existing = await orderService.findForStatusUpdate(input.orderId);
     if (!existing) throw new AppError(`Order ${input.orderId} not found`, 404);
-    return { status: existing.status };
+    return { status: existing.status, statusVersion: existing.statusVersion };
   },
   // A write tool is MCP-only by default (defineTool): outside agents sync partner status through it.
   handler: async (input, _ctx, trace) => {
-    // Calendar validity check, on top of the schema's digit-shape regex.
-    // JS silently rolls impossible calendar days into the next month (e.g.
-    // 2026-02-30 -> 2026-03-02, 2026-02-29 -> 2026-03-01 since 2026 isn't a
-    // leap year), which would post GL revenue into the wrong accounting
-    // period. Round-tripping through toISOString catches both an outright
-    // Invalid Date and this silent rollover in one check.
-    let deliveryDate: Date | undefined;
-    if (input.deliveryDate) {
-      const candidate = new Date(`${input.deliveryDate}T00:00:00.000Z`);
-      if (candidate.toISOString().slice(0, 10) !== input.deliveryDate) {
-        throw new AppError(`deliveryDate "${input.deliveryDate}" is not a valid calendar date`, 400);
-      }
-      deliveryDate = candidate;
-    }
+    const deliveryDate = calendarDate(input.deliveryDate);
 
     // Tenant-scoped lookup: an orderId of another tenant is not found, so this tool can never change another store's order.
     const existing = await orderService.findForStatusUpdate(input.orderId);
@@ -191,5 +208,136 @@ registerToolDef(defineTool({
       customer,
       customerPhone,
     };
+  },
+}));
+
+// M12-T07: edit an order's fields and assign a rep or agent. Both go through orderService (the same methods the app's routes call:
+// PUT /api/orders/:id, PATCH /api/orders/:id/assign-rep and /assign-agent). The status is not a field here: orders_update_status moves it.
+const text = (max: number) => z.string().trim().max(max);
+
+const orderUpdateInput = z.object({
+  orderId: z.number().int().positive(),
+  customerName: text(200).optional(),
+  customerEmail: text(254).optional(),
+  customerPhone: text(30).optional(),
+  alternatePhone: text(30).optional(),
+  deliveryAddress: text(500).optional(),
+  deliveryState: text(100).optional(),
+  deliveryArea: text(100).optional(),
+  notes: text(2000).optional(),
+  discount: moneyField.optional(),
+  totalAmount: moneyField.optional(),
+  // The app asks "Update the number for all of this customer's orders?" and "The customer confirmed X, change the total?": a Yes is sent as true.
+  confirmPhoneChange: z.boolean().optional(),
+  confirmTotalChange: z.boolean().optional(),
+});
+
+/** The edit's fields: everything but the order id. The service decides which of them may change at the order's status. */
+const editFields = ({ orderId: _orderId, ...fields }: z.infer<typeof orderUpdateInput>) => fields;
+
+/** What an order edit depends on: any save to the order (version and time) changes it. */
+const orderVersion = async (orderId: number) => {
+  const existing = await orderService.findForStatusUpdate(orderId);
+  if (!existing) throw new AppError(`Order ${orderId} not found`, 404);
+  return { status: existing.status, statusVersion: existing.statusVersion, updatedAt: existing.updatedAt.toISOString() };
+};
+
+registerToolDef(defineTool({
+  name: 'order_update',
+  description: 'Edit an order\'s details: customerName, customerEmail, customerPhone, alternatePhone, deliveryAddress, deliveryState, deliveryArea, notes, discount, totalAmount. Which fields may change depends on the order\'s status, as in the app: before dispatch all of them, on the road contact, address and notes, once delivered or closed notes only (a refused field returns an error that says so). A new customerPhone that is also on the customer\'s other orders needs confirmPhoneChange: true; a new total on a confirmed order needs confirmTotalChange: true. Changes nothing when the values are already the same. To move the status use orders_update_status.',
+  input: orderUpdateInput,
+  kind: 'write',
+  // The service's own planEdit runs here with no write: a locked field, a phone of another customer or an unconfirmed total throw as the edit would.
+  preview: async (input, ctx) => {
+    const fields = editFields(input);
+    const plan = await orderService.previewUpdate(input.orderId, fields, requesterOf(ctx));
+    if (plan.changed.length === 0) {
+      return { summary: `Order ${input.orderId}: the values are already the same. No change.`, before: {}, after: {} };
+    }
+    return {
+      summary: `Change ${plan.changed.join(', ')} on order ${input.orderId} (${plan.status.replace(/_/g, ' ')}).`,
+      before: plan.before,
+      after: plan.after,
+    };
+  },
+  staleKey: (input) => orderVersion(input.orderId),
+  handler: async (input, ctx, trace) => {
+    const requester = requesterOf(ctx);
+    const fields = editFields(input);
+    // The same checks as the edit, no write: gives the before and after for the audit row, and fails early with the edit's own error.
+    const plan = await orderService.previewUpdate(input.orderId, fields, requester);
+    trace.resourceId = String(input.orderId);
+    trace.before = plan.before;
+    trace.after = plan.after;
+    if (plan.changed.length === 0) {
+      return { updated: false, orderId: input.orderId, changed: [], message: 'The values are already the same; no change made.' };
+    }
+    await orderService.updateOrder(input.orderId, fields, requester);
+    return { updated: true, orderId: input.orderId, changed: plan.changed, status: plan.status };
+  },
+}));
+
+const orderAssignInput = z.object({
+  orderId: z.number().int().positive(),
+  customerRepId: z.number().int().positive().optional(),
+  deliveryAgentId: z.number().int().positive().optional(),
+  // The owner confirmed a delivery agent who is blocked for unpaid cash.
+  confirmBlocked: z.boolean().optional(),
+});
+
+const needsTarget = (input: z.infer<typeof orderAssignInput>) => {
+  if (input.customerRepId === undefined && input.deliveryAgentId === undefined) throw new AppError('Send customerRepId, deliveryAgentId or both.', 400);
+};
+
+registerToolDef(defineTool({
+  name: 'order_assign',
+  description: 'Assign an order to a call rep (customerRepId, a user with the sales_rep role) and/or a delivery agent (deliveryAgentId, a user with the delivery_agent role). The delivery agent must be available and not blocked for unpaid cash (confirmBlocked: true overrides the block). The delivery agent of a closed order (delivered, returned, cancelled) cannot change. Writes an order-history row and notifies the assignee, as in the app. Idempotent: assigning the person already on the order changes nothing.',
+  input: orderAssignInput,
+  kind: 'write',
+  preview: async (input, ctx) => {
+    needsTarget(input);
+    const plan = await orderService.previewAssign(input.orderId, input, requesterOf(ctx));
+    const parts: string[] = [];
+    if (plan.next.customerRep) {
+      parts.push(plan.before.customerRep?.id === plan.next.customerRep.id
+        ? `call rep ${plan.next.customerRep.name} (already assigned)`
+        : `call rep ${plan.next.customerRep.name}${plan.before.customerRep ? ` (was ${plan.before.customerRep.name})` : ''}`);
+    }
+    if (plan.next.deliveryAgent) {
+      parts.push(plan.before.deliveryAgent?.id === plan.next.deliveryAgent.id
+        ? `delivery agent ${plan.next.deliveryAgent.name} (already assigned)`
+        : `delivery agent ${plan.next.deliveryAgent.name}${plan.before.deliveryAgent ? ` (was ${plan.before.deliveryAgent.name})` : ''}`);
+    }
+    return {
+      summary: `Assign order ${input.orderId} to ${parts.join(' and ')}.`,
+      before: plan.before,
+      after: {
+        customerRep: plan.next.customerRep ?? plan.before.customerRep,
+        deliveryAgent: plan.next.deliveryAgent ?? plan.before.deliveryAgent,
+      },
+    };
+  },
+  staleKey: async (input) => {
+    const existing = await orderService.findForStatusUpdate(input.orderId);
+    if (!existing) throw new AppError(`Order ${input.orderId} not found`, 404);
+    return { status: existing.status, customerRepId: existing.customerRepId, deliveryAgentId: existing.deliveryAgentId };
+  },
+  handler: async (input, ctx, trace) => {
+    needsTarget(input);
+    const requester = requesterOf(ctx);
+    // Every check of both assignments first, so a bad agent cannot leave the rep half assigned.
+    const plan = await orderService.previewAssign(input.orderId, input, requester);
+    trace.resourceId = String(input.orderId);
+    trace.before = plan.before;
+    const repChange = plan.next.customerRep && plan.next.customerRep.id !== plan.before.customerRep?.id;
+    const agentChange = plan.next.deliveryAgent && plan.next.deliveryAgent.id !== plan.before.deliveryAgent?.id;
+    if (repChange) await orderService.assignCustomerRep(input.orderId, plan.next.customerRep!.id, requester);
+    if (agentChange) await orderService.assignDeliveryAgent(input.orderId, plan.next.deliveryAgent!.id, requester, input.confirmBlocked === true);
+    const after = {
+      customerRep: plan.next.customerRep ?? plan.before.customerRep,
+      deliveryAgent: plan.next.deliveryAgent ?? plan.before.deliveryAgent,
+    };
+    trace.after = after;
+    return { assigned: Boolean(repChange || agentChange), orderId: input.orderId, ...after, ...(repChange || agentChange ? {} : { message: 'Already assigned; no change made.' }) };
   },
 }));

@@ -39,6 +39,7 @@ let ownerA: string;
 let stockStore: number;
 let stockAgentOne: number;
 let stockAgentTwo: number;
+let pendingShipmentId: number;
 
 /** Every shape a caller might use to name a tenant, aimed at tenant B. */
 const planted = (bId: string) => ({
@@ -77,6 +78,15 @@ const argsFor = (): Record<string, Record<string, unknown>> => ({
   stock_adjust: { locationId: stockStore, productId: pair.a.ids.product, newQuantity: 90, reason: 'physical_count_correction' },
   stock_allocate: { productId: pair.a.ids.product, quantity: 1, fromLocationId: stockStore, toLocationId: stockAgentOne },
   stock_transfer: { productId: pair.a.ids.product, quantity: 1, fromLocationId: stockAgentOne, toLocationId: stockAgentTwo },
+  // M12 lane C (T06 to T08): also not on the Legacy MCP role. The deposit comes before the collection verify: its 10 covers part of the
+  // seeded collection, and the verify then takes the 101.11 still outstanding, which is exactly the cash held left.
+  shipment_create: { productId: pair.a.ids.product, quantity: 5 },
+  shipment_receive: { shipmentId: pendingShipmentId, locationId: pair.a.ids.stockLocation, receivedAt: new Date(Date.now() - 86_400_000).toISOString().slice(0, 10), quantityCounted: 10, countSource: 'own_count' },
+  order_update: { orderId: pair.a.ids.order, notes: 'sec-planted note' },
+  order_assign: { orderId: pair.a.ids.order, customerRepId: pair.a.users.salesRep.id },
+  deposit_create: { partnerId: pair.a.users.deliveryAgent.id, amount: 10, depositMethod: 'cash', referenceNumber: 'sec-planted-dep' },
+  collection_verify: { collectionId: pair.a.ids.agentCollection },
+
 });
 
 /** The tools the Legacy MCP role holds: the POST /mcp path (the key has that role) can call only these. */
@@ -113,6 +123,10 @@ beforeAll(async () => {
   stockAgentOne = await mkAgent('secone');
   stockAgentTwo = await mkAgent('sectwo');
   await stockUp(pair.a.id, pair.a.ids.product, 5, { locationId: stockAgentOne });
+  // shipment_receive needs a pending shipment of tenant A's product
+  pendingShipmentId = (await prismaBase.inventoryShipment.create({
+    data: { productId: pair.a.ids.product, quantity: 10, unitCost: 2, totalCost: 20, createdById: pair.a.users.admin.id, tenantId: pair.a.id },
+  })).id;
 }, 60_000);
 
 afterAll(async () => {
