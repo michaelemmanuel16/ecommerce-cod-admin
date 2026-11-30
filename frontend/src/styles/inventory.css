@@ -9,7 +9,7 @@
 
 /* location cards */
 .v2 .locs{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
-.v2 .loc{padding:18px;min-width:0}
+.v2 .loc{padding:16px;min-width:0;display:flex;flex-direction:column}
 .v2 .loc .top2{display:flex;align-items:center;gap:12px}
 .v2 .loc .top2 .ic{flex:none;width:40px;height:40px;border-radius:var(--r);display:grid;place-items:center}
 .v2 .loc .top2 .ic.gold{background:var(--gold-soft);color:var(--gold)}
@@ -18,17 +18,17 @@
 .v2 .loc .top2 b{display:block;font-size:14px}
 .v2 .loc .top2 small{color:var(--ink-3);font-size:13px}
 .v2 .loc .top2 .tag{margin-left:auto;white-space:nowrap}
-.v2 .loc .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:14px}
-.v2 .loc .stats .drv{padding:10px 12px}
-.v2 .loc .stats .drv b{font-size:20px}
-.v2 .loc .note{margin-top:12px;font-size:13px;color:var(--ink-3);display:flex;align-items:center;gap:6px}
+.v2 .loc .stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:16px}
+.v2 .loc .stats .drv{padding:8px 12px;display:flex;flex-direction:column;gap:4px;min-width:0}
+.v2 .loc .stats .drv small{white-space:nowrap}
+.v2 .loc .stats .drv b{font-size:20px;line-height:24px}
+.v2 .loc .note{margin-top:12px;padding:0;font-size:13px;color:var(--ink-3);display:flex;align-items:center;gap:8px}
 .v2 .loc .note svg{width:14px;height:14px;flex:none}
-.v2 .loc .tbtns{justify-content:flex-start;margin-top:12px;flex-wrap:wrap}
+.v2 .loc .tbtns{justify-content:flex-start;margin-top:auto;padding-top:12px;flex-wrap:wrap}
 .v2 .loc.empty{border:2px dashed var(--line);box-shadow:none;background:transparent;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start}
 .v2 .loc.empty p{color:var(--ink-2);margin:10px 0 14px;max-width:34ch}
-.v2 .loc.gap{border-color:var(--coral);box-shadow:0 0 0 3px var(--coral-soft)}
+.v2 .loc.gap{border-color:var(--coral)}
 @media (max-width:1100px){.v2 .locs{grid-template-columns:1fr}}
-@media (max-width:480px){.v2 .loc .stats{grid-template-columns:repeat(2,1fr)}}
 
 /* tables */
 .v2 .tbtns{display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap}
@@ -38,8 +38,10 @@
 .v2 .st tr.diff{background:var(--coral-soft)}
 .v2 .st tr.diff:hover{background:var(--coral-soft)}
 .v2 .st .mut,.v2 .tt .mut{color:var(--ink-3)}
-.v2 .st small.sub,.v2 .tt small.sub{display:block;color:var(--ink-3);font-size:12px}
+.v2 .st small.sub,.v2 .tt small.sub{display:block;padding:0;color:var(--ink-3);font-size:12px;font-weight:400}
 .v2 .st .tag.after,.v2 .tt .tag.after{margin-left:6px}
+/* In transit: the number, then the status on its own line under it */
+.v2 .st td .tag.after{display:flex;width:fit-content;margin:4px 0 0 auto}
 .v2 .move{display:inline-flex;align-items:center;gap:8px}
 .v2 .move svg.lucide{width:15px;height:15px;color:var(--ink-3)}
 .v2 .tt td{white-space:nowrap}
