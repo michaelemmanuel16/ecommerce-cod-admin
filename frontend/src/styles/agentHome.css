@@ -5,7 +5,8 @@
 .v2 .agenthome > * + *{margin-top:16px}
 .v2 .agenthome > .head{margin-bottom:24px}
 .v2 .agenthome > .head + *{margin-top:0}
-.v2 .agenthome .awkpis{margin-top:0}
+.v2 .agenthome > .awkpis{margin-top:16px}
+.v2 .agenthome > .head + .awkpis{margin-top:0}
 .v2 .agenthome .hd-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .v2 .agenthome .awdate{min-width:0}
 .v2 .agenthome .spin{animation:v2spin 1s linear infinite}
@@ -95,7 +96,8 @@
 .v2 .agentstock > * + *{margin-top:16px}
 .v2 .agentstock > .head{margin-bottom:24px}
 .v2 .agentstock > .head + *{margin-top:0}
-.v2 .agentstock .kpis{margin-top:0}
+.v2 .agentstock > .kpis{margin-top:16px}
+.v2 .agentstock > .head + .kpis{margin-top:0}
 .v2 .agentstock .kpis.three{grid-template-columns:repeat(3,minmax(0,1fr))}
 @media (max-width:760px){.v2 .agentstock .kpis.three{grid-template-columns:minmax(0,1fr)}}
 .v2 .astext{padding:12px 20px 16px;color:var(--ink-3);font-size:13px}
@@ -115,7 +117,8 @@
 .v2 .earnings > * + *{margin-top:16px}
 .v2 .earnings > .head{margin-bottom:24px}
 .v2 .earnings > .head + *{margin-top:0}
-.v2 .earnings .kpis{margin-top:0}
+.v2 .earnings > .kpis{margin-top:16px}
+.v2 .earnings > .head + .kpis{margin-top:0}
 .v2 .earnings .kpis.three{grid-template-columns:repeat(3,minmax(0,1fr))}
 @media (max-width:760px){.v2 .earnings .kpis.three{grid-template-columns:minmax(0,1fr)}}
 .v2 .earnings .ct + .tablewrap{margin-top:12px}
