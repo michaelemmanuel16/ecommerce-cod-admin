@@ -1,4 +1,4 @@
-import { ActorKind, OrderStatus, User } from '@prisma/client';
+import { ActorKind, OrderStatus, Prisma, User } from '@prisma/client';
 import prisma from '../utils/prisma';
 import logger from '../utils/logger';
 import { AppError } from '../middleware/errorHandler';
@@ -28,6 +28,8 @@ interface AssignOptions {
   checkAvailable?: boolean;
   /** The owner confirmed a partner who is blocked for unpaid cash. */
   confirmBlocked?: boolean;
+  /** The write applies only if the order still has this status and this holder for the role. Otherwise it fails with STALE_ORDER. */
+  expect?: { status: OrderStatus; holderId: number | null };
 }
 
 /** A delivery agent can change in every open state. */
@@ -339,8 +341,12 @@ export class AssignmentService {
 
     const metaKey = `assigned${kind.short[0].toUpperCase()}${kind.short.slice(1)}Id`;
     const tenantId = resolveTenantId(order.tenantId);
-    const updated = await prisma.order.update({
-      where: { id: orderId },
+    const { expect } = options;
+    // With an expectation the write is one atomic conditional update: it matches only while the status and the holder are unchanged.
+    const updateArgs = {
+      where: expect
+        ? { id: orderId, status: expect.status, [`${kind.relation}Id`]: expect.holderId }
+        : { id: orderId },
       data: {
         [`${kind.relation}Id`]: userId,
         orderHistory: {
@@ -363,7 +369,16 @@ export class AssignmentService {
           }
         }
       }
-    });
+    };
+    let updated;
+    try {
+      updated = await prisma.order.update(updateArgs as Prisma.OrderUpdateArgs);
+    } catch (err) {
+      if (expect && err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2025') {
+        throw new AppError('This order changed. Reload to see the new data.', 409, 'STALE_ORDER');
+      }
+      throw err;
+    }
 
     logger.info(`${kind.label} assigned to order: ${order.id} `, {
       orderId,

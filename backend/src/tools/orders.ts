@@ -347,8 +347,23 @@ registerToolDef(defineTool({
     trace.before = plan.before;
     const repChange = plan.next.customerRep && plan.next.customerRep.id !== plan.before.customerRep?.id;
     const agentChange = plan.next.deliveryAgent && plan.next.deliveryAgent.id !== plan.before.deliveryAgent?.id;
-    if (repChange) await orderService.assignCustomerRep(input.orderId, plan.next.customerRep!.id, requester);
-    if (agentChange) await orderService.assignDeliveryAgent(input.orderId, plan.next.deliveryAgent!.id, requester, input.confirmBlocked === true);
+    // From a confirm: each write applies only while the order still has the status and holder it had at the proposal (STALE_ORDER if not).
+    const saved = ctx.confirmedStaleKey as { status?: OrderStatus; customerRepId?: number | null; deliveryAgentId?: number | null } | null | undefined;
+    const expectFor = (holderId: number | null | undefined) => (saved?.status && holderId !== undefined ? { status: saved.status, holderId } : undefined);
+    try {
+      if (saved && (repChange || agentChange)) {
+        // Both expectations are checked before any write, so a stale agent cannot leave the rep half assigned. The writes below re-check atomically.
+        const now = await orderService.findForStatusUpdate(input.orderId);
+        if (!now || now.status !== saved.status || (repChange && now.customerRepId !== saved.customerRepId) || (agentChange && now.deliveryAgentId !== saved.deliveryAgentId)) {
+          throw new AppError(STALE_REASON, 409, 'STALE_ORDER');
+        }
+      }
+      if (repChange) await orderService.assignCustomerRep(input.orderId, plan.next.customerRep!.id, requester, expectFor(saved?.customerRepId));
+      if (agentChange) await orderService.assignDeliveryAgent(input.orderId, plan.next.deliveryAgent!.id, requester, input.confirmBlocked === true, expectFor(saved?.deliveryAgentId));
+    } catch (err) {
+      if (err instanceof AppError && err.errorCode === 'STALE_ORDER') throw new AppError(STALE_REASON, 409, 'STALE_ORDER');
+      throw err;
+    }
     const after = {
       customerRep: plan.next.customerRep ?? plan.before.customerRep,
       deliveryAgent: plan.next.deliveryAgent ?? plan.before.deliveryAgent,

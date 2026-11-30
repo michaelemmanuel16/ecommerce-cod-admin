@@ -81,6 +81,63 @@ describe('order_update confirm keeps the proposal version', () => {
   });
 });
 
+describe('order_assign confirm keeps the proposal holders', () => {
+  const aiHistory = (id: number) => prismaBase.orderHistory.count({ where: { orderId: id, notes: { contains: 'assigned' } } });
+
+  async function proposeAssign(orderId: number, input: { customerRepId?: number; deliveryAgentId?: number }) {
+    const agent = await agentOf(pair.a.id, { slug: `rvw-${seq++}`, roleName: 'Manager' });
+    const res = await runTool('order_assign', { orderId, ...input }, agent.ctx);
+    if (res.status !== 'proposed') throw new Error(`expected proposed, got ${res.status}: ${(res as any).error}`);
+    return res.actionId;
+  }
+
+  // The confirm's own stale check is made to see the old key (the race window); only the write itself can catch the change.
+  async function confirmPastStaleCheck(actionId: string) {
+    const saved = (await actionRow(actionId)).staleKey;
+    const spy = jest.spyOn(getTool('order_assign')!, 'staleKey').mockResolvedValueOnce(saved);
+    try {
+      return await confirm(pair.a.id, actionId, OWNER());
+    } finally {
+      spy.mockRestore();
+    }
+  }
+
+  it('a rep changed by someone after the proposal: the action fails with the stale reason, their rep stays, no history row', async () => {
+    const id = await mkOrder();
+    const actionId = await proposeAssign(id, { customerRepId: pair.a.users.salesRep.id });
+    await prismaBase.order.update({ where: { id }, data: { customerRepId: pair.a.users.admin.id } });
+    expect(await confirmPastStaleCheck(actionId)).toEqual({ actionId, status: 'failed', reason: STALE_REASON });
+    expect((await orderRow(id)).customerRepId).toBe(pair.a.users.admin.id);
+    expect(await aiHistory(id)).toBe(0);
+  });
+
+  it('a delivery agent changed by someone after the proposal: the action fails with the stale reason, their agent stays, no history row', async () => {
+    const id = await mkOrder();
+    const actionId = await proposeAssign(id, { deliveryAgentId: pair.a.users.deliveryAgent.id });
+    await prismaBase.order.update({ where: { id }, data: { deliveryAgentId: pair.a.users.admin.id } });
+    expect(await confirmPastStaleCheck(actionId)).toEqual({ actionId, status: 'failed', reason: STALE_REASON });
+    expect((await orderRow(id)).deliveryAgentId).toBe(pair.a.users.admin.id);
+    expect(await aiHistory(id)).toBe(0);
+  });
+
+  it('rep and agent in one call with the agent stale: nothing is assigned', async () => {
+    const id = await mkOrder();
+    const actionId = await proposeAssign(id, { customerRepId: pair.a.users.salesRep.id, deliveryAgentId: pair.a.users.deliveryAgent.id });
+    await prismaBase.order.update({ where: { id }, data: { deliveryAgentId: pair.a.users.admin.id } });
+    expect(await confirmPastStaleCheck(actionId)).toEqual({ actionId, status: 'failed', reason: STALE_REASON });
+    expect(await orderRow(id)).toMatchObject({ customerRepId: null, deliveryAgentId: pair.a.users.admin.id });
+    expect(await aiHistory(id)).toBe(0);
+  });
+
+  it('an unchanged order still assigns', async () => {
+    const id = await mkOrder();
+    const actionId = await proposeAssign(id, { customerRepId: pair.a.users.salesRep.id, deliveryAgentId: pair.a.users.deliveryAgent.id });
+    expect(await confirm(pair.a.id, actionId, OWNER())).toMatchObject({ status: 'done', data: { assigned: true } });
+    expect(await orderRow(id)).toMatchObject({ customerRepId: pair.a.users.salesRep.id, deliveryAgentId: pair.a.users.deliveryAgent.id });
+    expect(await aiHistory(id)).toBe(2);
+  });
+});
+
 describe('stuck sweep', () => {
   it('a confirmed action past 15 min is done when its tool call audit row says ok, failed (may have run) when it has none', async () => {
     const id = await mkOrder();

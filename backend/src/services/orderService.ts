@@ -1688,18 +1688,18 @@ export class OrderService {
   /**
    * Assign customer rep to order
    */
-  async assignCustomerRep(orderId: number, customerRepId: number, requester: Requester) {
+  async assignCustomerRep(orderId: number, customerRepId: number, requester: Requester, expect?: { status: OrderStatus; holderId: number | null }) {
     // Only admin/manager can assign reps
     if (!isManagerUp(requester)) {
       throw new AppError('Only administrators or managers can assign customer representatives', 403);
     }
-    return assignmentService.assignByRole(orderId, customerRepId, 'sales_rep', actorOf(requester));
+    return assignmentService.assignByRole(orderId, customerRepId, 'sales_rep', actorOf(requester), { expect });
   }
 
   /**
    * Assign delivery agent to order. `confirmBlocked`: the owner confirmed a partner who is blocked for unpaid cash.
    */
-  async assignDeliveryAgent(orderId: number, deliveryAgentId: number, requester: Requester, confirmBlocked = false) {
+  async assignDeliveryAgent(orderId: number, deliveryAgentId: number, requester: Requester, confirmBlocked = false, expect?: { status: OrderStatus; holderId: number | null }) {
     // Only admin/manager/sales_rep can assign delivery agent (sometimes sales reps do it after confirmation)
     // Actually, usually managers assign agents. Let's stick to manager+ for now, or check ownership.
     if (!isManagerUp(requester)) {
@@ -1709,7 +1709,7 @@ export class OrderService {
         throw new AppError('Only managers or the assigned sales representative can assign delivery agents', 403);
       }
     }
-    return assignmentService.assignByRole(orderId, deliveryAgentId, 'delivery_agent', actorOf(requester), { checkAvailable: true, confirmBlocked });
+    return assignmentService.assignByRole(orderId, deliveryAgentId, 'delivery_agent', actorOf(requester), { checkAvailable: true, confirmBlocked, expect });
   }
 
   /** "Unassign both" for one order (F-314): same role gate as assigning a rep. */
