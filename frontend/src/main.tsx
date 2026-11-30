@@ -32,6 +32,7 @@ import './styles/rep.css';
 import './styles/workflows.css';
 import './styles/inbox.css';
 import './styles/connections.css';
+import './styles/agentHome.css';
 
 if (import.meta.env.VITE_SENTRY_DSN) {
   Sentry.init({

@@ -1,15 +1,15 @@
 /**
  * Stat Card Widget
- * Displays a single metric with icon, value, trend, and subtitle
+ * Displays a single metric with a value, trend, and subtitle (v2 Tile)
  */
 
 import React from 'react';
-import * as LucideIcons from 'lucide-react';
+import { ChevronRight, Info } from 'lucide-react';
 import { StatCardConfig, WidgetProps, DashboardData } from '../../../config/types/dashboard';
 import { formatValue } from '../../../utils/dashboard/formatters';
-import { calculateTrend, getTrendColorClass, getTrendIcon } from '../../../utils/dashboard/trendCalculator';
+import { calculateTrend } from '../../../utils/dashboard/trendCalculator';
 import { resolveTemplate, resolveDataSource } from '../../../utils/dashboard/dataResolver';
-import { Tooltip } from '../../ui/Tooltip';
+import { Skeleton, Tag, Tile, Tooltip } from '../../ui-v2';
 
 interface StatCardWidgetProps extends WidgetProps {
   config: StatCardConfig;
@@ -22,9 +22,6 @@ export const StatCardWidget: React.FC<StatCardWidgetProps> = ({
   loading = false,
   fullDashboardData,
 }) => {
-  // Get icon component dynamically
-  const IconComponent = (LucideIcons as any)[config.icon] || LucideIcons.TrendingUp;
-
   // Format the main value
   const formattedValue = formatValue(data, config.format);
 
@@ -66,76 +63,58 @@ export const StatCardWidget: React.FC<StatCardWidgetProps> = ({
     return '';
   };
 
-  return (
-    <div className={`bg-white rounded-lg border border-gray-200 shadow-sm hover:shadow-md transition-shadow duration-200 overflow-hidden ${getOnboardingClasses()}`}>
-      <div className="p-3 sm:p-6">
-        {/* Header with icon and title */}
-        <div className="flex items-start justify-between mb-2 sm:mb-4">
-          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-            <div className={`p-1.5 sm:p-2 rounded-lg bg-gray-50 shrink-0 ${config.iconColor}`}>
-              <IconComponent className="w-4 h-4 sm:w-5 sm:h-5" />
-            </div>
-            <h3 className="text-xs sm:text-sm font-medium text-gray-600 line-clamp-2">{config.title}</h3>
-          </div>
-
-          {/* Info tooltip (if provided) - hidden on small screens */}
-          {config.info && (
-            <Tooltip content={config.info} position="bottom">
-              <button className="text-gray-400 hover:text-gray-600 hidden sm:block shrink-0">
-                <LucideIcons.Info className="w-4 h-4" />
-              </button>
-            </Tooltip>
-          )}
-        </div>
-
-        {/* Main value */}
-        <div className="mb-1 sm:mb-3">
-          {loading ? (
-            <div className="h-10 w-32 bg-gray-200 animate-pulse rounded" />
-          ) : (
-            <div className="text-lg sm:text-3xl font-bold text-gray-900 truncate">
-              {formattedValue.formatted}
-            </div>
-          )}
-        </div>
-
-        {/* Trend indicator */}
-        {trendData && !loading && (
-          <div className={`flex items-center gap-1 text-sm font-medium ${getTrendColorClass(trendData)}`}>
-            <span className="text-lg">{getTrendIcon(trendData.direction)}</span>
-            <span>
-              {trendData.direction === 'up' ? '+' : trendData.direction === 'down' ? '-' : ''}
-              {trendData.percentage}%
-            </span>
-          </div>
-        )}
-
-        {/* Subtitle */}
-        {subtitleText && !loading && (
-          <p className="text-xs sm:text-sm text-gray-500 mt-1 sm:mt-2 truncate">
-            {subtitleText}
-          </p>
-        )}
-
-        {/* Loading state */}
-        {loading && (
-          <div className="space-y-2">
-            <div className="h-4 w-24 bg-gray-200 animate-pulse rounded" />
-            <div className="h-4 w-full bg-gray-200 animate-pulse rounded" />
-          </div>
-        )}
-      </div>
-
-      {/* Optional click handler indicator */}
-      {config.onClick && !loading && (
-        <div className="border-t border-gray-100 px-6 py-3 bg-gray-50">
-          <button className="text-sm text-blue-600 hover:text-blue-700 font-medium flex items-center gap-1">
-            View details
-            <LucideIcons.ChevronRight className="w-4 h-4" />
+  const label = (
+    <span className="awlabel">
+      {config.title}
+      {/* Info tooltip (if provided) */}
+      {config.info && (
+        <Tooltip label={config.info}>
+          <button type="button" className="awinfo" aria-label={`About ${config.title}`}>
+            <Info />
           </button>
-        </div>
+        </Tooltip>
+      )}
+    </span>
+  );
+
+  const trend = trendData && !loading && (
+    <Tag tone={trendData.direction === 'neutral' ? 'n' : trendData.isPositive ? 'ok' : 'bad'}>
+      {trendData.direction === 'up' ? '+' : trendData.direction === 'down' ? '-' : ''}
+      {trendData.percentage}%
+    </Tag>
+  );
+
+  if (loading) {
+    return (
+      <div className={`card kpi ${getOnboardingClasses()}`.trim()} aria-busy="true" aria-label="Loading">
+        <div className="l">{label}</div>
+        <Skeleton width={128} height={32} className="skelgap" />
+        <Skeleton width="60%" height={14} className="skelgap" />
+      </div>
+    );
+  }
+
+  return (
+    <div className={`awstat ${getOnboardingClasses()}`.trim()}>
+      <Tile
+        label={label}
+        value={formattedValue.formatted}
+        footer={
+          (subtitleText || trend) ? (
+            <>
+              <span>{subtitleText}</span>
+              {trend}
+            </>
+          ) : undefined
+        }
+      />
+      {/* Optional click handler indicator */}
+      {config.onClick && (
+        <button type="button" className="awmore">
+          View details
+          <ChevronRight />
+        </button>
       )}
     </div>
   );
 };
-

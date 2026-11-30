@@ -1,0 +1,92 @@
+/* Delivery agent home (DynamicDashboard) and its widgets, in the v2 look (unslop phase 2C).
+   Cards, tiles, tags and buttons come from components.css; this file holds only what the widgets add.
+   Colours come from tokens.css only. */
+
+.v2 .agenthome > * + *{margin-top:16px}
+.v2 .agenthome > .head{margin-bottom:24px}
+.v2 .agenthome > .head + *{margin-top:0}
+.v2 .agenthome .awkpis{margin-top:0}
+.v2 .agenthome .hd-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.v2 .agenthome .awdate{min-width:0}
+.v2 .agenthome .spin{animation:v2spin 1s linear infinite}
+@keyframes v2spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.v2 .agenthome .spin{animation:none}}
+.v2 .awerror{padding:12px 16px;border:1px solid var(--line);border-left:3px solid var(--coral);border-radius:var(--r);background:var(--card);color:var(--ink);font-size:13px}
+
+/* chart rows: a row of charts shares the width by column span; one column under 1100px */
+.v2 .awrow{grid-template-columns:repeat(var(--cols,2),minmax(0,1fr))}
+.v2 .awcell{grid-column:span var(--span,1);min-width:0}
+@media (max-width:1100px){
+  .v2 .awrow{grid-template-columns:minmax(0,1fr)}
+  .v2 .awcell{grid-column:auto}
+}
+@media (max-width:760px){.v2 .agenthome .awkpis{grid-template-columns:minmax(0,1fr)}}
+
+/* widget card */
+.v2 .aw{min-width:0}
+.v2 .aw .ct svg.lucide{color:var(--ink-3)}
+.v2 .awbody{padding:16px 20px 20px}
+.v2 .awempty{display:grid;place-items:center}
+.v2 .awempty .empty{padding:24px 20px}
+
+/* stat widget */
+.v2 .awstat{display:flex;flex-direction:column;min-width:0}
+.v2 .awstat > .kpi{flex:1}
+.v2 .awlabel{display:inline-flex;align-items:center;gap:4px}
+.v2 .awinfo{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:var(--r-sm);color:var(--ink-3)}
+.v2 .awinfo:hover{background:var(--hover);color:var(--ink-2)}
+.v2 .awinfo svg.lucide{width:14px;height:14px}
+.v2 .awstat .kpi .v{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.v2 .awmore{display:inline-flex;align-items:center;gap:4px;margin-top:8px;color:var(--pine);font-size:13px;font-weight:500}
+.v2 .awmore svg.lucide{width:14px;height:14px}
+
+/* orders awaiting */
+.v2 .awlist{display:flex;flex-direction:column;gap:12px;overflow-y:auto}
+.v2 .aworder{display:flex;flex-direction:column;gap:8px;width:100%;padding:12px 16px;border:1px solid var(--line);border-radius:var(--r);background:var(--card);text-align:left}
+.v2 .aworder:hover{background:var(--hover)}
+.v2 .awo-top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.v2 .awo-id{display:flex;align-items:baseline;gap:8px;min-width:0}
+.v2 .awo-id b{font-weight:500}
+.v2 .awo-name{color:var(--ink-2);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.v2 .awo-top svg.lucide{color:var(--ink-3);flex:none}
+.v2 .awo-meta,.v2 .awo-foot{display:flex;align-items:center;flex-wrap:wrap;gap:4px 16px;font-size:12px;color:var(--ink-3)}
+.v2 .awo-meta > span,.v2 .awo-time{display:inline-flex;align-items:center;gap:4px}
+.v2 .aworder svg.lucide{width:14px;height:14px}
+.v2 .awo-top svg.lucide{width:18px;height:18px}
+.v2 .awo-foot{padding-top:8px;border-top:1px solid var(--line)}
+.v2 .awo-amt{font-size:14px;font-weight:500;color:var(--ink)}
+.v2 .awo-rep{margin-left:auto}
+.v2 .awfoot{display:flex;justify-content:center;margin-top:16px;padding-top:16px;border-top:1px solid var(--line)}
+.v2 .awfoot .btn{width:100%;justify-content:center}
+
+/* leaderboard rank list */
+.v2 .awrank{list-style:none;margin:16px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}
+.v2 .awrank li{display:flex;align-items:center;gap:12px;padding:8px 12px;border:1px solid var(--line);border-radius:var(--r)}
+.v2 .awrk{display:grid;place-items:center;width:24px;height:24px;border-radius:var(--r-sm);background:var(--hover);color:var(--ink-2);font-size:12px;font-weight:500}
+.v2 .awrn{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;color:var(--ink-2)}
+.v2 .awrank b{font-weight:500;font-size:13px}
+
+/* data table widget */
+.v2 .awtable{overflow:auto;margin:-16px -20px -20px}
+.v2 .awtable thead th{position:sticky;top:0;background:var(--card)}
+.v2 .awsort{display:inline-flex;align-items:center;gap:4px;font:inherit;color:inherit;font-weight:500}
+.v2 .awsort svg.lucide{width:14px;height:14px}
+.v2 .awchev{width:32px;color:var(--ink-3)}
+.v2 .awtable .awfoot{margin:0;padding:16px 20px}
+
+/* recent activity feed */
+.v2 .awfeed{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;overflow-y:auto}
+.v2 .awact{display:flex;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
+.v2 .awact:first-child{padding-top:0}
+.v2 .awact:last-child{border-bottom:0;padding-bottom:0}
+.v2 .awact-ic{display:grid;place-items:center;flex:none;width:36px;height:36px;border-radius:var(--r);background:var(--hover);color:var(--ink-2)}
+.v2 .awact-ic.ok{background:var(--mint-soft);color:var(--ok-ink)}
+.v2 .awact-ic.bad{background:var(--coral-soft);color:var(--coral)}
+.v2 .awact-ic.warn{background:var(--gold-soft);color:var(--warn-ink)}
+.v2 .awact-ic.v{background:var(--violet-soft);color:var(--violet)}
+.v2 .awact-ic svg.lucide{width:16px;height:16px}
+.v2 .awact-main{flex:1;min-width:0}
+.v2 .awact-title{font-weight:500;font-size:14px}
+.v2 .awact-msg{margin-top:2px;font-size:13px;color:var(--ink-2);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.v2 .awact-meta{margin-top:4px;font-size:12px;color:var(--ink-3)}
+.v2 .awunread{flex:none;width:8px;height:8px;margin-top:8px;border-radius:50%;background:var(--pine)}

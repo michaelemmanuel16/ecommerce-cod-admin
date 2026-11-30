@@ -17,6 +17,8 @@ import {
 import { LineChartConfig, WidgetProps } from '../../../config/types/dashboard';
 import { formatTooltipValue } from '../../../utils/dashboard/formatters';
 import { calculateMovingAverage } from '../../../utils/dashboard/trendCalculator';
+import { BarChart3 } from 'lucide-react';
+import { AXIS_LINE, AXIS_TICK, CHART_COLORS, GRID_STROKE, LEGEND_STYLE, TOOLTIP_STYLE, WidgetCard, WidgetEmpty, WidgetLoading } from './widgetKit';
 
 interface LineChartWidgetProps extends WidgetProps {
   config: LineChartConfig;
@@ -52,69 +54,29 @@ export const LineChartWidget: React.FC<LineChartWidgetProps> = ({
   }, [data, config.config]);
 
   // Get colors with defaults
-  const colors = config.config.colors || ['#3B82F6', '#10B981', '#F59E0B', '#EF4444'];
+  const colors = config.config.colors || CHART_COLORS;
 
   // Handle empty state
   if (!loading && (!data || (Array.isArray(data) && data.length === 0))) {
     return (
-      <div className="bg-white rounded-lg border border-gray-200 shadow-sm p-6">
-        <h3 className="text-lg font-semibold mb-4">{config.title}</h3>
-        <div
-          className="flex flex-col items-center justify-center bg-gray-50 rounded-lg"
-          style={{ height: config.height }}
-        >
-          <svg
-            className="w-16 h-16 text-gray-300 mb-4"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2}
-              d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"
-            />
-          </svg>
-          <p className="text-gray-500 text-sm">No data available</p>
-        </div>
-      </div>
+      <WidgetCard title={config.title}>
+        <WidgetEmpty icon={<BarChart3 />} title="No data available" height={config.height} />
+      </WidgetCard>
     );
   }
 
   return (
-    <div className="bg-white rounded-lg border border-gray-200 shadow-sm p-6">
-      <h3 className="text-lg font-semibold mb-4">{config.title}</h3>
-
+    <WidgetCard title={config.title}>
       {loading ? (
-        <div
-          className="bg-gray-100 animate-pulse rounded-lg"
-          style={{ height: config.height }}
-        />
+        <WidgetLoading height={config.height} />
       ) : (
         <ResponsiveContainer width="100%" height={config.height}>
           <LineChart data={chartData}>
-            <CartesianGrid strokeDasharray="3 3" stroke="#E5E7EB" />
-
-            <XAxis
-              dataKey={config.config.xAxis}
-              tick={{ fontSize: 12, fill: '#6B7280' }}
-              tickLine={{ stroke: '#E5E7EB' }}
-            />
-
-            <YAxis
-              tick={{ fontSize: 12, fill: '#6B7280' }}
-              tickLine={{ stroke: '#E5E7EB' }}
-              axisLine={{ stroke: '#E5E7EB' }}
-            />
-
+            <CartesianGrid strokeDasharray="3 3" stroke={GRID_STROKE} />
+            <XAxis dataKey={config.config.xAxis} tick={AXIS_TICK} tickLine={AXIS_LINE} />
+            <YAxis tick={AXIS_TICK} tickLine={AXIS_LINE} axisLine={AXIS_LINE} />
             <Tooltip
-              contentStyle={{
-                backgroundColor: '#FFFFFF',
-                border: '1px solid #E5E7EB',
-                borderRadius: '8px',
-                boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)',
-              }}
+              contentStyle={TOOLTIP_STYLE}
               formatter={(value: any, name: string) => {
                 // Format tooltip value based on data type from config
                 const formattedValue = typeof value === 'number'
@@ -123,9 +85,8 @@ export const LineChartWidget: React.FC<LineChartWidgetProps> = ({
                 return [formattedValue, formatLegendName(name)];
               }}
             />
-
             <Legend
-              wrapperStyle={{ fontSize: '12px', paddingTop: '20px' }}
+              wrapperStyle={{ ...LEGEND_STYLE, paddingTop: '20px' }}
               formatter={(value) => formatLegendName(value)}
             />
 
@@ -159,7 +120,7 @@ export const LineChartWidget: React.FC<LineChartWidgetProps> = ({
           </LineChart>
         </ResponsiveContainer>
       )}
-    </div>
+    </WidgetCard>
   );
 };
 

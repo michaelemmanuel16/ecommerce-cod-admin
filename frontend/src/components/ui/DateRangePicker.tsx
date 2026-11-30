@@ -254,9 +254,16 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({
   return (
     <div className="date-range-picker-container">
       <style>{`
+        /* v2 tokens; a page can override any --dp-* on a parent (Finance does) */
         .date-range-picker-container {
           position: relative;
+          --dp-surface: var(--card); --dp-line: var(--line); --dp-line-strong: var(--line);
+          --dp-ink: var(--ink); --dp-ink-2: var(--ink-2); --dp-mute: var(--ink-3); --dp-faint: var(--ink-3);
+          --dp-hover: var(--hover); --dp-hover-strong: var(--hover);
+          --dp-sel: var(--pine); --dp-on-sel: var(--on-pine); --dp-range: var(--pine-soft);
+          --dp-accent: var(--pine); --dp-active-bg: var(--pine-soft);
         }
+        .date-range-picker-container :is(button, select):focus-visible { outline: 2px solid var(--pine); outline-offset: 2px; }
 
         .date-range-trigger {
           display: flex;
@@ -265,21 +272,21 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({
           gap: 0.5rem;
           padding: 0.5rem 0.75rem;
           font-size: 0.875rem;
-          border: 1px solid var(--dp-line-strong, #d1d5db);
-          border-radius: 0.5rem;
-          background-color: var(--dp-surface, white);
-          transition: all 0.2s;
+          border: 1px solid var(--dp-line-strong);
+          border-radius: var(--r);
+          background-color: var(--dp-surface);
+          transition: background-color 0.15s, border-color 0.15s;
           cursor: pointer;
           width: 100%;
           max-width: 340px;
         }
 
         .date-range-trigger:hover {
-          background-color: var(--dp-hover, #f9fafb);
+          background-color: var(--dp-hover);
         }
 
         .date-range-trigger:focus-within {
-          border-color: var(--dp-accent, #3b82f6);
+          border-color: var(--dp-accent);
         }
 
         .date-range-trigger-main {
@@ -295,6 +302,8 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({
           cursor: pointer;
         }
 
+        .date-range-trigger svg { width: 16px; height: 16px; color: var(--dp-mute); flex: none; }
+
         .date-range-trigger-content {
           display: flex;
           align-items: center;
@@ -304,24 +313,24 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({
         }
 
         .date-range-trigger-text {
-          color: var(--dp-ink, #111827);
+          color: var(--dp-ink);
           white-space: nowrap;
           overflow: hidden;
           text-overflow: ellipsis;
         }
 
         .date-range-trigger-placeholder {
-          color: var(--dp-mute, #6b7280);
+          color: var(--dp-mute);
         }
 
         .date-range-clear-btn {
           padding: 0.25rem;
-          border-radius: 0.25rem;
+          border-radius: var(--r-sm);
           transition: background-color 0.2s;
         }
 
         .date-range-clear-btn:hover {
-          background-color: var(--dp-hover-strong, #e5e7eb);
+          background-color: var(--dp-hover-strong);
         }
 
         .date-range-backdrop {
@@ -334,10 +343,10 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({
           position: absolute;
           top: calc(100% + 0.5rem);
           right: 0;
-          background-color: var(--dp-surface, white);
-          border: 1px solid var(--dp-line, #e5e7eb);
-          border-radius: 0.75rem;
-          box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
+          background-color: var(--dp-surface);
+          border: 1px solid var(--dp-line);
+          border-radius: var(--r-lg);
+          box-shadow: var(--shadow-menu);
           z-index: 50;
           overflow: hidden;
           display: flex;
@@ -346,9 +355,9 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({
         /* Preset sidebar */
         .date-range-presets {
           width: 130px;
-          padding: 0.375rem;
-          border-right: 1px solid var(--dp-line, #e5e7eb);
-          background-color: var(--dp-surface, #ffffff);
+          padding: 0.5rem;
+          border-right: 1px solid var(--dp-line);
+          background-color: var(--dp-surface);
         }
 
         .date-range-preset-btn {
@@ -356,22 +365,22 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({
           text-align: left;
           padding: 0.5rem 0.75rem;
           font-size: 0.8125rem;
-          color: var(--dp-ink-2, #374151);
+          color: var(--dp-ink-2);
           background-color: transparent;
           border: none;
-          border-radius: 0.375rem;
-          transition: all 0.2s;
+          border-radius: var(--r-sm);
+          transition: background-color 0.15s, border-color 0.15s;
           cursor: pointer;
-          margin-bottom: 0.125rem;
+          margin-bottom: 0.25rem;
         }
 
         .date-range-preset-btn:hover {
-          background-color: var(--dp-hover, #f3f4f6);
+          background-color: var(--dp-hover);
         }
 
         .date-range-preset-btn.active {
-          background-color: var(--dp-active-bg, #eff6ff);
-          color: var(--dp-accent, #2563eb);
+          background-color: var(--dp-active-bg);
+          color: var(--dp-accent);
           font-weight: 500;
         }
 
@@ -401,10 +410,10 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({
         }
 
         .calendar-nav-button {
-          padding: 0.375rem;
+          padding: 0.5rem;
           background-color: transparent;
           border: none;
-          border-radius: 0.25rem;
+          border-radius: var(--r-sm);
           cursor: pointer;
           transition: background-color 0.2s;
           display: flex;
@@ -413,11 +422,11 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({
         }
 
         .calendar-nav-button:hover {
-          background-color: var(--dp-hover, #f3f4f6);
+          background-color: var(--dp-hover);
         }
 
         .calendar-nav-button svg {
-          fill: var(--dp-ink-2, #374151);
+          fill: var(--dp-ink-2);
         }
 
         .calendar-selects {
@@ -430,27 +439,26 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({
         .calendar-month-select,
         .calendar-year-select {
           font-size: 0.875rem;
-          font-weight: 600;
-          color: var(--dp-ink, #111827);
-          border: 1px solid var(--dp-line-strong, #d1d5db);
-          border-radius: 0.25rem;
+          font-weight: 500;
+          color: var(--dp-ink);
+          border: 1px solid var(--dp-line-strong);
+          border-radius: var(--r-sm);
           padding: 0.25rem 0.5rem;
-          background-color: var(--dp-surface, white);
+          background-color: var(--dp-surface);
           cursor: pointer;
         }
 
         .calendar-month-select:focus,
         .calendar-year-select:focus {
-          outline: none;
-          ring: 2px;
-          ring-color: #3b82f6;
+          outline: 2px solid var(--pine);
+          outline-offset: 2px;
         }
 
         .calendar-reset-button {
-          padding: 0.375rem;
+          padding: 0.5rem;
           background-color: transparent;
           border: none;
-          border-radius: 0.25rem;
+          border-radius: var(--r-sm);
           cursor: pointer;
           transition: background-color 0.2s;
           display: flex;
@@ -464,35 +472,33 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({
         }
 
         .calendar-reset-button:hover {
-          background-color: var(--dp-hover, #f3f4f6);
+          background-color: var(--dp-hover);
         }
 
         .calendar-reset-button svg {
-          fill: var(--dp-mute, #6b7280);
+          fill: var(--dp-mute);
         }
 
         .calendar-weekdays {
           display: grid;
           grid-template-columns: 32px repeat(7, 32px);
-          margin-bottom: 0.375rem;
+          margin-bottom: 0.5rem;
         }
 
         .calendar-week-header {
           font-size: 0.75rem;
           font-weight: 500;
-          color: var(--dp-faint, #9ca3af);
+          color: var(--dp-faint);
           text-align: center;
-          padding: 0.375rem;
-          text-transform: uppercase;
+          padding: 0.5rem;
         }
 
         .calendar-weekday {
           font-size: 0.75rem;
           font-weight: 500;
-          color: var(--dp-mute, #6b7280);
+          color: var(--dp-mute);
           text-align: center;
-          padding: 0.375rem;
-          text-transform: capitalize;
+          padding: 0.5rem;
         }
 
         .calendar-days-grid {
@@ -503,9 +509,9 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({
 
         .calendar-week-number {
           font-size: 0.75rem;
-          color: var(--dp-faint, #9ca3af);
+          color: var(--dp-faint);
           text-align: center;
-          padding: 0.5rem 0.125rem;
+          padding: 0.5rem 0.25rem;
           display: flex;
           align-items: center;
           justify-content: center;
@@ -518,32 +524,32 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({
           align-items: center;
           justify-content: center;
           font-size: 0.75rem;
-          color: var(--dp-ink-2, #374151);
+          color: var(--dp-ink-2);
           cursor: pointer;
-          border-radius: 0.25rem;
-          transition: all 0.2s;
+          border-radius: var(--r-sm);
+          transition: background-color 0.15s, border-color 0.15s;
           position: relative;
         }
 
         .calendar-day:hover {
-          background-color: var(--dp-hover, #f3f4f6);
+          background-color: var(--dp-hover);
         }
 
         .calendar-day.is-start-date,
         .calendar-day.is-end-date {
-          background-color: var(--dp-sel, #4a5568);
-          color: var(--dp-on-sel, white);
+          background-color: var(--dp-sel);
+          color: var(--dp-on-sel);
           font-weight: 500;
         }
 
         .calendar-day.is-in-range {
-          background-color: var(--dp-range, #e5e7eb);
-          color: var(--dp-ink-2, #374151);
+          background-color: var(--dp-range);
+          color: var(--dp-ink-2);
         }
 
         .calendar-day.is-today {
-          font-weight: 600;
-          color: var(--dp-accent, #2563eb);
+          font-weight: 500;
+          color: var(--dp-accent);
         }
 
         .calendar-day-empty {
@@ -558,7 +564,7 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({
           justify-content: flex-end;
           gap: 0.5rem;
           padding-top: 0.75rem;
-          border-top: 1px solid var(--dp-line, #e5e7eb);
+          border-top: 1px solid var(--dp-line);
           margin-top: 0.75rem;
         }
 
@@ -567,33 +573,33 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({
           padding: 0.5rem 1.25rem;
           font-size: 0.875rem;
           font-weight: 500;
-          border-radius: 0.375rem;
+          border-radius: var(--r-sm);
           cursor: pointer;
-          transition: all 0.2s;
+          transition: background-color 0.15s, border-color 0.15s;
           border: none;
         }
 
         .date-range-cancel-btn {
-          background-color: var(--dp-hover-strong, #e5e7eb);
-          color: var(--dp-ink-2, #374151);
+          background-color: var(--dp-hover-strong);
+          color: var(--dp-ink-2);
         }
 
         .date-range-cancel-btn:hover {
-          background-color: var(--dp-line-strong, #d1d5db);
+          background-color: var(--dp-line-strong);
         }
 
         .date-range-apply-btn {
-          background-color: var(--dp-sel, #4a5568);
-          color: var(--dp-on-sel, white);
+          background-color: var(--dp-sel);
+          color: var(--dp-on-sel);
         }
 
         .date-range-apply-btn:hover {
-          background-color: var(--dp-ink-2, #374151);
+          background-color: var(--dp-ink-2);
         }
 
         .date-range-apply-btn:disabled {
-          background-color: var(--dp-line-strong, #d1d5db);
-          color: var(--dp-faint, #9ca3af);
+          background-color: var(--dp-line-strong);
+          color: var(--dp-faint);
           cursor: not-allowed;
         }
       `}</style>
@@ -602,7 +608,7 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({
       <div className="date-range-trigger">
         <button type="button" onClick={() => setIsOpen(!isOpen)} className="date-range-trigger-main">
           <div className="date-range-trigger-content">
-            <Calendar className="w-4 h-4 text-gray-500" />
+            <Calendar />
             <span className={tempRange.from ? 'date-range-trigger-text' : 'date-range-trigger-placeholder'}>
               {formatDisplayDate()}
             </span>
@@ -616,7 +622,7 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({
             title="Clear dates"
             aria-label="Clear dates"
           >
-            <X className="w-4 h-4 text-gray-500" />
+            <X />
           </button>
         )}
       </div>

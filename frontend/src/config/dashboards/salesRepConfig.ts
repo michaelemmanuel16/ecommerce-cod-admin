@@ -128,7 +128,7 @@ export const salesRepConfig: DashboardConfig = {
       config: {
         xAxis: 'date',
         yAxis: ['orders', 'delivered'],
-        colors: ['#3B82F6', '#10B981'],
+        colors: ['var(--pine)', 'var(--violet)'],
         showDots: true,
         showMovingAverage: false,
         format: 'number',
@@ -149,7 +149,7 @@ export const salesRepConfig: DashboardConfig = {
         innerRadius: 60,
         showLabels: true,
         showLegend: true,
-        colors: ['#3B82F6', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6'],
+        colors: ['var(--pine)', 'var(--violet)', 'var(--gold)', 'var(--coral)', 'var(--mint)'],
       },
     },
 
