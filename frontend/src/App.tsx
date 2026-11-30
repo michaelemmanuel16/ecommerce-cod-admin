@@ -33,7 +33,6 @@ const Products = lazy(() => import('./pages/Products').then(m => ({ default: m.P
 const Customers = lazy(() => import('./pages/Customers').then(m => ({ default: m.Customers })));
 const CustomerDetails = lazy(() => import('./pages/CustomerDetails').then(m => ({ default: m.CustomerDetails })));
 const Deliveries = lazy(() => import('./pages/Deliveries').then(m => ({ default: m.Deliveries })));
-const CustomerReps = lazy(() => import('./pages/CustomerReps').then(m => ({ default: m.CustomerReps })));
 const Financial = lazy(() => import('./pages/Financial').then(m => ({ default: m.Financial })));
 const Findings = lazy(() => import('./pages/financial/Findings').then(m => ({ default: m.Findings })));
 const Staff = lazy(() => import('./pages/Staff').then(m => ({ default: m.Staff })));
@@ -371,9 +370,8 @@ function App() {
             <Route path="delivery-agents" element={
               <Suspense fallback={<Loading />}><Deliveries /></Suspense>
             } />
-            <Route path="customer-reps" element={
-              <Suspense fallback={<Loading />}><CustomerReps /></Suspense>
-            } />
+            {/* PRD ST-16: the Customer reps page is dropped; Staff & roles replaced it */}
+            <Route path="customer-reps" element={<Navigate to="/staff" replace />} />
             <Route path="finance" element={
               <Suspense fallback={<Loading />}><Financial /></Suspense>
             } />

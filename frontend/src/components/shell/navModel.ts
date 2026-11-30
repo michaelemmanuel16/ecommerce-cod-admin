@@ -1,6 +1,6 @@
 import {
   LayoutGrid, Inbox, ShoppingBag, Users, FileText, MessageCircle, Package, Boxes, Truck, Wallet,
-  Megaphone, BarChart3, Target, Trophy, UserCog, Workflow, Plug, Settings, Flag, Phone, History, PackageOpen,
+  Megaphone, BarChart3, Target, Trophy, UserCog, Workflow, Plug, Settings, Flag, History, PackageOpen,
   type LucideIcon,
 } from 'lucide-react';
 import type { NavCounts } from '../../services/nav.service';
@@ -79,8 +79,6 @@ export const NAV_GROUPS: NavGroup[] = [
       { key: 'targets', label: 'Targets', icon: Target, to: '/targets' },
       { key: 'leaderboard', label: 'Leaderboard', icon: Trophy, to: '/leaderboard' },
       { key: 'staff', label: 'Staff & roles', icon: UserCog, to: '/staff' },
-      // Customer reps page: replaced by Staff & roles (M6). Old Sidebar: manager and above.
-      { key: 'customerReps', label: 'Customer reps', icon: Phone, to: '/customer-reps', oldPageFor: isManagerUp },
     ],
   },
   {
