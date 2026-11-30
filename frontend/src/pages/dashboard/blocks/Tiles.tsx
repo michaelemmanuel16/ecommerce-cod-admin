@@ -2,7 +2,7 @@ import { Hourglass, Phone, ShoppingCart, Truck } from 'lucide-react';
 import clsx from 'clsx';
 import { Tag, Tile } from '../../../components/ui-v2';
 import { INFO, RATE_TAG, type Info } from '../copy';
-import { compactMoney, plural, weekdayName, wholePercent } from '../format';
+import { plural, weekdayName, wholeMoney, wholePercent } from '../format';
 import { PageLink } from '../links';
 import { PATHS } from '../paths';
 import type { Tiles } from '../types';
@@ -67,7 +67,7 @@ export function TilesRow({ tiles }: { tiles: Tiles }) {
         <Tile
           icon={<Hourglass />}
           tone="gold"
-          value={compactMoney(cash.value, tiles.currency)}
+          value={wholeMoney(cash.value, tiles.currency)}
           label={<Label text="Cash still with agents" to={PATHS.finance} info={INFO.cash} />}
           footer={
             cash.overdueOrders ? (

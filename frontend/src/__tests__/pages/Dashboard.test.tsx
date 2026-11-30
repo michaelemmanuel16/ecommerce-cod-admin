@@ -70,7 +70,7 @@ describe('Dashboard data state (M3-T39, M3-T40)', () => {
     getOwner.mockResolvedValue(data());
     renderPage();
     expect(await screen.findByText("3 pts behind the year's pace")).toBeInTheDocument();
-    expect(screen.getByText('GH₵1.38M')).toBeInTheDocument();
+    expect(screen.getByText('GH₵1,382,000')).toBeInTheDocument();
     expect(screen.getByText('of GH₵1,800,000 this year')).toBeInTheDocument();
     expect(screen.getByText('Behind')).toBeInTheDocument();
     expect(screen.getByText('Off track')).toBeInTheDocument();
@@ -92,12 +92,12 @@ describe('Dashboard data state (M3-T39, M3-T40)', () => {
     expect(container.textContent).not.toMatch(/\bXP\b|\blevel\b|streak/i);
   });
 
-  it('tiles: 71% / 48% / GH₵23.4k', async () => {
+  it('tiles: 71% / 48% / GH₵23,400', async () => {
     getOwner.mockResolvedValue(data());
     renderPage();
     expect(await screen.findByText('71%')).toBeInTheDocument();
     expect(screen.getByText('48%')).toBeInTheDocument();
-    expect(screen.getByText('GH₵23.4k')).toBeInTheDocument();
+    expect(screen.getByText('GH₵23,400')).toBeInTheDocument();
     expect(screen.getByText('Target 60% · yield 34%')).toBeInTheDocument();
     expect(screen.getByText('▼ 12 pts')).toBeInTheDocument();
     expect(screen.getByText('▲ 18% vs last Sat')).toBeInTheDocument();
@@ -107,15 +107,15 @@ describe('Dashboard data state (M3-T39, M3-T40)', () => {
     getOwner.mockResolvedValue(data());
     renderPage();
     const chart = await screen.findByRole('img', { name: /Delivered revenue for October/ });
-    expect(chart.getAttribute('aria-label')).toMatch(/GH₵92k delivered so far of GH₵180,000/);
+    expect(chart.getAttribute('aria-label')).toMatch(/GH₵92,000 delivered so far of GH₵180,000/);
     expect(chart.getAttribute('aria-label')).toMatch(/behind the target pace/);
     expect(screen.getByText('Projected October')).toBeInTheDocument();
-    expect(screen.getByText('GH₵164k')).toBeInTheDocument();
+    expect(screen.getByText('GH₵164,000')).toBeInTheDocument();
     expect(screen.getByText("91% of target at today's rate")).toBeInTheDocument();
-    expect(screen.getByText('GH₵6.3k')).toBeInTheDocument();
+    expect(screen.getByText('GH₵6,286')).toBeInTheDocument();
     expect(screen.getByText('for the last 14 days')).toBeInTheDocument();
     expect(screen.getByText('Delivery success')).toBeInTheDocument();
-    expect(screen.getByText('+5 pts = +GH₵22k this month')).toBeInTheDocument();
+    expect(screen.getByText('+5 pts = +GH₵22,000 this month')).toBeInTheDocument();
   });
 
   it('recent orders: a row opens the order page', async () => {
@@ -195,7 +195,7 @@ describe('Dashboard loading and error states (M3-T40)', () => {
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Driver tiles did not load');
     expect(screen.getAllByRole('alert')).toHaveLength(1);
-    expect(screen.getByText('GH₵1.38M')).toBeInTheDocument();
+    expect(screen.getByText('GH₵1,382,000')).toBeInTheDocument();
     expect(screen.getByText('#24117')).toBeInTheDocument();
     getOwner.mockResolvedValueOnce(data());
     await userEvent.click(within(alert).getByRole('button', { name: 'Retry' }));

@@ -11,15 +11,13 @@
   display: grid;
   grid-template-columns: 240px 1fr;
   min-height: 100vh;
-  /* the rail column keeps its background the full page height; the sticky rail itself is only one viewport tall */
-  background: linear-gradient(to right, var(--side) 239px, var(--line) 239px, var(--line) 240px, transparent 240px);
 }
 
 /* desktop rail */
 .v2 .rep-shell .side {
   background: var(--side);
   border-right: 1px solid var(--line);
-  padding: 20px 14px;
+  padding: 20px 16px;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -32,11 +30,11 @@
 .v2 .rep-shell .brand {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 4px 10px 14px;
+  gap: 12px;
+  padding: 4px 12px 16px;
   border-bottom: 1px solid var(--line);
-  font-size: 17px;
-  font-weight: 800;
+  font-size: 16px;
+  font-weight: 600;
   font-family: "Bricolage Grotesque", sans-serif;
   color: var(--ink);
 }
@@ -44,7 +42,7 @@
 .v2 .rep-shell .brand .logo {
   width: 28px;
   height: 28px;
-  border-radius: 8px;
+  border-radius: var(--r-sm);
   background: var(--pine);
   color: var(--on-pine);
   display: grid;
@@ -60,12 +58,12 @@
 .v2 .rep-shell .nav {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
-  border-radius: 12px;
+  gap: 12px;
+  padding: 8px 12px;
+  border-radius: var(--r);
   color: var(--ink-2);
   text-decoration: none;
-  font-weight: 600;
+  font-weight: 500;
   font-size: 14px;
   transition: background 0.15s ease, color 0.15s ease;
 }
@@ -82,10 +80,10 @@
 
 .v2 .rep-shell .nav .pill {
   margin-left: auto;
-  font-size: 11px;
-  font-weight: 700;
-  padding: 1px 7px;
-  border-radius: 99px;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 1px 8px;
+  border-radius: var(--r-sm);
   background: var(--coral-soft);
   color: var(--coral);
 }
@@ -104,7 +102,7 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 14px 28px;
+  padding: 16px 28px;
   background: color-mix(in srgb, var(--bg) 85%, transparent);
   backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--line);
@@ -113,7 +111,7 @@
 .v2 .rep-shell .bar2 .logo {
   width: 32px;
   height: 32px;
-  border-radius: 10px;
+  border-radius: var(--r);
   display: none;
   place-items: center;
   background: var(--pine);
@@ -126,14 +124,14 @@
 
 .v2 .rep-shell .bar2 .who2 b {
   font-family: "Bricolage Grotesque", sans-serif;
-  font-size: 17px;
-  font-weight: 800;
+  font-size: 16px;
+  font-weight: 600;
   display: block;
 }
 
 .v2 .rep-shell .bar2 .who2 small {
   color: var(--ink-3);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .v2 .rep-shell .bar2 .sp {
@@ -142,10 +140,10 @@
 
 .v2 .rep-shell .bar2 .back {
   display: inline-flex;
-  gap: 6px;
+  gap: 8px;
   align-items: center;
   color: var(--pine);
-  font-weight: 600;
+  font-weight: 500;
   text-decoration: none;
   font-size: 13px;
 }
@@ -160,11 +158,11 @@
   right: -4px;
   min-width: 17px;
   height: 17px;
-  border-radius: 9px;
+  border-radius: var(--r);
   background: var(--coral);
   color: var(--on-pine);
-  font-size: 10.5px;
-  font-weight: 700;
+  font-size: 12px;
+  font-weight: 500;
   display: grid;
   place-items: center;
   padding: 0 4px;
@@ -176,7 +174,7 @@
 }
 
 .v2 .rep-shell .content {
-  padding: 26px 28px 70px;
+  padding: 28px 28px 72px;
   flex: 1;
 }
 
@@ -185,13 +183,13 @@
   align-items: flex-end;
   justify-content: space-between;
   gap: 16px;
-  margin-bottom: 18px;
+  margin-bottom: 20px;
   flex-wrap: wrap;
 }
 
 .v2 .rep-shell .head h1 {
-  font-size: 30px;
-  font-weight: 800;
+  font-size: 28px;
+  font-weight: 600;
   line-height: 1.1;
   font-family: "Bricolage Grotesque", sans-serif;
 }
@@ -245,12 +243,12 @@
     flex-direction: column;
     align-items: center;
     gap: 3px;
-    font-size: 11.5px;
-    font-weight: 600;
+    font-size: 12px;
+    font-weight: 500;
     color: var(--ink-3);
     text-decoration: none;
     padding: 4px 0;
-    border-radius: 10px;
+    border-radius: var(--r);
   }
   .v2 .rep-shell .ptab a:hover,
   .v2 .rep-shell .ptab a.on {
@@ -263,10 +261,10 @@
     position: absolute;
     top: 0;
     left: calc(50% + 6px);
-    font-size: 10.5px;
-    font-weight: 700;
+    font-size: 12px;
+    font-weight: 500;
     padding: 0 6px;
-    border-radius: 99px;
+    border-radius: var(--r-sm);
     background: var(--coral-soft);
     color: var(--coral);
   }
@@ -280,53 +278,81 @@
 }
 
 .v2 .rep-shell .hero {
-  padding: 22px;
-  background: radial-gradient(120% 120% at 0% 0%, var(--pine-2), var(--pine));
-  color: var(--on-pine);
-  border-radius: 20px;
+  /* flat pine, ruled like a ledger slip (24px rows), perforated edge: the same slip as the North Star card */
+  position: relative;
+  padding: 24px;
+  background-color: var(--ns-bg);
+  background-image: repeating-linear-gradient(to bottom, var(--ns-rule) 0 1px, transparent 1px 24px);
+  color: var(--ns-ink);
+  border-radius: var(--r-lg);
+}
+
+.v2 .rep-shell .hero::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  background: radial-gradient(circle at 100% 50%, var(--card) 0 5px, transparent 5px) repeat-y;
+  background-size: 6px 20px;
+  pointer-events: none;
 }
 
 .v2 .rep-shell .hero small {
   opacity: 0.85;
-  font-weight: 600;
+  font-weight: 500;
   display: block;
   font-size: 13px;
+  line-height: 24px;
 }
 
+/* The one type-scale exception: the hero figure is 40px, on the ruling (two rows) */
 .v2 .rep-shell .hero .big {
-  font-size: 52px;
-  font-weight: 800;
-  line-height: 1;
-  margin: 8px 0 4px;
+  font-size: 40px;
+  font-weight: 600;
+  line-height: 48px;
+  margin: 0;
+  letter-spacing: -0.02em;
   font-family: "Bricolage Grotesque", sans-serif;
 }
 
 .v2 .rep-shell .hero .of {
   opacity: 0.9;
   font-size: 13px;
-  margin-top: 8px;
+  line-height: 24px;
+  border-top: 1px dashed var(--ns-dash);
+  margin: 0;
+}
+
+.v2 .rep-shell .hero .heroline {
+  display: flex;
+  gap: 16px;
+  font-size: 13px;
+  line-height: 24px;
+  opacity: 0.9;
 }
 
 .v2 .rep-shell .rew {
-  padding: 18px 20px;
+  padding: 20px 20px;
 }
 
 .v2 .rep-shell .rew h3 {
   font-size: 16px;
-  font-weight: 700;
+  font-weight: 500;
 }
 
 .v2 .rep-shell .tier {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
   gap: 8px;
-  margin-top: 14px;
+  margin-top: 16px;
 }
 
 .v2 .rep-shell .tier div {
   border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 10px 8px;
+  border-radius: var(--r);
+  padding: 12px 8px;
   text-align: center;
   font-size: 12px;
   color: var(--ink-3);
@@ -336,7 +362,7 @@
 .v2 .rep-shell .tier div b {
   display: block;
   font-family: "Bricolage Grotesque", sans-serif;
-  font-size: 15px;
+  font-size: 14px;
   color: var(--ink);
   margin-bottom: 2px;
 }
@@ -359,7 +385,7 @@
 }
 
 .v2 .rep-shell .tk {
-  padding: 14px 16px;
+  padding: 16px 16px;
 }
 
 .v2 .rep-shell .tk small {
@@ -372,21 +398,22 @@
 .v2 .rep-shell .tk .v {
   font-family: "Bricolage Grotesque", sans-serif;
   font-size: 28px;
-  font-weight: 700;
-  line-height: 1.15;
-  margin-top: 4px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  margin-top: 8px;
 }
 
 .v2 .rep-shell .tk .s {
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--ink-3);
-  margin-top: 2px;
+  margin-top: 4px;
 }
 
 .v2 .rep-shell .prog {
-  height: 8px;
+  height: 6px;
   background: var(--hover);
-  border-radius: 99px;
+  border-radius: var(--r-sm);
   overflow: hidden;
   margin-top: 12px;
 }
@@ -395,7 +422,7 @@
   display: block;
   height: 100%;
   background: var(--pine);
-  border-radius: 99px;
+  border-radius: var(--r-sm);
   transition: width 0.3s ease;
 }
 
@@ -437,7 +464,7 @@
   padding: 9px 14px;
   margin: 12px 14px 0;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--r);
   background: var(--bg);
   color: var(--ink-3);
 }
@@ -491,22 +518,22 @@
   width: max-content;
   white-space: nowrap;
   text-align: center;
-  border-radius: 12px;
+  border-radius: var(--r);
   padding: 6px 4px;
   background: var(--hover);
 }
 
 .v2 .rep-shell .wt small {
   display: block;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--ink-3);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .v2 .rep-shell .wt b {
   display: block;
   font-family: "Bricolage Grotesque", sans-serif;
-  font-size: 15px;
+  font-size: 14px;
   line-height: 1.2;
 }
 
@@ -533,7 +560,7 @@
 
 .v2 .rep-shell .qm b {
   display: block;
-  font-size: 14.5px;
+  font-size: 14px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -542,7 +569,7 @@
 .v2 .rep-shell .qm small {
   display: block;
   color: var(--ink-3);
-  font-size: 12.5px;
+  font-size: 13px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -557,7 +584,7 @@
 .v2 .rep-shell .qa .ibtn {
   width: 34px;
   height: 34px;
-  border-radius: 10px;
+  border-radius: var(--r);
   text-decoration: none;
   display: inline-flex;
   align-items: center;
@@ -627,13 +654,13 @@
 .v2 .rep-shell .owed small {
   color: var(--ink-3);
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
   display: block;
 }
 
 .v2 .rep-shell .owed .big {
-  font-size: 38px;
-  font-weight: 800;
+  font-size: 28px;
+  font-weight: 600;
   line-height: 1.1;
   font-family: "Bricolage Grotesque", sans-serif;
 }
@@ -670,7 +697,7 @@
 .v2 .rep-shell .note1 {
   margin: 6px 20px 18px;
   padding: 10px 12px;
-  border-radius: 12px;
+  border-radius: var(--r);
   background: var(--gold-soft);
   color: var(--ink);
   font-size: 13px;
@@ -687,14 +714,14 @@
 .v2 .rep-shell .pays {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13.5px;
+  font-size: 14px;
 }
 
 .v2 .rep-shell .pays th {
   text-align: left;
   font-size: 12px;
   color: var(--ink-3);
-  font-weight: 600;
+  font-weight: 500;
   padding: 8px 16px;
   border-bottom: 1px solid var(--line);
 }
@@ -718,7 +745,7 @@
 .v2 .rep-shell .nums .drv {
   background: var(--bg);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--r);
   padding: 12px 14px;
 }
 
@@ -726,13 +753,13 @@
   display: block;
   font-size: 12px;
   color: var(--ink-3);
-  font-weight: 600;
+  font-weight: 500;
   margin-bottom: 4px;
 }
 
 .v2 .rep-shell .nums .drv b {
   display: block;
-  font-size: 22px;
+  font-size: 20px;
   font-family: "Bricolage Grotesque", sans-serif;
   color: var(--ink);
   line-height: 1.1;
@@ -741,7 +768,7 @@
 .v2 .rep-shell .nums .drv em {
   display: block;
   font-style: normal;
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--ink-3);
   margin-top: 4px;
 }
@@ -758,7 +785,7 @@
   align-items: center;
   gap: 12px;
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: var(--r-lg);
   padding: 10px 14px;
   background: var(--card);
 }
@@ -766,12 +793,12 @@
 .v2 .rep-shell .rk .rank {
   background: var(--mint-soft);
   color: #14975f;
-  font-size: 18px;
-  font-weight: 800;
+  font-size: 20px;
+  font-weight: 600;
   font-family: "Bricolage Grotesque", sans-serif;
   width: 38px;
   height: 38px;
-  border-radius: 10px;
+  border-radius: var(--r);
   display: grid;
   place-items: center;
   flex: none;
@@ -785,7 +812,7 @@
   display: block;
   color: var(--ink-3);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .v2 .rep-shell .rk b {
@@ -796,14 +823,14 @@
 .v2 .rep-shell .sh {
   padding: 14px 20px 0;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--ink-3);
 }
 
 .v2 .rep-shell .stack {
   display: flex;
   height: 12px;
-  border-radius: 99px;
+  border-radius: var(--r-sm);
   overflow: hidden;
   gap: 2px;
   margin: 10px 20px 0;
@@ -820,7 +847,7 @@
   flex-wrap: wrap;
   gap: 6px 14px;
   padding: 10px 20px 4px;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--ink-2);
 }
 
@@ -828,7 +855,7 @@
   display: inline-block;
   width: 9px;
   height: 9px;
-  border-radius: 3px;
+  border-radius: var(--r-sm);
   margin-right: 6px;
   vertical-align: middle;
 }
@@ -845,7 +872,7 @@
   color: var(--ink-3);
   background: var(--bg);
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--r);
   padding: 10px 12px;
 }
 
@@ -869,7 +896,7 @@
 .v2 .rep-shell .bars i {
   flex: 1;
   background: var(--pine-soft);
-  border-radius: 5px 5px 0 0;
+  border-radius: var(--r-sm) var(--r-sm) 0 0;
   min-height: 4px;
   transition: height 0.2s ease;
 }
@@ -888,7 +915,7 @@
 
 .v2 .rep-shell .status-select {
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--r);
   background: var(--bg);
   color: var(--ink);
   font: 500 13px "Plus Jakarta Sans", sans-serif;
@@ -1027,7 +1054,7 @@
 .v2 .rep-shell .rchat-head .rchat-title-link {
   color: var(--pine);
   text-decoration: none;
-  border-radius: 4px;
+  border-radius: var(--r-sm);
 }
 
 .v2 .rep-shell .rchat-head .rchat-title-link:hover {

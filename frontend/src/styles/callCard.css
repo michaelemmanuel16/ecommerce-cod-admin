@@ -25,8 +25,8 @@
 }
 
 .cc-head h2 {
-  font-size: 22px;
-  font-weight: 800;
+  font-size: 20px;
+  font-weight: 600;
   line-height: 1.15;
   margin: 0;
 }
@@ -37,7 +37,7 @@
   justify-content: center;
   width: 36px;
   height: 36px;
-  border-radius: 10px;
+  border-radius: var(--r);
   border: 1px solid var(--line);
   background: var(--card);
   color: var(--ink);
@@ -56,8 +56,8 @@
 }
 
 .cc-val .num {
-  font-size: 26px;
-  font-weight: 800;
+  font-size: 28px;
+  font-weight: 600;
   line-height: 1;
 }
 
@@ -76,12 +76,12 @@
   gap: 7px;
   padding: 10px 6px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--r);
   background: var(--card);
-  font-weight: 600;
+  font-weight: 500;
   text-decoration: none;
   color: var(--ink);
-  font-size: 13.5px;
+  font-size: 14px;
   cursor: pointer;
 }
 
@@ -110,7 +110,7 @@
 
 .blk h4 {
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--ink-3);
   margin: 0 0 8px;
   text-transform: uppercase;
@@ -125,7 +125,7 @@
   display: grid;
   grid-template-columns: 110px 1fr;
   gap: 6px 12px;
-  font-size: 13.5px;
+  font-size: 14px;
   margin: 0;
 }
 
@@ -144,7 +144,7 @@
   justify-content: space-between;
   gap: 10px;
   padding: 6px 0;
-  font-size: 13.5px;
+  font-size: 14px;
 }
 
 .li.tot {
@@ -154,7 +154,7 @@
 }
 
 .li.tot b.num {
-  font-size: 18px;
+  font-size: 20px;
 }
 
 .hist {
@@ -196,9 +196,9 @@
   gap: 6px;
   padding: 10px 4px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--r);
   background: var(--card);
-  font-weight: 600;
+  font-weight: 500;
   font-size: 12px;
   line-height: 1.2;
   text-align: center;
@@ -238,8 +238,8 @@
 .chips button {
   padding: 7px 12px;
   border: 1px solid var(--line);
-  border-radius: 99px;
-  font-weight: 600;
+  border-radius: var(--r-sm);
+  font-weight: 500;
   color: var(--ink-2);
   background: var(--bg);
   font-size: 13px;
@@ -258,7 +258,7 @@
 
 .fld label {
   display: block;
-  font-weight: 600;
+  font-weight: 500;
   margin-bottom: 6px;
   font-size: 13px;
 }
@@ -268,7 +268,7 @@
 .fld select {
   width: 100%;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--r);
   background: var(--bg);
   color: var(--ink);
   font: 500 14px inherit;
@@ -291,14 +291,14 @@
 
 .ups {
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: var(--r-lg);
   padding: 14px;
   background: var(--bg);
 }
 
 .ups h5 {
   font-size: 14px;
-  font-weight: 700;
+  font-weight: 500;
   margin: 0;
 }
 
@@ -309,11 +309,11 @@
   width: 100%;
   padding: 10px 12px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--r);
   background: var(--card);
   margin-top: 8px;
   text-align: left;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
   color: var(--ink);
 }
@@ -338,7 +338,7 @@
 }
 
 .opt .rd.ck {
-  border-radius: 5px;
+  border-radius: var(--r-sm);
 }
 
 .opt.on {
@@ -361,7 +361,7 @@
 
 .opt .pr {
   margin-left: auto;
-  font-weight: 700;
+  font-weight: 500;
   white-space: nowrap;
 }
 
@@ -371,11 +371,11 @@
   gap: 10px;
   margin-top: 12px;
   padding: 10px 12px;
-  border-radius: 12px;
+  border-radius: var(--r);
   background: var(--mint-soft);
   color: var(--ink);
-  font-size: 13.5px;
-  font-weight: 600;
+  font-size: 14px;
+  font-weight: 500;
 }
 
 .earnbox.none {
@@ -396,9 +396,9 @@
   justify-content: center;
   gap: 8px;
   padding: 13px;
-  border-radius: 12px;
-  font-weight: 700;
-  font-size: 15px;
+  border-radius: var(--r);
+  font-weight: 500;
+  font-size: 14px;
   border: 0;
   background: var(--pine);
   color: var(--on-pine);
@@ -415,7 +415,7 @@
   color: var(--ink-2);
   padding: 10px 12px;
   background: var(--hover);
-  border-radius: 12px;
+  border-radius: var(--r);
 }
 
 .redelivery-hint {
@@ -429,9 +429,9 @@
   margin: 12px 20px;
   background: var(--coral-soft);
   color: var(--coral);
-  border-radius: 12px;
-  font-size: 13.5px;
-  font-weight: 600;
+  border-radius: var(--r);
+  font-size: 14px;
+  font-weight: 500;
 }
 
 .alert-notpending {
@@ -439,9 +439,9 @@
   margin: 12px 20px;
   background: var(--gold-soft);
   color: var(--warn-ink);
-  border-radius: 12px;
-  font-size: 13.5px;
-  font-weight: 600;
+  border-radius: var(--r);
+  font-size: 14px;
+  font-weight: 500;
 }
 
 @media (max-width: 640px) {

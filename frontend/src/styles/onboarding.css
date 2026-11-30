@@ -7,16 +7,16 @@
 .v2 .steps .hi{color:var(--ink-3);font-size:13px;margin-bottom:10px}
 .v2 .step{display:flex;gap:12px;align-items:center;padding:10px 0;color:var(--ink-3);width:100%;text-align:left;font:inherit;background:none;border:0}
 .v2 button.step{cursor:pointer}
-.v2 .step .n{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;border:2px solid var(--line);font-weight:700;font-size:12px;flex:none}
+.v2 .step .n{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;border:2px solid var(--line);font-weight:500;font-size:12px;flex:none}
 .v2 .step .n svg.lucide{width:14px;height:14px}
 .v2 .step.done{color:var(--ink-2)}
 .v2 .step.done .n{background:var(--mint);border-color:var(--mint);color:var(--on-pine)}
-.v2 .step.on{color:var(--ink);font-weight:700}
+.v2 .step.on{color:var(--ink);font-weight:500}
 .v2 .step.on .n{border-color:var(--pine);color:var(--pine)}
 .v2 .step.off{cursor:not-allowed;opacity:.7}
 .v2 .step .soon{margin-left:auto}
 .v2 .wbody{padding:28px 32px}
-.v2 .wbody h2{font-size:26px;font-weight:800}
+.v2 .wbody h2{font-size:28px;font-weight:600}
 .v2 .wbody>p,.v2 .wbody>form>p{color:var(--ink-2);margin:4px 0 22px;max-width:620px}
 .v2 .wgrid{display:grid;grid-template-columns:1fr 1fr;gap:16px;max-width:640px}
 .v2 .wgrid .full{grid-column:1/-1}

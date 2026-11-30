@@ -1,5 +1,5 @@
 // Display-only helpers for the Dashboard. Nothing here calculates a KPI: it turns API values into the mockup's words
-// ("GH₵1.38M", "GH₵4.2k", "Friday 17 October", "Updated 06:42").
+// ("GH₵1,380,000", "Friday 17 October", "Updated 06:42"). Money is one format on the screen: the whole amount with separators.
 import { formatCurrency } from '../../utils/format';
 import { parseMoney } from '../../utils/money';
 import { getCurrencySymbol } from '../../utils/countries';
@@ -41,10 +41,10 @@ export function compactNumber(value: number): string {
   return `${sign}${trim(abs, 0)}`;
 }
 
-/** Whole thousands for a gap against the pace: 6,700 -> "7k" (the mockup's "−7k vs pace"). */
-export const gapNumber = (abs: number): string => compactNumber(abs >= 1000 && abs < 1_000_000 ? Math.round(abs / 1000) * 1000 : abs);
+/** Whole thousands for a gap against the pace, with a separator: 6,700 -> "7,000". */
+export const gapNumber = (abs: number): string => (abs >= 1000 ? Math.round(abs / 1000) * 1000 : Math.round(abs)).toLocaleString('en-US');
 
-/** "GH₵1.38M", "GH₵92k", "GH₵4.2k", "GH₵850": the short money of the mockup. */
+/** "GH₵1.38M", "GH₵92k", "GH₵4.2k", "GH₵850": short money. The Dashboard no longer uses it (whole amounts there); other screens still do. */
 export function compactMoney(value: Money | null | undefined, currency: string): string {
   return `${getCurrencySymbol(currency)}${compactNumber(parseMoney(value))}`;
 }
@@ -104,11 +104,11 @@ export function chartSummary(chart: Chart, asOfDate: string | null): string {
   const last = [...points].reverse().find((p) => p.cumulative !== null);
   const label = asOfDate ? `Delivered revenue for ${monthName(asOfDate)}` : 'Delivered revenue';
   if (!last || last.cumulative === null) return `${label}: no delivered revenue in this range.`;
-  const parts = [`${label} compared with the target pace.`, `On ${shortDay(last.date)}: ${compactMoney(last.cumulative, chart.currency)} delivered so far`];
+  const parts = [`${label} compared with the target pace.`, `On ${shortDay(last.date)}: ${wholeMoney(last.cumulative, chart.currency)} delivered so far`];
   if (chart.target !== null) parts[1] += ` of ${wholeMoney(chart.target, chart.currency)}`;
   parts[1] += '.';
   if (last.vsPace !== null) {
-    parts.push(`${compactMoney(Math.abs(last.vsPace), chart.currency)} ${last.vsPace < 0 ? 'behind' : 'ahead of'} the target pace.`);
+    parts.push(`${wholeMoney(Math.abs(last.vsPace), chart.currency)} ${last.vsPace < 0 ? 'behind' : 'ahead of'} the target pace.`);
   }
   return parts.join(' ');
 }

@@ -5,7 +5,7 @@
 .v2 .fov .kpis.k6{grid-template-columns:repeat(3,1fr);margin-top:0}
 .v2 .fov .kpi{min-width:0;display:flex;flex-direction:column}
 .v2 .fov .kpi .s{margin-top:auto;padding-top:10px}
-.v2 .fov .kpi .v{font-size:22px;overflow-wrap:anywhere}
+.v2 .fov .kpi .v{font-size:20px;overflow-wrap:anywhere}
 .v2 .fov .kpi .v .neg{color:var(--coral)}
 .v2 .fov .kpi .s{flex-wrap:wrap;gap:6px}
 .v2 .fov .kpi .tag{white-space:nowrap}

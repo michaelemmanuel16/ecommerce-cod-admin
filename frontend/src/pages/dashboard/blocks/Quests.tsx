@@ -2,7 +2,7 @@ import { Banknote, CalendarCheck, Check, PhoneCall, ShoppingCart } from 'lucide-
 import clsx from 'clsx';
 import { Tag } from '../../../components/ui-v2';
 import { BAR_OF_TONE, INFO, type Info } from '../copy';
-import { compactMoney, hundredsMoney, wholePercent } from '../format';
+import { hundredsMoney, wholeMoney, wholePercent } from '../format';
 import { PageLink } from '../links';
 import { PATHS } from '../paths';
 import { parseMoney } from '../../../utils/money';
@@ -16,7 +16,7 @@ const QUEST = {
 
 function detail(q: QuestItem, currency: string): string {
   if (q.key === 'delivered_revenue') {
-    return q.target === null ? `${compactMoney(q.value, currency)} delivered` : `${compactMoney(q.value, currency)} of ${hundredsMoney(q.target, currency)}`;
+    return q.target === null ? `${wholeMoney(q.value, currency)} delivered` : `${wholeMoney(q.value, currency)} of ${hundredsMoney(q.target, currency)}`;
   }
   if (q.key === 'failed_delivery_calls') return `${parseMoney(q.value)} of ${parseMoney(q.target)} done · daily target, set in Targets`;
   return q.target === null ? `${parseMoney(q.value)} orders · no target` : `${parseMoney(q.value)} of ${parseMoney(q.target)} orders`;

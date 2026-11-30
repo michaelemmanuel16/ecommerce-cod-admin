@@ -106,7 +106,7 @@ export const RepTodayPage: React.FC = () => {
           <div className="of">
             Your target counts confirmed orders that get delivered, at month close.
           </div>
-          <div style={{ display: 'flex', gap: 16, marginTop: 14, fontSize: 13, opacity: 0.9 }}>
+          <div className="heroline">
             <span>Calls done: <b>{callsDoneCount}</b></span>
             <span>Upsell: <b>{upsellVal}</b></span>
           </div>

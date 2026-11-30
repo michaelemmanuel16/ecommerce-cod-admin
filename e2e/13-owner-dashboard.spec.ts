@@ -44,15 +44,15 @@ test.describe('T39 header, ladder, quests', () => {
 });
 
 test.describe('T40 tiles, chart, drivers, orders, errors', () => {
-  test('tiles show 71% / 48% / GH₵23.4k; chart, cards and a recent order row', async ({ page }) => {
+  test('tiles show 71% / 48% / GH₵23,400; chart, cards and a recent order row', async ({ page }) => {
     await serve(page, fixture());
     await signIn(page, 'admin@codadmin.com');
     await expect(page.getByText('71%', { exact: true })).toBeVisible();
     await expect(page.getByText('48%', { exact: true })).toBeVisible();
-    await expect(page.getByText('GH₵23.4k', { exact: true })).toBeVisible();
+    await expect(page.getByText('GH₵23,400', { exact: true })).toBeVisible();
     await expect(page.getByRole('img', { name: /Delivered revenue for October/ })).toBeVisible();
     await expect(page.locator('.recharts-wrapper')).toBeVisible();
-    await expect(page.getByText('GH₵164k')).toBeVisible();
+    await expect(page.getByText('GH₵164,000')).toBeVisible();
     await page.getByText('#24117').click();
     await expect(page).toHaveURL(/\/orders\/24117$/);
   });
@@ -73,7 +73,7 @@ test.describe('T40 tiles, chart, drivers, orders, errors', () => {
     await page.setViewportSize({ width: 760, height: 1000 });
     await serve(page, fixture());
     await signIn(page, 'admin@codadmin.com');
-    await expect(page.getByText('GH₵23.4k', { exact: true })).toBeVisible();
+    await expect(page.getByText('GH₵23,400', { exact: true })).toBeVisible();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
     const wide = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
     expect(wide).toBe(false);
