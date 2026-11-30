@@ -13,21 +13,21 @@
 /* partner table: the card scrolls it sideways instead of the page (new) */
 .v2 .dtwrap .tablewrap{overflow-x:auto}
 .v2 .dtwrap .tabs.ptabs{border-bottom:0;padding-bottom:6px}
-.v2 .dtwrap .tablewrap .dt :is(th,td){padding-left:4px;padding-right:4px}
-.v2 .dtwrap .tablewrap .dt :is(th,td):first-child{padding-left:20px}
-.v2 .dtwrap .tablewrap .dt :is(th,td):last-child{padding-right:20px}
-/* headers wrap and the 15 columns fit the card at 1440; the card still scrolls sideways when narrower */
-.v2 .dtwrap .dt th{white-space:normal;vertical-align:bottom}
+/* normal column widths and padding; headers and cells stay on one line, the card scrolls sideways (never the page) */
+.v2 .dtwrap .dt th{white-space:nowrap;vertical-align:bottom}
 .v2 .dtwrap .dt th small{display:block;font-weight:500;color:var(--ink-3)}
 .v2 .dtwrap .dt td{white-space:nowrap}
-.v2 .dtwrap .dt td .tag{white-space:normal}
 .v2 .dtwrap .dt .mut{color:var(--ink-3)}
-.v2 .dtwrap .dt .who{min-width:0;gap:8px}
-.v2 .dtwrap .dt .who .a{width:28px;height:28px;font-size:12px}
-.v2 .dtwrap .dt td:first-child{max-width:200px}
-.v2 .dtwrap .dt .who > div:last-child{white-space:normal;overflow-wrap:anywhere;min-width:0}
-.v2 .dtwrap .dt .who .tag{margin-left:4px;vertical-align:1px;white-space:nowrap}
-.v2 .dtwrap .dt .who b{font-weight:500}
+.v2 .dtwrap .dt .who{min-width:0;gap:8px;flex-wrap:nowrap}
+.v2 .dtwrap .dt .who .a{width:28px;height:28px;font-size:12px;flex:none}
+.v2 .dtwrap .dt .who > div:last-child{display:flex;align-items:center;gap:4px;min-width:0}
+.v2 .dtwrap .dt .who .pname{display:block;min-width:0;max-width:176px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
+.v2 .dtwrap .dt .who .tag{flex:none;white-space:nowrap}
+/* Partner column stays in view while the rest scrolls; the card surface sits behind it */
+.v2 .dtwrap .dt :is(th,td):first-child{position:sticky;left:0;z-index:1;background:var(--card);box-shadow:inset -1px 0 0 var(--line)}
+.v2 .dtwrap .dt th:first-child{z-index:2}
+.v2 .dtwrap .dt tbody tr:hover td:first-child{background:var(--hover)}
+.v2 .dtwrap .dt tfoot td:first-child{background:var(--hover)}
 .v2 .dtwrap .dt tfoot td{border-top:1px solid var(--line);background:var(--hover)}
 .v2 .dtwrap .dt tbody tr:last-child td{border-bottom:0}
 .v2 .dtwrap .sw{position:relative}
