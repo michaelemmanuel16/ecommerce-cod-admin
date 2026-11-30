@@ -28,7 +28,7 @@ export function TopBar({ mobileOpen, onToggleMobileMenu }: TopBarProps) {
         <Menu />
       </button>
       <button type="button" className="search" onClick={() => setPaletteOpen(true)}>
-        <Search />Search orders, customers or ask the agent…<kbd>⌘K</kbd>
+        <Search />Search or ask the agent<kbd>⌘K</kbd>
       </button>
       <div className="spacer" />
       <button type="button" className="ibtn" onClick={toggleTheme} aria-label="Toggle dark mode"><Moon /></button>
