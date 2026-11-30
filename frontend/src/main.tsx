@@ -34,6 +34,7 @@ import './styles/inbox.css';
 import './styles/connections.css';
 import './styles/agentHome.css';
 import './styles/pricing.css';
+import './styles/mobile.css';
 
 if (import.meta.env.VITE_SENTRY_DSN) {
   Sentry.init({
