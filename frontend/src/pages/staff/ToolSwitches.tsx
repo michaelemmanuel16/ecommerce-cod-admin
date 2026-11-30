@@ -23,39 +23,47 @@ interface ConfirmControls {
 }
 
 const LOCKED_WHY = 'Always needs confirm: it moves money or stock.';
+/** Edit orders is locked only for its money fields (D10): a total or discount change waits, any other edit runs at once. */
+const LOCKED_NOTE: Readonly<Record<string, string>> = { edit_orders: 'A total or discount change always needs confirm.' };
+const lockNote = (key: string) => LOCKED_NOTE[key] ?? LOCKED_WHY;
 
 function Group({ label, icon: Icon, tools, on, locked, onFlip, confirm }: { label: string; icon: typeof Eye; tools: readonly RoleTool[]; on: ReadonlySet<string>; locked: boolean; onFlip: (key: string) => void; confirm?: ConfirmControls }) {
   return (
-    <div className="tgroup">
-      <p><Icon aria-hidden="true" />{label}</p>
+    <div className={`tgroup${confirm ? ' withnc' : ''}`}>
+      {confirm ? (
+        <div className="thead">
+          <p><Icon aria-hidden="true" />{label}</p>
+          <span>On</span>
+          <span>Needs confirm</span>
+        </div>
+      ) : (
+        <p><Icon aria-hidden="true" />{label}</p>
+      )}
       <div className="tlist">
         {tools.map((t) => {
           const pinned = confirm?.lockedKeys.has(t.key) ?? false;
           return (
             <div className="trow" key={t.key}>
-              <span>
+              <span className="tname">
                 {t.label}
-                {confirm && pinned && <small className="lockwhy">{LOCKED_WHY}</small>}
+                {confirm && pinned && <small className="lockwhy">{lockNote(t.key)}</small>}
               </span>
-              <div className="tctl">
-                {confirm && (
-                  <label className="sw nc" title={pinned ? LOCKED_WHY : 'Turn off to let this tool run at once'}>
-                    <span className="nct">Needs confirm</span>
-                    <input
-                      type="checkbox"
-                      aria-label={`Needs confirm: ${t.label}`}
-                      checked={pinned || !confirm.free.has(t.key)}
-                      disabled={pinned || confirm.disabled}
-                      onChange={() => confirm.onToggle(t.key)}
-                    />
-                    <span className="tg" />
-                  </label>
-                )}
-                <label className="sw">
-                  <input type="checkbox" role="switch" aria-label={t.label} checked={on.has(t.key)} disabled={locked} onChange={() => onFlip(t.key)} />
+              <label className="sw">
+                <input type="checkbox" role="switch" aria-label={t.label} checked={on.has(t.key)} disabled={locked} onChange={() => onFlip(t.key)} />
+                <span className="tg" />
+              </label>
+              {confirm && (
+                <label className="sw nc" title={pinned ? lockNote(t.key) : 'Turn off to let this tool run at once'}>
+                  <input
+                    type="checkbox"
+                    aria-label={`Needs confirm: ${t.label}`}
+                    checked={pinned || !confirm.free.has(t.key)}
+                    disabled={pinned || confirm.disabled}
+                    onChange={() => confirm.onToggle(t.key)}
+                  />
                   <span className="tg" />
                 </label>
-              </div>
+              )}
             </div>
           );
         })}
