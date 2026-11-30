@@ -58,7 +58,7 @@ function Group({ label, icon: Icon, tools, on, locked, onFlip, confirm }: { labe
                     type="checkbox"
                     aria-label={`Needs confirm: ${t.label}`}
                     checked={pinned || !confirm.free.has(t.key)}
-                    disabled={pinned || confirm.disabled}
+                    disabled={pinned || confirm.disabled || !on.has(t.key)}
                     onChange={() => confirm.onToggle(t.key)}
                   />
                   <span className="tg" />
@@ -97,6 +97,7 @@ export function ToolSwitches({ role, editable, onChanged }: ToolSwitchesProps) {
     try {
       const next = await rolesService.setTools(role.id, flipTool(on, key, role.toolCatalog));
       setOn(next.tools);
+      setFree(next.confirmFreeTools); // a switch turned off leaves the Needs confirm list too
       onChanged();
     } catch (err) {
       setError(await apiMessage(err, 'The tools could not be saved.'));

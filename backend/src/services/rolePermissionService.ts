@@ -54,7 +54,7 @@ export async function setRoleTools(actor: Requester, roleId: number, tools: stri
     await invalidateAccess(roleId);
   }
   const holders = await liveHolders(roleId);
-  return { role: await roleViewLocked({ ...role, permissions: after }, holders, role.matrix), before: switchesOn(before) };
+  return { role: await roleViewLocked({ ...role, permissions: after, confirmFreeTools: keptFree }, holders, role.matrix), before: switchesOn(before) };
 }
 
 /**

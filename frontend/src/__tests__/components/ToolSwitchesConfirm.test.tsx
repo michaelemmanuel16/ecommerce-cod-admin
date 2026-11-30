@@ -14,7 +14,7 @@ const svc = vi.mocked(rolesService);
 const [CALL] = ROLES;
 const WRITE_LABELS = TOOL_CATALOG.filter((t) => t.kind === 'write').map((t) => t.label);
 const confirmBox = (label: string) => screen.getByRole('checkbox', { name: `Needs confirm: ${label}` }) as HTMLInputElement;
-const render_ = (role = roleCard(CALL, { confirmLocked: ['record_payout', 'adjust_stock'], confirmFreeTools: ['update_order_status'] }), editable = true, onChanged = vi.fn()) => {
+const render_ = (role = roleCard(CALL, { tools: TOOL_CATALOG.map((t) => t.key), confirmLocked: ['record_payout', 'adjust_stock'], confirmFreeTools: ['update_order_status'] }), editable = true, onChanged = vi.fn()) => {
   render(<ToolSwitches role={role} editable={editable} onChanged={onChanged} />);
   return onChanged;
 };
@@ -22,6 +22,11 @@ const render_ = (role = roleCard(CALL, { confirmLocked: ['record_payout', 'adjus
 beforeEach(() => vi.clearAllMocks());
 
 describe('ToolSwitches: "Needs confirm"', () => {
+  it('a write switch that is off cannot be set to run without confirm', () => {
+    render_(roleCard(CALL, { tools: [], confirmFreeTools: [] }));
+    for (const label of WRITE_LABELS) expect(confirmBox(label)).toBeDisabled();
+  });
+
   it('renders one toggle on each write switch and none on a read switch', () => {
     render_();
     expect(screen.getAllByRole('checkbox', { name: /^Needs confirm: / })).toHaveLength(WRITE_LABELS.length);
@@ -51,7 +56,7 @@ describe('ToolSwitches: "Needs confirm"', () => {
   });
 
   it('the edit switch is locked and the status switch is freeable (M12-T15 split)', () => {
-    render_(roleCard(CALL, { confirmLocked: ['edit_orders'], confirmFreeTools: ['update_order_status'] }));
+    render_(roleCard(CALL, { tools: TOOL_CATALOG.map((t) => t.key), confirmLocked: ['edit_orders'], confirmFreeTools: ['update_order_status'] }));
     expect(confirmBox('Edit orders').checked).toBe(true);
     expect(confirmBox('Edit orders')).toBeDisabled();
     expect(confirmBox('Update order status')).toBeEnabled();
@@ -59,7 +64,7 @@ describe('ToolSwitches: "Needs confirm"', () => {
   });
 
   it('the lock comes from the role view: a switch is locked only when the server lists it', () => {
-    render_(roleCard(CALL, { confirmLocked: [] }));
+    render_(roleCard(CALL, { tools: TOOL_CATALOG.map((t) => t.key), confirmLocked: [] }));
     expect(confirmBox('Record payout')).toBeEnabled();
   });
 

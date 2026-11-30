@@ -26,10 +26,6 @@ export const STALE_REASON = 'This changed. Review again.';
 /** F9: the most proposals one key may have waiting at once. */
 export const MAX_OPEN_PROPOSALS = 50;
 
-/** Proposals of this key (or of this agent user when the call has no key) that still wait. Run in the caller's tenant context. */
-export const countOpenProposals = (keyId: string | null, proposerId: number): Promise<number> =>
-  prisma.aiAction.count({ where: { status: 'proposed', ...(keyId ? { keyId } : { proposerId }) } });
-
 /**
  * F9 without a race: count and insert run in one transaction under an advisory lock on the key (or the agent user when the call has no
  * key), so concurrent calls cannot all pass the cap. Returns null when the cap is reached. Same redaction and refusal as createProposal.
