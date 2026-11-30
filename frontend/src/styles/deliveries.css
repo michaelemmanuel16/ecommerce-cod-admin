@@ -13,11 +13,19 @@
 /* partner table: the card scrolls it sideways instead of the page (new) */
 .v2 .dtwrap .tablewrap{overflow-x:auto}
 .v2 .dtwrap .tabs.ptabs{border-bottom:0;padding-bottom:6px}
-.v2 .dtwrap .dt th{white-space:nowrap}
+.v2 .dtwrap .tablewrap .dt :is(th,td){padding-left:4px;padding-right:4px}
+.v2 .dtwrap .tablewrap .dt :is(th,td):first-child{padding-left:20px}
+.v2 .dtwrap .tablewrap .dt :is(th,td):last-child{padding-right:20px}
+/* headers wrap and the 15 columns fit the card at 1440; the card still scrolls sideways when narrower */
+.v2 .dtwrap .dt th{white-space:normal;vertical-align:bottom}
 .v2 .dtwrap .dt th small{display:block;font-weight:500;color:var(--ink-3)}
 .v2 .dtwrap .dt td{white-space:nowrap}
+.v2 .dtwrap .dt td .tag{white-space:normal}
 .v2 .dtwrap .dt .mut{color:var(--ink-3)}
-.v2 .dtwrap .dt .who{min-width:210px}
+.v2 .dtwrap .dt .who{min-width:0;gap:8px}
+.v2 .dtwrap .dt .who .a{width:28px;height:28px;font-size:12px}
+.v2 .dtwrap .dt td:first-child{max-width:200px}
+.v2 .dtwrap .dt .who > div:last-child{white-space:normal;overflow-wrap:anywhere;min-width:0}
 .v2 .dtwrap .dt .who .tag{margin-left:4px;vertical-align:1px;white-space:nowrap}
 .v2 .dtwrap .dt .who b{font-weight:500}
 .v2 .dtwrap .dt tfoot td{border-top:1px solid var(--line);background:var(--hover)}
@@ -25,7 +33,7 @@
 .v2 .dtwrap .sw{position:relative}
 .v2 .rate{min-width:112px}
 .v2 .rate .prog{margin-top:6px}
-.v2 .rate .prog i.mint{background:var(--mint)}
+.v2 .rate .prog i,.v2 .rate .prog i.gold,.v2 .rate .prog i.coral{background:var(--mint)}
 .v2 .dnote{padding:2px 20px 16px;color:var(--ink-3);font-size:13px}
 .v2 .dnote b{color:var(--ink-2)}
 .v2 .hd-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
