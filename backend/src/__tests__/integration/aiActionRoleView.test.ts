@@ -62,8 +62,8 @@ describe('role view', () => {
 
     const one = await request(app).get(`/api/roles/${roleId}`).set(bearer(ownerToken));
     expect(one.status).toBe(200);
-    // D10: a new role starts with the two defaults
-    expect(one.body.role).toMatchObject({ confirmFreeTools: ['comment_add', 'reminder_create'], adminAgent: false });
+    // D10: a new role starts with the three defaults
+    expect(one.body.role).toMatchObject({ confirmFreeTools: ['comment_add', 'reminder_create', 'update_order_status'], adminAgent: false });
     expect(one.body.role.confirmLocked).toEqual(expect.arrayContaining(['record_payout']));
   });
 
@@ -80,7 +80,7 @@ describe('PUT /api/roles/:id/confirm-free', () => {
     const admin = await put(pair.a.ids.adminRole, ['update_order_status']);
     expect(admin.status).toBe(400);
     expect(admin.body.code).toBe('ADMIN_ROLE_LOCKED');
-    expect((await prismaBase.role.findUniqueOrThrow({ where: { id: roleId } })).confirmFreeTools).toEqual(['comment_add', 'reminder_create']);
+    expect((await prismaBase.role.findUniqueOrThrow({ where: { id: roleId } })).confirmFreeTools).toEqual(['comment_add', 'reminder_create', 'update_order_status']);
     expect((await prismaBase.role.findUniqueOrThrow({ where: { id: pair.a.ids.adminRole } })).confirmFreeTools).toEqual([]);
   });
 

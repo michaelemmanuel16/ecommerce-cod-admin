@@ -11,7 +11,7 @@ PASS. No open Critical or High issue. All issues found in M12 code are fixed and
 |---|---|---|---|
 | ISSUE-001 | Medium | Write tools took out-of-range ids, counts and money, and failed later with a 500 | Input check refuses them (9e79ce37) |
 | ISSUE-002 | Low | A null character in tool text caused a DB error | Refused with a plain message (0c1e24aa) |
-| ISSUE-003 / D10 | Medium | Comments, reminders and note edits needed a confirm | Comments and reminders run at once for every non-admin role; order edits confirm only when total or discount changes (fc470ac2) |
+| ISSUE-003 / D10 | Medium | Comments, reminders and note edits needed a confirm | Comments, reminders and order status changes run at once for every non-admin role by default; order edits confirm only when total or discount changes (fc470ac2) |
 | ISSUE-004 / B1 | Medium | Cards showed code words, internal ids and money without a currency | One plain-text pass for every preview; GH₵ amounts (95ff50ad) |
 | ISSUE-005 | Medium | ISSUE-004 cut the mention list to a count, so the confirmer could not see who gets the notice | Preview lists the names and runs the same mention check as a real comment (afdbfe32) |
 

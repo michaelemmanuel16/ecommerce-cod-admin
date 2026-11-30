@@ -68,6 +68,8 @@ async function proposeUpdate(orderId: number, fields: Record<string, unknown> = 
 
 beforeAll(async () => {
   pair = await createTwoTenants('aicso');
+  // D10 (2026-11-30): status is free by default, so these tests turn the Stock keeper confirm back on to get proposals
+  await prismaBase.role.updateMany({ where: { tenantId: A(), name: 'Stock keeper' }, data: { confirmFreeTools: [] } });
   ownerToken = generateAccessToken({ id: pair.a.ids.ownerUser, email: 'owner', role: 'super_admin', tenantId: A() });
   manager = await mkUser(A(), 'mgr', 'manager');
   await assignRole('Manager', manager.id);

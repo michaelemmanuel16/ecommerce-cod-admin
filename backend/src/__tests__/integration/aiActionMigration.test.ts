@@ -106,6 +106,41 @@ describe('M12-T15 migration: edit_orders switch split', () => {
   });
 });
 
+describe('M12-T15 migration: D10 status no-confirm default (2026-11-30)', () => {
+  const d10s = migrationStatements('20261130110000_m12_status_confirm_free');
+  const runS = async () => { for (const sql of d10s) await prismaBase.$executeRawUnsafe(sql); };
+  let sTenant: string;
+  const freeOfS = async (name: string) => (await prismaBase.role.findFirstOrThrow({ where: { tenantId: sTenant, name } })).confirmFreeTools;
+
+  beforeAll(async () => {
+    sTenant = (await createTenant('AiActionD10s')).id;
+    await prismaBase.role.createMany({
+      data: [
+        { tenantId: sTenant, name: 'Manager', presetRole: 'manager', confirmFreeTools: ['comment_add', 'reminder_create'] },
+        { tenantId: sTenant, name: 'Custom empty', presetRole: 'manager' },
+        { tenantId: sTenant, name: 'Custom with it', confirmFreeTools: ['update_order_status', 'comment_add'] },
+        { tenantId: sTenant, name: 'Owner', presetRole: 'super_admin' },
+        { tenantId: sTenant, name: 'Admin', presetRole: 'admin' },
+        { tenantId: sTenant, name: LEGACY_MCP_ROLE_NAME, isSystem: true, confirmFreeTools: ['update_order_status'] },
+      ],
+    });
+  });
+
+  afterAll(async () => { await deleteTenantRows([sTenant]); });
+
+  it('adds update_order_status once to each non-admin role and leaves Owner, Admin and Legacy alone', async () => {
+    expect(d10s).toHaveLength(1);
+    await runS();
+    await runS();
+    expect(await freeOfS('Manager')).toEqual(['comment_add', 'reminder_create', 'update_order_status']);
+    expect(await freeOfS('Custom empty')).toEqual(['update_order_status']);
+    expect(await freeOfS('Custom with it')).toEqual(['update_order_status', 'comment_add']);
+    expect(await freeOfS('Owner')).toEqual([]);
+    expect(await freeOfS('Admin')).toEqual([]);
+    expect(await freeOfS(LEGACY_MCP_ROLE_NAME)).toEqual(['update_order_status']);
+  });
+});
+
 describe('M12-T15 migration: D10 no-confirm defaults', () => {
   const d10 = migrationStatements('20261129170000_m12_confirm_free_defaults');
   const runD10 = async () => { for (const sql of d10) await prismaBase.$executeRawUnsafe(sql); };

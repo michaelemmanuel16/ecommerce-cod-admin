@@ -54,6 +54,8 @@ beforeAll(async () => {
   tenantB = (await createTenant('M12c Cash B', { currency: 'GHS' })).id;
   await seedTenantDefaults(tenantA);
   await seedTenantDefaults(tenantB);
+  // D10 (2026-11-30): status is free by default, so this file turns the Stock keeper confirm back on to get a proposal
+  await prismaBase.role.updateMany({ where: { tenantId: tenantA, name: 'Stock keeper' }, data: { confirmFreeTools: [] } });
   ownerA = await mkUser(tenantA, 'cowner', 'super_admin');
   ownerB = await mkUser(tenantB, 'cowner', 'super_admin');
   world = { tenantId: tenantA, customerId: await mkCustomer(tenantA, `+23324${String(Date.now()).slice(-7)}`), actorId: ownerA.id };

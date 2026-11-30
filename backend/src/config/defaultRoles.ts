@@ -34,8 +34,8 @@ export const LEGACY_TOOL_NAMES: readonly ToolName[] = Object.freeze([
   'financial_summary', 'orders_search', 'orders_summary', 'orders_update_status', 'products_inventory', 'reps_status', 'reps_performance',
 ]);
 
-/** D10: every non-admin role starts with these two switches on the no-confirm list (the role screen can turn the confirm back on). Switch keys (OV4). */
-export const DEFAULT_CONFIRM_FREE: readonly string[] = Object.freeze(['comment_add', 'reminder_create']);
+/** D10: every non-admin role starts with these three switches on the no-confirm list (the role screen can turn the confirm back on). Switch keys (OV4). */
+export const DEFAULT_CONFIRM_FREE: readonly string[] = Object.freeze(['comment_add', 'reminder_create', 'update_order_status']);
 
 export const DEFAULT_ROLES: DefaultRole[] = [
   {

@@ -37,6 +37,8 @@ async function propose(who: Awaited<ReturnType<typeof agent>>, status = 'prepari
 beforeAll(async () => {
   pair = await createTwoTenants('aimcp');
   orderId = pair.a.ids.order;
+  // D10 (2026-11-30): status is free by default, so these tests turn the Stock keeper confirm back on to get proposals
+  await prismaBase.role.updateMany({ where: { tenantId: pair.a.id, name: 'Stock keeper' }, data: { confirmFreeTools: [] } });
 }, 90_000);
 
 afterAll(async () => {

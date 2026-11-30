@@ -72,6 +72,8 @@ async function newOrder() {
 beforeAll(async () => {
   pair = await createTwoTenants('aiinbox');
   orderId = pair.a.ids.order;
+  // D10 (2026-11-30): status is free by default, so these tests turn the Stock keeper confirm back on to get proposals
+  await prismaBase.role.updateMany({ where: { tenantId: A(), name: 'Stock keeper' }, data: { confirmFreeTools: [] } });
   ownerId = pair.a.ids.ownerUser;
   ownerToken = generateAccessToken({ id: ownerId, email: 'owner', role: 'super_admin', tenantId: A() });
   adminId = pair.a.users.admin.id;

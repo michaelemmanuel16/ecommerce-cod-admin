@@ -86,12 +86,19 @@ const CASES: Array<[role: string, tool: 'comment_add' | 'reminder_create' | 'des
   ['Legacy MCP (14 tools)', 'status', 'ok'],
   ['Legacy MCP (14 tools)', 'payout', 'denied'],
   ['Legacy MCP (14 tools)', 'comment_add', 'denied'],
-  ['Stock keeper', 'status', 'proposed'],
+  // D10 (2026-11-30): the status switch is free by default too, so a non-admin role that holds it changes the status at once
+  ['Stock keeper', 'status', 'ok'],
   // D10: every non-admin role starts with comment_add and reminder_create on its no-confirm list
   ['Stock keeper', 'comment_add', 'ok'],
   ['Manager', 'comment_add', 'ok'],
   ['Manager', 'reminder_create', 'ok'],
 ];
+
+/** A copy of the Stock keeper role with the confirm turned back on for every switch (an empty no-confirm list). */
+async function confirmOnRole(name: string) {
+  const base = await roleByName(pair.a.id, 'Stock keeper');
+  return prismaBase.role.create({ data: { tenantId: pair.a.id, name, presetRole: base.presetRole, permissions: base.permissions as object, confirmFreeTools: [] } });
+}
 
 describe('the confirm gate: role x tool', () => {
   it.each(CASES)('%s calling %s -> %s', async (roleName, tool, expected) => {
@@ -115,7 +122,10 @@ describe('the confirm gate: role x tool', () => {
       const audit = await prismaBase.auditLog.findFirstOrThrow({ where: { aiActionId: proposed.actionId } });
       expect(audit.metadata).toMatchObject({ status: 'proposed' });
     }
-    if (expected === 'ok' && tool === 'status') expect(await statusOfOrder()).toBe('preparing');
+    if (expected === 'ok' && tool === 'status') {
+      expect(await statusOfOrder()).toBe('preparing');
+      expect(await prismaBase.aiAction.count({ where: { tenantId: pair.a.id, tool: 'orders_update_status', proposerId: ctx.actorId } })).toBe(0);
+    }
     if (expected === 'ok' && (tool === 'comment_add' || tool === 'reminder_create')) expect(writes).toBe(before + 1);
   });
 
@@ -144,6 +154,14 @@ describe('the confirm gate: role x tool', () => {
     expect((await runTool(destructiveOnFreeList, {}, again)).status).toBe('proposed');
   });
 
+  it('a role whose status confirm is turned back on proposes the status change and leaves the order alone', async () => {
+    await resetOrder();
+    const { ctx } = await agentOf(pair.a.id, { slug: 'gate-status-on', roleId: (await confirmOnRole('Confirm on C')).id });
+    const res = await runTool('orders_update_status', STATUS, ctx);
+    expect(res.status).toBe('proposed');
+    expect(await statusOfOrder()).toBe('confirmed');
+  });
+
   it('the seeded Admin and Owner roles are Admin agents, no other role is', async () => {
     const admin = (await agentOf(pair.a.id, { slug: 'gate-adm', roleName: 'Admin' })).ctx;
     const owner = (await agentOf(pair.a.id, { slug: 'gate-own', roleName: 'Owner' })).ctx;
@@ -155,7 +173,7 @@ describe('the confirm gate: role x tool', () => {
 
   it('a confirmedActionId in the tool input changes nothing: the call is still proposed', async () => {
     await resetOrder();
-    const { ctx } = await agentOf(pair.a.id, { slug: 'gate-marker', roleName: 'Stock keeper' });
+    const { ctx } = await agentOf(pair.a.id, { slug: 'gate-marker', roleId: (await confirmOnRole('Confirm on A')).id });
     const res = await runTool('orders_update_status', { ...STATUS, confirmedActionId: 'anything', aiActionId: 'x' }, ctx);
     expect(res.status).toBe('proposed');
     expect(await statusOfOrder()).toBe('confirmed');
@@ -163,7 +181,7 @@ describe('the confirm gate: role x tool', () => {
 
   it('a made-up confirmedActionId in the context does not run the write either', async () => {
     await resetOrder();
-    const { ctx } = await agentOf(pair.a.id, { slug: 'gate-forged', roleName: 'Stock keeper' });
+    const { ctx } = await agentOf(pair.a.id, { slug: 'gate-forged', roleId: (await confirmOnRole('Confirm on B')).id });
     const res = await runTool('orders_update_status', STATUS, { ...ctx, confirmedActionId: '00000000-0000-0000-0000-000000000000' });
     expect(res.status).toBe('denied');
     expect(await statusOfOrder()).toBe('confirmed');
@@ -221,8 +239,8 @@ describe('PUT /api/roles/:id/confirm-free', () => {
     expect(money.body.code).toBe('LOCKED_TOOL');
     expect((await put(ownerToken, roleId, ['view_orders'])).status).toBe(400);
     expect((await put(ownerToken, roleId, ['not_a_switch'])).status).toBe(400);
-    // D10: a new role starts with the two defaults, and the refused calls left them as they were
-    expect((await prismaBase.role.findUniqueOrThrow({ where: { id: roleId } })).confirmFreeTools).toEqual(['comment_add', 'reminder_create']);
+    // D10: a new role starts with the three defaults, and the refused calls left them as they were
+    expect((await prismaBase.role.findUniqueOrThrow({ where: { id: roleId } })).confirmFreeTools).toEqual(['comment_add', 'reminder_create', 'update_order_status']);
   });
 
   it('only the Owner may call; system and Owner roles are not edited; another tenant sees 404', async () => {
