@@ -113,8 +113,6 @@
   font-weight: 500;
   color: var(--ink-3);
   margin: 0 0 8px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
 }
 
 .blk-header h4 {
@@ -221,7 +219,7 @@
   border-color: var(--coral);
   background: var(--coral-soft);
   color: var(--coral);
-  box-shadow: 0 0 0 2px var(--coral);
+  box-shadow: 0 0 0 2px var(--pine);
 }
 
 .outs button:disabled {
