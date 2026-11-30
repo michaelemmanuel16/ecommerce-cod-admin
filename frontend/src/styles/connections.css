@@ -38,8 +38,8 @@
 .v2 .cx .urlrow .mono{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 /* new: a card is a button that opens its modal; every card has about the same height */
-.v2 .cx .cn.clickable{cursor:pointer;min-height:176px;transition:transform .15s,box-shadow .15s,border-color .15s}
-.v2 .cx .cn.clickable:hover{transform:translateY(-2px);box-shadow:var(--shadow-md,0 8px 24px rgba(0,0,0,.08));border-color:var(--pine)}
+.v2 .cx .cn.clickable{cursor:pointer;min-height:176px;transition:border-color .15s,background-color .15s}
+.v2 .cx .cn.clickable:hover{border-color:var(--pine);background:var(--hover)}
 .v2 .cx .cn.clickable:focus-visible{outline:2px solid var(--pine);outline-offset:2px}
 .v2 .cx .cn .manage{margin-top:auto;display:inline-flex;align-items:center;gap:2px;font-size:13px;font-weight:500;color:var(--pine)}
 .v2 .cx .cn .manage svg.lucide{width:14px;height:14px}

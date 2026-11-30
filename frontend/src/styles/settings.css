@@ -58,7 +58,7 @@
 .v2 .setinfo.plain{margin:0 0 12px}
 .v2 .plan{display:flex;align-items:center;gap:28px;padding:18px 20px;flex-wrap:wrap}
 .v2 .plan small,.v2 .usage small{color:var(--ink-3)}
-.v2 .plan .big{font-family:"Bricolage Grotesque";font-size:28px;font-weight:600}
+.v2 .plan .big{font-family:"Bricolage Grotesque";font-size:20px;font-weight:600}
 .v2 .usage{padding:6px 20px 14px}
 .v2 .usage .ut{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
 .v2 .usage .ut b{font:600 28px "Bricolage Grotesque"}
