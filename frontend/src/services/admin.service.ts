@@ -66,48 +66,6 @@ export interface SystemConfig {
   updatedAt: string;
 }
 
-export interface AdminUser {
-  id: string;
-  email: string;
-  firstName: string;
-  lastName: string;
-  phoneNumber?: string;
-  role: string;
-  commissionAmount?: number;
-  deliveryRate?: number;
-  isActive: boolean;
-  isAvailable?: boolean;
-  lastLogin?: string;
-  createdAt: string;
-}
-
-export interface CreateUserData {
-  email: string;
-  firstName: string;
-  lastName: string;
-  phoneNumber?: string;
-  role: string;
-  commissionAmount?: number;
-  deliveryRate?: number;
-}
-
-export interface InviteResult {
-  /** Shown once. Copy it when the send failed. */
-  link: string;
-  delivery: { channel: string; sent: boolean; reason?: string };
-}
-
-export interface UpdateUserData {
-  email?: string;
-  firstName?: string;
-  lastName?: string;
-  phoneNumber?: string;
-  role?: string;
-  commissionAmount?: number;
-  deliveryRate?: number;
-  isActive?: boolean;
-}
-
 /** Mirror of WABAPhoneNumber in backend/src/services/metaOAuthService.ts — keep in sync */
 export interface WABAPhoneNumber {
   id: string;
@@ -156,63 +114,6 @@ export const adminService = {
   }> {
     const response = await apiClient.get('/api/whatsapp/status');
     return response.data;
-  },
-
-  // Role Permissions
-  async getRolePermissions(): Promise<any> {
-    const response = await apiClient.get('/api/admin/permissions');
-    return response.data;
-  },
-
-  async updateRolePermissions(permissions: any): Promise<any> {
-    const response = await apiClient.put('/api/admin/permissions', permissions);
-    return response.data;
-  },
-
-  // User Management
-  async getUsers(params?: {
-    page?: number;
-    limit?: number;
-    role?: string;
-    isActive?: boolean | 'all';
-  }): Promise<{
-    users: AdminUser[];
-    total: number;
-    page: number;
-    limit: number;
-    totalPages: number;
-  }> {
-    const response = await apiClient.get('/api/admin/users', { params });
-    return response.data;
-  },
-
-  /** POST /api/staff/invite (M6-T06): the person gets a link and chooses their own password. */
-  async inviteUser(data: CreateUserData): Promise<InviteResult> {
-    const response = await apiClient.post('/api/staff/invite', {
-      name: `${data.firstName} ${data.lastName}`.trim(),
-      email: data.email,
-      phoneNumber: data.phoneNumber || undefined,
-      role: data.role,
-      ...(data.commissionAmount ? { payMethod: 'per_order', amount: data.commissionAmount } : {}),
-    });
-    return response.data;
-  },
-
-  async updateUser(userId: string, data: UpdateUserData): Promise<AdminUser> {
-    const response = await apiClient.put(`/api/admin/users/${userId}`, data);
-    return response.data;
-  },
-
-  async resetUserPassword(userId: string, password: string): Promise<void> {
-    await apiClient.post(`/api/admin/users/${userId}/reset-password`, { password });
-  },
-
-  async deleteUser(userId: string): Promise<void> {
-    await apiClient.delete(`/api/admin/users/${userId}`);
-  },
-
-  async permanentlyDeleteUser(userId: string): Promise<void> {
-    await apiClient.delete(`/api/admin/users/${userId}/permanent`);
   },
 
   // WhatsApp OAuth

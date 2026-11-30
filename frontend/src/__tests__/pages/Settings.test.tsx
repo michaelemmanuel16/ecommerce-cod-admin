@@ -30,8 +30,6 @@ vi.mock('../../services/account.service', () => ({
   },
 }));
 // The old tabs open big panels with their own API calls; they are not under test here
-vi.mock('../../components/admin/UserManagementTable', () => ({ UserManagementTable: () => <div>USERS PANEL</div> }));
-vi.mock('../../components/admin/RolePermissionsMatrix', () => ({ RolePermissionsMatrix: () => <div>ROLES PANEL</div> }));
 vi.mock('../../components/settings/CurrenciesFxPanel', () => ({ CurrenciesFxPanel: () => <div>CURRENCIES PANEL</div> }));
 vi.mock('../../pages/settings/BillingTab', () => ({ BillingTab: () => <div>BILLING PANEL</div> }));
 vi.mock('../../pages/settings/StatusesTab', () => ({ StatusesTab: () => <div>STATUSES PANEL</div> }));
@@ -86,14 +84,13 @@ describe('Settings shell: tabs by permission (F-1220)', () => {
     expect(tabNames()).toEqual(['Profile', 'Security', 'Business details', 'Operations', 'Rewards', 'Currencies & FX', 'Order statuses', 'Notifications']);
   });
 
-  it('the owner sees every tab, the old ones under "Moving soon"', () => {
+  it('the owner sees every tab', () => {
     signIn('super_admin');
     renderAt();
     expect(tabNames()).toEqual([
       'Profile', 'Security', 'Business details', 'Operations', 'North Star & targets', 'Rewards', 'Currencies & FX', 'Order statuses', 'Notifications', 'Billing & plans',
-      'User management', 'Role permissions', 'Checkout forms',
     ]);
-    expect(screen.getByText('Moving soon')).toBeInTheDocument();
+    expect(screen.queryByText('Moving soon')).not.toBeInTheDocument();
   });
 
   it('a click puts ?tab= in the URL and opens the old content', async () => {

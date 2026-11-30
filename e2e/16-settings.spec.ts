@@ -132,14 +132,16 @@ test.describe('T66 old URLs and handover (F-1215, F-1237)', () => {
     await expect(page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Integrations' })).toHaveAttribute('aria-current', 'page');
   });
 
-  test('?tab=users and ?tab=roles open their tabs; ?tab=forms goes to Checkout forms with its parameters', async ({ page }) => {
+  test('?tab=users and ?tab=roles go to Staff; ?tab=forms and ?tab=checkout-forms go to Checkout forms with their parameters', async ({ page }) => {
     await signIn(page, 'admin@codadmin.com');
     await page.goto('/settings?tab=users');
-    await expect(page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'User management' })).toHaveAttribute('aria-current', 'page');
+    await expect(page).toHaveURL(/\/staff/);
     await page.goto('/settings?tab=roles');
-    await expect(page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Role permissions' })).toHaveAttribute('aria-current', 'page');
+    await expect(page).toHaveURL(/\/staff/);
     await page.goto('/settings?tab=forms&from=email');
     await expect(page).toHaveURL(/\/checkout-forms\?from=email/);
+    await page.goto('/settings?tab=checkout-forms');
+    await expect(page).toHaveURL(/\/checkout-forms/);
   });
 
   test('/settings/billing redirects to the Billing tab', async ({ page }) => {
