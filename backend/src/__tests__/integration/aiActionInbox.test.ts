@@ -16,6 +16,7 @@ import { clearAuthCache, disconnectPrisma } from '../../mcp/auth';
 import { runInTenant } from '../../utils/tenantContext';
 import { generateAccessToken } from '../../utils/jwt';
 import { expireAiActions } from '../../services/aiActionService';
+import { announceProposal } from '../../services/aiActionInbox';
 import { bearer, superAdminToken } from './helpers/superAdminToken';
 import { createTwoTenants, mkUser, TwoTenants } from './helpers/twoTenants';
 import { agentOf } from './helpers/aiAgent';
@@ -96,10 +97,10 @@ beforeEach(async () => {
 });
 
 describe('Inbox items', () => {
-  it('one item per Owner, Admin and Manager holder; a rep, a Marketing holder and another tenant get none', async () => {
+  it('one item per Owner and Admin holder (the default Manager lacks orders:update_status); a rep, a Marketing holder and another tenant get none', async () => {
     const { actionId, ctx } = await propose();
     const items = await itemsOf(actionId);
-    expect(items.map((i) => i.userId).sort()).toEqual([ownerId, adminId, manager.id].sort());
+    expect(items.map((i) => i.userId).sort()).toEqual([ownerId, adminId].sort());
     expect(items.every((i) => i.kind === 'alert' && i.doneAt === null && i.tenantId === A())).toBe(true);
     expect(items[0]).toMatchObject({ title: 'AI action waiting', actorId: ctx.actorId });
     expect(items[0].data).toMatchObject({
@@ -109,6 +110,18 @@ describe('Inbox items', () => {
     expect(items.map((i) => i.userId)).not.toContain(marketing.id);
     expect(items.map((i) => i.userId)).not.toContain(rep.id);
     expect(await prismaBase.notification.count({ where: { tenantId: pair.b.id, type: 'ai_action_waiting' } })).toBe(0);
+  });
+
+  it('M12-T15: only holders of the tool\'s cell get the item: stock_adjust goes to Owner and Admin, not the default Manager; comment_add still reaches the Manager', async () => {
+    const agent = await agentOf(A(), { slug: `inb-${seq++}`, roleName: 'Stock keeper' });
+    const announce = async (tool: string) => {
+      const actionId = `cell-${tool}-${seq++}`;
+      await runInTenant(A(), () => announceProposal(A(), actionId, { tool, preview: { summary: tool }, proposerId: agent.ctx.actorId }));
+      return (await itemsOf(actionId)).map((i) => i.userId).sort();
+    };
+    expect(await announce('stock_adjust')).toEqual([ownerId, adminId].sort());
+    expect(await announce('expense_add')).toEqual([ownerId, adminId].sort());
+    expect(await announce('comment_add')).toEqual([ownerId, adminId, manager.id].sort());
   });
 
   it('shows in the Inbox feed of a recipient', async () => {

@@ -30,12 +30,12 @@ export function BlockFrame<T>({ name, block, loading, failed, onRetry, skeleton,
   return <>{children(block)}</>;
 }
 
-export function BlockError({ name, onRetry, errorId, bare }: { name: string; onRetry: () => void; errorId?: string; bare?: boolean }) {
+export function BlockError({ name, onRetry, errorId, bare, denied }: { name: string; onRetry: () => void; errorId?: string; bare?: boolean; /** The API refused the request (403): say so, not "on our side". */ denied?: boolean }) {
   return (
     <div className={bare ? 'blockerr' : 'card blockerr'} role="alert">
       <div>
         <b>{name} did not load</b>
-        <p>Something went wrong on our side.{errorId && <span className="errid"> Error {errorId.slice(0, 8)}</span>}</p>
+        {denied ? <p>You do not have access to this.</p> : <p>Something went wrong on our side.{errorId && <span className="errid"> Error {errorId.slice(0, 8)}</span>}</p>}
       </div>
       <Button size="mini" onClick={onRetry}>Retry</Button>
     </div>

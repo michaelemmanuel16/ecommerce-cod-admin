@@ -1,11 +1,8 @@
 import { AiActionStatus } from '@prisma/client';
 import { AppError } from '../middleware/errorHandler';
-import { TOOL_PERMISSIONS, ToolName } from '../config/toolPermissions';
-import { splitCell } from '../config/roleToolRules';
 import { runInTenant } from '../utils/tenantContext';
-import { hasPermission } from './permissionService';
 import { ActionView, actionInputs, confirm, ConfirmResult, getAction, listActions, reject } from './aiActionService';
-import { waitingRecipients } from './aiActionInbox';
+import { holdsCell, waitingRecipients } from './aiActionInbox';
 import { getTool } from '../tools/registry';
 import { movesMoney } from '../config/confirmRules';
 import '../tools'; // the tool names, so an action's tool has a permission cell
@@ -20,17 +17,9 @@ export const CONFIRM_ONE_BY_ONE = 'Money and stock changes are confirmed one by 
 
 export interface Person { id: number; role: string }
 
-const cellOf = (tool: string): [string, string] | null => (tool in TOOL_PERMISSIONS ? splitCell(TOOL_PERMISSIONS[tool as ToolName]) : null);
-
 /** D3 (M12-T15): the deciders are the Owner, Admin and Manager role holders, the people the Inbox item goes to. The permission cell alone is not enough. */
 const isDecider = (tenantId: string, person: Person): Promise<boolean> =>
   runInTenant(tenantId, async () => (await waitingRecipients()).includes(person.id));
-
-/** Does the person hold the permission cell of this tool? An unknown tool is nobody's. The caller has checked `isDecider` already. */
-async function holdsCell(person: Person, tool: string): Promise<boolean> {
-  const cell = cellOf(tool);
-  return cell !== null && hasPermission(person, cell[0], cell[1]);
-}
 
 /** The actions of the tenant, limited to those the person may confirm (the Inbox lists only these). */
 export async function listForPerson(tenantId: string, person: Person, q: { status?: AiActionStatus; limit?: number }): Promise<ActionView[]> {

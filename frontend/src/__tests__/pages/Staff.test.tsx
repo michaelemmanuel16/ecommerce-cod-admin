@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { AxiosError } from 'axios';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { ToastProvider } from '../../components/ui-v2';
 import { Staff } from '../../pages/Staff';
@@ -131,6 +132,28 @@ describe('Staff page: tabs, counts and the table', () => {
     renderPage('/staff?tab=invited');
     expect(await screen.findByText('Nobody is invited right now')).toBeInTheDocument();
     expect(screen.getByText('0 on the team')).toBeInTheDocument();
+  });
+});
+
+describe('Staff page: a refused request', () => {
+  const refusal = (status: number) => new AxiosError('refused', 'ERR_BAD_REQUEST', undefined, undefined, { status, data: {} } as never);
+
+  it('a 403 on the team and the roles says "You do not have access to this."', async () => {
+    svc.list.mockRejectedValue(refusal(403));
+    rolesSvc.overview.mockRejectedValue(refusal(403));
+    renderPage();
+    expect(await screen.findByText('The team did not load')).toBeInTheDocument();
+    expect(screen.getByText('The roles did not load')).toBeInTheDocument();
+    expect(screen.getAllByText('You do not have access to this.')).toHaveLength(2);
+    expect(screen.queryByText(/went wrong on our side/)).toBeNull();
+  });
+
+  it('another failure keeps the old text', async () => {
+    svc.list.mockRejectedValue(refusal(500));
+    renderPage();
+    expect(await screen.findByText('The team did not load')).toBeInTheDocument();
+    expect(screen.getByText(/went wrong on our side/)).toBeInTheDocument();
+    expect(screen.queryByText('You do not have access to this.')).toBeNull();
   });
 });
 

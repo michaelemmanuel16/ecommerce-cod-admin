@@ -52,7 +52,7 @@ export function defaultRolePermissions() {
       reminders: ['create'],
     },
     manager: {
-      users: [],
+      users: ['view'], // read only: the Staff page (nav), the team and role lists; every write on users needs another cell
       orders: ['view', 'update', 'bulk_import', 'assign'],
       customers: ['create', 'view', 'update', 'delete', 'export'],
       products: ['view'],

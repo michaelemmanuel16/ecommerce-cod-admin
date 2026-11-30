@@ -19,6 +19,8 @@ interface RoleCardsProps {
   /** The role overview (users:view); undefined while it loads. */
   roles: RoleCard[] | undefined;
   failed: boolean;
+  /** The overview was refused (403). */
+  denied?: boolean;
   currency: string;
   can: { create: boolean; update: boolean; owner: boolean };
   /** "Invite a person" with the role chosen: the invite modal of the team table. */
@@ -92,7 +94,7 @@ function RoleCardView({ role, currency, month, progress, selected, onSelect }: {
  * a card per role, the detail of the selected one, the Assign menu, New role and Delete role. The numbers come from the API.
  * Progress is read from the targets of this month; a person who may not read targets sees the cards without it.
  */
-export function RoleCards({ roles, failed, currency, can, onInvite, onChanged, onRetry }: RoleCardsProps) {
+export function RoleCards({ roles, failed, denied, currency, can, onInvite, onChanged, onRetry }: RoleCardsProps) {
   const say = useToast();
   const month = todayYmd().slice(0, 7);
   // The light tree (no delivered revenue per period): the roles with their progress, worked out by the API
@@ -149,7 +151,7 @@ export function RoleCards({ roles, failed, currency, can, onInvite, onChanged, o
         </div>
       </div>
       {failed && !roles ? (
-        <BlockError name="The roles" onRetry={onRetry} />
+        <BlockError name="The roles" onRetry={onRetry} denied={denied} />
       ) : !roles ? (
         <div className="staff-roles-skel" aria-busy="true" />
       ) : (

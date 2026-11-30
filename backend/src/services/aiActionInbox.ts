@@ -5,6 +5,9 @@ import { isPositionRole } from '../config/defaultRoles';
 import { HUMAN_USERS_WHERE } from './systemUserService';
 import { notify } from './inbox/inboxService';
 import { pushInboxCounts } from './inbox/inboxRealtime';
+import { TOOL_PERMISSIONS, ToolName } from '../config/toolPermissions';
+import { splitCell } from '../config/roleToolRules';
+import { hasPermission } from './permissionService';
 
 /**
  * M12-T11: the Inbox side of an AiAction. A proposal from a non-admin agent puts one "AI action waiting" item in the Inbox of
@@ -30,18 +33,32 @@ export async function waitingRecipients(): Promise<number[]> {
   return [...new Set(rows.filter((r) => isPositionRole(r.role)).map((r) => r.holderId))];
 }
 
-/** Add the item for each recipient. Call in the tenant's context, after the proposal is saved. */
+const cellOf = (tool: string): [string, string] | null => (tool in TOOL_PERMISSIONS ? splitCell(TOOL_PERMISSIONS[tool as ToolName]) : null);
+
+/** Does the person hold the permission cell of this tool? An unknown tool is nobody's. The one check for who may decide a tool's action (the Inbox item and the confirm). */
+export async function holdsCell(person: { id: number; role: string }, tool: string): Promise<boolean> {
+  const cell = cellOf(tool);
+  return cell !== null && hasPermission(person, cell[0], cell[1]);
+}
+
+/** Add the item for each recipient who holds the tool's cell (the others could not confirm it). Call in the tenant's context, after the proposal is saved. */
 export async function announceProposal(
   tenantId: string,
   actionId: string,
   action: { tool: string; preview: { summary?: string; before?: unknown; after?: unknown }; proposerId: number },
 ): Promise<void> {
   try {
-    const [recipients, agent] = await Promise.all([
+    const [waiting, agent] = await Promise.all([
       waitingRecipients(),
       prisma.user.findFirst({ where: { id: action.proposerId }, select: { firstName: true, lastName: true } }),
     ]);
-    if (recipients.length === 0) return;
+    const people = await prisma.user.findMany({ where: { id: { in: waiting } }, select: { id: true, role: true } });
+    const holds = await Promise.all(people.map((p) => holdsCell(p, action.tool)));
+    const recipients = people.filter((_, i) => holds[i]).map((p) => p.id);
+    if (recipients.length === 0) {
+      logger.warn('[ai-action] no one holds the permission to decide this action, so it has no Inbox item', { actionId, tool: action.tool });
+      return;
+    }
     const summary = action.preview.summary ?? action.tool;
     await notify({
       tenantId,

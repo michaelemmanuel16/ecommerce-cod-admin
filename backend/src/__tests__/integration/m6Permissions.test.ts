@@ -437,8 +437,8 @@ describe('one access invalidation (A1)', () => {
   it('assigning a role to a signed-in user shows the new cell at once; unassigning removes it at once', async () => {
     const role = await newRole(ownerA);
     await setGrid(ownerA, role.id, { users: ['view'] });
-    const person = await mkUser(pair.a.id, 'invalidate', 'manager');
-    // warm the person's cache: no users:view yet
+    const person = await mkUser(pair.a.id, 'invalidate', 'sales_rep');
+    // warm the person's cache: no users:view yet (a sales rep has none; the default Manager has it since M12-T15)
     expect((await api.get(person.token, '/api/roles/overview')).status).toBe(403);
     const given = await assignExisting(ownerA, role.id, person.id);
     expect(given.status).toBe(201);
