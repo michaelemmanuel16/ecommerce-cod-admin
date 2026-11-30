@@ -110,3 +110,13 @@
 .v2 .asside{display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex:none;white-space:nowrap}
 .v2 .asside b{font-weight:500}
 .v2 .agentstock .linkbtn{color:var(--pine);font-weight:500;text-decoration:underline}
+
+/* Earnings history */
+.v2 .earnings > * + *{margin-top:16px}
+.v2 .earnings > .head{margin-bottom:24px}
+.v2 .earnings > .head + *{margin-top:0}
+.v2 .earnings .kpis{margin-top:0}
+.v2 .earnings .kpis.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media (max-width:760px){.v2 .earnings .kpis.three{grid-template-columns:minmax(0,1fr)}}
+.v2 .earnings .ct + .tablewrap{margin-top:12px}
+.v2 .earnings td.mut{color:var(--ink-3)}

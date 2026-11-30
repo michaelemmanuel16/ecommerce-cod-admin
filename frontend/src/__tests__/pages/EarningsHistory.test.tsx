@@ -57,15 +57,15 @@ describe('EarningsHistory Component', () => {
         render(<EarningsHistory />);
 
         await waitFor(() => {
-            expect(screen.getByText('Earnings History')).toBeInTheDocument();
+            expect(screen.getByText('Earnings history')).toBeInTheDocument();
         });
 
         // Check summary cards
-        expect(screen.getByText('Total Paid')).toBeInTheDocument();
+        expect(screen.getByText('Total paid')).toBeInTheDocument();
         expect(screen.getAllByText(/1,630(?!\.)/)[0]).toBeInTheDocument(); // 1620 + 10
-        expect(screen.getByText('Total Payments')).toBeInTheDocument();
+        expect(screen.getByText('Total payments')).toBeInTheDocument();
         expect(screen.getAllByText('2')[0]).toBeInTheDocument();
-        expect(screen.getByText('Orders Paid')).toBeInTheDocument();
+        expect(screen.getByText('Orders paid')).toBeInTheDocument();
         expect(screen.getAllByText('326')[0]).toBeInTheDocument(); // 324 + 2
 
         // Check table data
@@ -168,7 +168,7 @@ describe('EarningsHistory Component', () => {
         await waitFor(() => {
             const statusBadge = screen.getAllByText('completed')[0];
             expect(statusBadge).toBeInTheDocument();
-            expect(statusBadge).toHaveClass('bg-green-100');
+            expect(statusBadge).toHaveClass('tag', 'ok');
         });
     });
 });
