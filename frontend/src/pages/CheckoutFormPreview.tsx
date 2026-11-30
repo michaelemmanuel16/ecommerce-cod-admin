@@ -104,10 +104,10 @@ export const CheckoutFormPreview: React.FC = () => {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
+      <div className="min-h-screen bg-[#F4F7F6] flex items-center justify-center">
         <div className="text-center">
-          <div className="inline-block animate-spin rounded-full h-10 w-10 border-b-2 border-gray-800 mb-3" />
-          <p className="text-sm text-gray-600">Loading preview…</p>
+          <div className="inline-block animate-spin rounded-full h-10 w-10 border-b-2 border-[#0F5C55] mb-3" />
+          <p className="text-sm text-[#4A5A57]">Loading preview…</p>
         </div>
       </div>
     );
@@ -115,8 +115,8 @@ export const CheckoutFormPreview: React.FC = () => {
 
   if (error || !merged) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center p-8">
-        <div className="max-w-sm w-full bg-white border border-red-200 text-red-800 rounded-lg p-4 text-sm">
+      <div className="min-h-screen bg-[#F4F7F6] flex items-center justify-center p-8">
+        <div className="max-w-sm w-full bg-white border border-red-200 text-red-800 rounded-[10px] p-4 text-sm">
           {error || 'Preview unavailable'}
         </div>
       </div>

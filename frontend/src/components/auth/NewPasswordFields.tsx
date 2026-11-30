@@ -1,6 +1,6 @@
 import React from 'react';
 import { Check, Circle } from 'lucide-react';
-import { Input } from '../ui-v2';
+import { PasswordInput } from './PasswordInput';
 import { RULES, type NewPasswordErrors } from '../../lib/passwordRules';
 
 interface Props {
@@ -20,9 +20,8 @@ export const NewPasswordFields: React.FC<Props> = ({
   passwordLabel = 'New password', passwordPlaceholder = 'Enter new password', confirmPlaceholder = 'Confirm new password',
 }) => (
   <>
-    <Input
+    <PasswordInput
       label={passwordLabel}
-      type="password"
       autoComplete="new-password"
       value={password}
       onChange={(e) => onPasswordChange(e.target.value)}
@@ -40,9 +39,8 @@ export const NewPasswordFields: React.FC<Props> = ({
         );
       })}
     </ul>
-    <Input
+    <PasswordInput
       label="Confirm password"
-      type="password"
       autoComplete="new-password"
       value={confirm}
       onChange={(e) => onConfirmChange(e.target.value)}

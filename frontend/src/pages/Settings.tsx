@@ -26,11 +26,6 @@ const KNOWN: SettingsTab[] = SETTINGS_TABS.map((t) => t.id);
  */
 const TAB_ALIASES: Record<string, SettingsTab> = { ops: 'operations' };
 
-/** The old Settings tabs keep their light look until each gets its new page (the shell does the same for old pages). */
-function Old({ children }: { children: React.ReactNode }) {
-  return <div className="setold legacy-light">{children}</div>;
-}
-
 /** What a person sees on a tab that the old page only let the owner open. */
 function ViewOnly() {
   return (
@@ -137,9 +132,7 @@ export function Settings() {
       case 'operations': return <OperationsTab editable={def.editable(access)} />;
       case 'currencies':
         return isSuperAdmin ? (
-          <Old>
-            <CurrenciesFxPanel onStoreCurrencySaved={() => { loadSystemConfig(); useConfigStore.getState().fetchConfig(); }} />
-          </Old>
+          <CurrenciesFxPanel onStoreCurrencySaved={() => { loadSystemConfig(); useConfigStore.getState().fetchConfig(); }} />
         ) : <ViewOnly />;
       case 'statuses': return <StatusesTab />;
       case 'notifications': return <NotificationsPointer />;

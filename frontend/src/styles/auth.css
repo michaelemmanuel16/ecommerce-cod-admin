@@ -20,3 +20,9 @@
 .v2 .rules li{display:flex;align-items:center;gap:6px}
 .v2 .rules li.met{color:var(--ok-ink)}
 .v2 .rules svg.lucide{width:14px;height:14px}
+/* Show/hide toggle inside a password field */
+.v2 .pwfield{position:relative}
+.v2 .fl .pwfield input{padding-right:44px}
+.v2 .pwtoggle{position:absolute;top:0;right:0;bottom:0;width:40px;display:grid;place-items:center;color:var(--ink-3);border-radius:var(--r)}
+.v2 .pwtoggle:hover{color:var(--ink-2)}
+.v2 .pwtoggle svg.lucide{width:18px;height:18px}

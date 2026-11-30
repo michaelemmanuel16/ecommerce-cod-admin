@@ -1,0 +1,16 @@
+/* Settings, Currencies and FX (unslop phase 2B). v2 cards, fields and buttons; this file holds only the layout
+   the shared classes do not cover. Colours come from tokens.css only. */
+.v2 .curtiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.v2 .curnote{margin:0 20px 20px}
+.v2 .currow{display:flex;flex-direction:column;gap:12px;padding:16px 20px;border-bottom:1px solid var(--line)}
+.v2 .currow .hint{margin-top:0}
+.v2 .curhead{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+.v2 .curhead small{color:var(--ink-3);font-size:13px}
+.v2 .curact,.v2 .curadd{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+.v2 .curact input.tcell{width:280px;max-width:100%}
+.v2 .curadd{padding:16px 20px 20px}
+.v2 .curadd input.tcell{width:160px}
+.v2 .curprov{padding:12px 20px 20px}
+.v2 .curprov a{color:var(--pine);text-decoration:underline}
+.v2 .curfoot{display:flex;justify-content:flex-end}
+@media (max-width:760px){.v2 .curtiles{grid-template-columns:1fr}}

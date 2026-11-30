@@ -46,6 +46,18 @@ async function signIn(email: string, password: string) {
 }
 
 describe('Login (F-120)', () => {
+  it('has a plain subline and a show/hide toggle on the password', async () => {
+    renderLogin();
+    expect(screen.getByText('Sign in to your store')).toBeInTheDocument();
+    const user = userEvent.setup();
+    const field = screen.getByLabelText('Password');
+    expect(field).toHaveAttribute('type', 'password');
+    await user.click(screen.getByRole('button', { name: 'Show password' }));
+    expect(field).toHaveAttribute('type', 'text');
+    await user.click(screen.getByRole('button', { name: 'Hide password' }));
+    expect(field).toHaveAttribute('type', 'password');
+  });
+
   it('wrong password and unknown email show the same text', async () => {
     renderLogin();
     vi.mocked(authService.login).mockRejectedValueOnce(refusal(401, 'Invalid credentials'));
@@ -136,6 +148,21 @@ describe('Reset password (F-121)', () => {
         </Routes>
       </MemoryRouter>,
     );
+
+  it('shows or hides each password field with its own toggle', async () => {
+    renderReset();
+    const user = userEvent.setup();
+    const field = screen.getByLabelText('New password');
+    const confirm = screen.getByLabelText('Confirm password');
+    const [toggleNew, toggleConfirm] = screen.getAllByRole('button', { name: 'Show password' });
+    await user.click(toggleNew);
+    expect(field).toHaveAttribute('type', 'text');
+    expect(confirm).toHaveAttribute('type', 'password');
+    await user.click(screen.getByRole('button', { name: 'Hide password' }));
+    expect(field).toHaveAttribute('type', 'password');
+    await user.click(toggleConfirm);
+    expect(confirm).toHaveAttribute('type', 'text');
+  });
 
   it('shows the password rules and ticks them as the password grows', async () => {
     renderReset();
