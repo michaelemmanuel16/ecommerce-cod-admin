@@ -132,7 +132,7 @@ export const CurrenciesFxPanel: React.FC<Props> = ({ onStoreCurrencySaved }) => 
         <div data-testid="tile-sample-rate">
           <Tile
             label="Sample rate"
-            value={sample && sample.rate !== null ? formatSampleRate(sample.from, sample.to, sample.rate) : 'No rate yet'}
+            value={sample && sample.rate !== null ? formatSampleRate(sample.from, sample.to, sample.rate, true) : 'No rate yet'}
           />
         </div>
       </div>
