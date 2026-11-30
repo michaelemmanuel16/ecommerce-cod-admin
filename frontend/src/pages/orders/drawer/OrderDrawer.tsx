@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
 import { Link } from 'react-router-dom';
 import { Pencil } from 'lucide-react';
-import { Button, Drawer, EmptyState, Modal, Select, Skeleton, Tag, useToast } from '../../../components/ui-v2';
+import { Button, Drawer, EmptyState, Modal, Select, Skeleton, useToast } from '../../../components/ui-v2';
 import { ordersService, type OrderDetail, type OrderListRow, type TimelineEntry } from '../../../services/orders.service';
 import { callsService } from '../../../services/calls.service';
 import { apiErrorMessage } from '../../../utils/apiError';
@@ -22,7 +22,7 @@ import { useOrderActions } from '../useOrderActions';
 import { CallsBlock } from './CallsBlock';
 import { CustomerEdit, ItemsEdit, PaymentEdit } from './EditBlocks';
 import { personName } from '../../../utils/people';
-import { buildEdit, accraTime, draftOf, PAYMENT_TONE, type EditDraft } from './model';
+import { buildEdit, accraTime, draftOf, type EditDraft } from './model';
 import { Timeline } from './Timeline';
 import { CustomerView, ItemsView, PaymentView } from './ViewBlocks';
 
@@ -166,7 +166,6 @@ export function OrderDrawer({ id, onClose }: OrderDrawerProps) {
 
   const headerExtra = order && (
     <div className="hdr">
-      <Tag tone={PAYMENT_TONE[order.paymentTag.code]}>{order.paymentTag.label}</Tag>
       {canEdit && !edit && (
         <Button size="mini" onClick={startEdit}>
           <Pencil aria-hidden="true" style={{ width: 13, height: 13, verticalAlign: -2 }} /> Edit

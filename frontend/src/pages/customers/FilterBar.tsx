@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Ban, Search, Sparkles, X } from 'lucide-react';
+import { Ban, Search, TriangleAlert, X } from 'lucide-react';
 import { Button, Select } from '../../components/ui-v2';
 import { useConfigStore } from '../../stores/configStore';
 import { getCountryByCurrency, getRegionsForCountry } from '../../utils/countries';
@@ -70,7 +70,7 @@ export function FilterBar({ view, onChange, towns }: FilterBarProps) {
         Blocked
       </Button>
       <Button variant={view.flagged ? 'primary' : 'default'} aria-pressed={view.flagged} onClick={() => change({ flagged: !view.flagged })}>
-        <Sparkles style={{ color: view.flagged ? undefined : 'var(--violet)' }} />
+        <TriangleAlert style={{ color: view.flagged ? undefined : 'var(--ink-3)' }} />
         Flagged by agent
       </Button>
     </div>

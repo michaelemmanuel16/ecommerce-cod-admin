@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Search, Sparkles } from 'lucide-react';
+import { Search, TriangleAlert } from 'lucide-react';
 import { Button, Select } from '../../components/ui-v2';
 import { DateRange } from './DateRange';
 import type { Option } from './useFilterOptions';
@@ -74,7 +74,7 @@ export function FilterBar({ view, onChange, products, agents, reps, children }: 
         </Select>
       )}
       <Button variant={view.flagged ? 'primary' : 'default'} aria-pressed={view.flagged} onClick={() => change({ flagged: !view.flagged })}>
-        <Sparkles style={{ color: view.flagged ? undefined : 'var(--violet)' }} />
+        <TriangleAlert style={{ color: view.flagged ? undefined : 'var(--ink-3)' }} />
         Flagged by agent
       </Button>
       {!isViewTab(view.tab) && (

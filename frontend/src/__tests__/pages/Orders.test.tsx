@@ -130,7 +130,9 @@ describe('Orders list: rows (M3-T42, F-307)', () => {
     const delivered = screen.getByText('#24117').closest('tr') as HTMLElement;
     expect(within(delivered).getByText('Kofi Appiah')).toBeInTheDocument();
     expect(within(delivered).getByText('Adwoa Darko')).toBeInTheDocument();
-    expect(screen.getByText(/No call rep \+1/)).toBeInTheDocument();
+    // no_call_rep stays a filter and is not on the row (the Call rep column says Unassigned); the other flag shows without a "+n"
+    expect(screen.getByText('Waiting too long')).toBeInTheDocument();
+    expect(screen.queryByText(/No call rep/)).not.toBeInTheDocument();
     expect(screen.getByText('4 replies')).toBeInTheDocument();
     expect(screen.getByText(/^Reminder /)).toBeInTheDocument();
     // not confirmed yet: a dash for the agent; confirmed with nobody: grey "Unassigned"
