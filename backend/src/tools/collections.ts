@@ -81,7 +81,7 @@ const DEPOSIT_METHODS = ['bank_transfer', 'cash', 'mobile_money', 'check'] as co
 
 const depositInput = z.object({
   partnerId: idField,
-  amount: z.union([z.number().min(0.1).max(999999999.99), z.string().trim().regex(/^\d+(\.\d+)?$/, 'amount must be a number')]),
+  amount: z.union([z.number().min(0.1).max(999999999.99), z.string().trim().regex(/^(?!0+(\.0+)?$)\d+(\.\d+)?$/, 'amount must be a number above 0')]),
   depositMethod: z.enum(DEPOSIT_METHODS),
   referenceNumber: z.string().trim().min(1).max(100),
   notes: z.string().trim().max(500).optional(),

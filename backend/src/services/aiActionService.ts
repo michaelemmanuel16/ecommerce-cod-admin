@@ -7,6 +7,7 @@ import logger from '../utils/logger';
 import { fullName } from '../utils/nameUtils';
 import { getTool, runTool, ToolContext } from '../tools/registry';
 import { loadAccessFacts } from './toolAccessService';
+import { STALE_REASON } from './aiActionStore';
 import { resolveInboxItems } from './aiActionInbox';
 import { AUDIT_RETENTION_DAYS } from './auditService';
 
@@ -22,13 +23,13 @@ import { AUDIT_RETENTION_DAYS } from './auditService';
 const PROPOSED_TTL_MS = 24 * 60 * 60 * 1000;
 const CONFIRMED_TTL_MS = 15 * 60 * 1000;
 
-export const STALE_REASON = 'This changed. Review again.';
-export const STUCK_REASON = 'Stopped before it finished. Check the record before you try again.';
+export { STALE_REASON };
+export const STUCK_REASON = 'Stopped before it finished. It may have run. Check the record before you try again.';
 const GENERIC_REASON = 'The change failed. Check the record before you try again.';
 
 export interface Decider {
   /** The person or agent user who confirms or rejects. */
-  id: number | null;
+  id: number;
   /** Where the answer came from: the app (Inbox) or mcp (an Admin agent). */
   channel: AuditChannel;
 }
@@ -100,7 +101,7 @@ export async function confirm(tenantId: string, actionId: string, by: Decider): 
       if (!def?.staleKey) return await fail(actionId, 'This tool is not available any more.');
       const ctx: ToolContext = {
         tenantId, actorId: row.proposerId, actorKind: agent.kind, roleId, channel: row.channel,
-        keyId: row.keyId ?? undefined, access: await loadAccessFacts(row.proposerId, roleId), confirmedActionId: actionId, confirmer: { id: by.id, channel: by.channel },
+        keyId: row.keyId ?? undefined, access: await loadAccessFacts(row.proposerId, roleId), confirmedActionId: actionId, confirmedStaleKey: row.staleKey, confirmer: { id: by.id, channel: by.channel },
       };
 
       const parsed = def.input.safeParse(row.input);
@@ -137,7 +138,7 @@ export async function reject(tenantId: string, actionId: string, by: Decider, re
 
 /**
  * The hourly sweep for the current tenant (call it inside the tenant's context): proposed for more than 24 h -> expired; confirmed for
- * more than 15 min (the server stopped between the claim and the end) -> failed; ended actions older than the audit retention are deleted. Returns how many of each.
+ * more than 15 min (the server stopped between the claim and the end) -> done if its tool call audit row says ok, else failed; ended actions older than the audit retention are deleted. Returns how many of each.
  */
 export async function expireAiActions(now: Date = new Date()): Promise<{ expired: number; stuck: number; purged: number }> {
   // The ids first, so the Inbox items of these actions can be closed after the update
@@ -147,9 +148,19 @@ export async function expireAiActions(now: Date = new Date()): Promise<{ expired
     prisma.aiAction.findMany({ where: lateWhere, select: { id: true } }),
     prisma.aiAction.findMany({ where: stuckWhere, select: { id: true } }),
   ]);
-  const [expired, stuck] = await Promise.all([
+  // A stuck action whose tool call audit row says `ok` did run (runTool writes that row only after the handler returned): it is done, never failed.
+  // Without that row the handler may or may not have committed, so it ends as failed with a reason that says to check the record.
+  const ran = stuckIds.length
+    ? new Set((await prisma.auditLog.findMany({
+      where: { aiActionId: { in: stuckIds.map((r) => r.id) }, metadata: { path: ['status'], equals: 'ok' } }, select: { aiActionId: true },
+    })).map((a) => a.aiActionId))
+    : new Set<string | null>();
+  const ranIds = stuckIds.map((r) => r.id).filter((id) => ran.has(id));
+  const failIds = stuckIds.map((r) => r.id).filter((id) => !ran.has(id));
+  const [expired, stuckDone, stuckFailed] = await Promise.all([
     prisma.aiAction.updateMany({ where: lateWhere, data: { status: 'expired', finishedAt: now } }),
-    prisma.aiAction.updateMany({ where: stuckWhere, data: { status: 'failed', reason: STUCK_REASON, finishedAt: now } }),
+    prisma.aiAction.updateMany({ where: { ...stuckWhere, id: { in: ranIds } }, data: { status: 'done', finishedAt: now } }),
+    prisma.aiAction.updateMany({ where: { ...stuckWhere, id: { in: failIds } }, data: { status: 'failed', reason: STUCK_REASON, finishedAt: now } }),
   ]);
   const tenantId = getTenantId();
   if (tenantId) await resolveInboxItems(tenantId, [...lateIds, ...stuckIds].map((r) => r.id));
@@ -157,7 +168,7 @@ export async function expireAiActions(now: Date = new Date()): Promise<{ expired
   const purged = await prisma.aiAction.deleteMany({
     where: { status: { in: ['done', 'failed', 'rejected', 'expired'] }, createdAt: { lt: new Date(now.getTime() - AUDIT_RETENTION_DAYS * 24 * 60 * 60 * 1000) } },
   });
-  return { expired: expired.count, stuck: stuck.count, purged: purged.count };
+  return { expired: expired.count, stuck: stuckDone.count + stuckFailed.count, purged: purged.count };
 }
 
 /** What a screen or an agent reads of an AiAction. The stored input and the stale key stay on the server. */

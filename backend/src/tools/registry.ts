@@ -4,7 +4,7 @@ import { AppError } from '../middleware/errorHandler';
 import type { AuditChannel, UserKind } from '@prisma/client';
 import { auditService, ToolCallStatus } from '../services/auditService';
 import { AccessFacts, loadAccessFacts, permittedCells } from '../services/toolAccessService';
-import { countOpenProposals, createProposal, isConfirmedFor, MAX_OPEN_PROPOSALS } from '../services/aiActionStore';
+import { createProposalCapped, isConfirmedFor, MAX_OPEN_PROPOSALS } from '../services/aiActionStore';
 import { needsConfirm } from '../config/confirmRules';
 import { announceProposal } from '../services/aiActionInbox';
 import * as Money from '../utils/money';
@@ -42,6 +42,8 @@ export interface ToolContext {
    * the AiAction is `confirmed` for this tool.
    */
   confirmedActionId?: string;
+  /** Server-only (M12): the stale key saved with that AiAction. A handler may use it as the version the change was proposed on (order_update). */
+  confirmedStaleKey?: unknown;
   /** Server-only (M12-T15): who confirmed the AiAction this re-run comes from. It goes in the audit row of the call (F13). */
   confirmer?: { id: number | null; channel: AuditChannel };
 }
@@ -207,14 +209,12 @@ async function gate(def: ToolDef, input: unknown, rawInput: unknown, ctx: ToolCo
   const [rawPreview, staleKey] = await Promise.all([def.preview(input, ctx), def.staleKey(input, ctx)]);
   // M12-T15 (B1): one place turns every preview into plain words (no ids, money with the currency sign), for the card and for the chat agent
   const previewJson = Money.plainJson(plainPreview(rawPreview, await moneyFormatter()));
-  // F9: a key cannot pile up proposals without end
-  if ((await countOpenProposals(ctx.keyId ?? null, ctx.actorId)) >= MAX_OPEN_PROPOSALS) {
-    return { status: 'error', error: `This key has ${MAX_OPEN_PROPOSALS} changes waiting. Confirm or reject some first.` };
-  }
-  const saved = await createProposal({
+  // F9: a key cannot pile up proposals without end (count and insert under one lock, so parallel calls cannot pass the cap)
+  const saved = await createProposalCapped({
     tenantId: ctx.tenantId, tool: def.name, input: Money.plainJson(rawInput ?? {}), preview: previewJson, staleKey: Money.plainJson(staleKey),
     proposerId: ctx.actorId, keyId: ctx.keyId ?? null, roleId: ctx.roleId, channel: ctx.channel,
   });
+  if (!saved) return { status: 'error', error: `This key has ${MAX_OPEN_PROPOSALS} changes waiting. Confirm or reject some first.` };
   setActionId(saved.id);
   // M12-T11 (R3, OV12): an action from a non-admin agent waits in the Inbox of the Owner, Admin and Manager role holders. An Admin agent's does not (the owner confirms in chat).
   if (!facts.confirm.admin) await announceProposal(ctx.tenantId, saved.id, { tool: def.name, preview: previewJson, proposerId: ctx.actorId });

@@ -7,6 +7,7 @@ import * as Money from '../utils/money';
 import orderService from '../services/orderService';
 import { deliveredRevenue } from '../services/kpi/revenue';
 import { rates } from '../services/kpi/rates';
+import { STALE_REASON } from '../services/aiActionStore';
 import { andList, moneyFormatter, words } from './previewText';
 import { cursorId, dateRangeOut, idField, limitField, moneyField, nextCursorOf, periodField, requesterOf, storeRange, withCurrency, ymdField, ymdToUtcDate } from './shared';
 
@@ -280,7 +281,14 @@ registerToolDef(defineTool({
     if (plan.changed.length === 0) {
       return { updated: false, orderId: input.orderId, changed: [], message: 'The values are already the same; no change made.' };
     }
-    await orderService.updateOrder(input.orderId, fields, requester);
+    // From a confirm: the order must still be the version the change was proposed on. updateOrder refuses (STALE_ORDER) if it was saved since.
+    const saved = ctx.confirmedStaleKey as { updatedAt?: string; statusVersion?: number } | null | undefined;
+    try {
+      await orderService.updateOrder(input.orderId, { ...fields, ...(saved?.updatedAt && { updatedAt: saved.updatedAt }), ...(saved?.statusVersion !== undefined && { statusVersion: saved.statusVersion }) }, requester);
+    } catch (err) {
+      if (err instanceof AppError && err.errorCode === 'STALE_ORDER') throw new AppError(STALE_REASON, 409, 'STALE_ORDER');
+      throw err;
+    }
     return { updated: true, orderId: input.orderId, changed: plan.changed, status: plan.status };
   },
 }));
