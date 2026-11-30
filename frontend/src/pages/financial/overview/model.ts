@@ -5,11 +5,14 @@ import { shortDay } from '../../dashboard/format';
 
 export const TILE_ORDER: TileKey[] = ['deliveredRevenue', 'cashReceived', 'cashOutstanding', 'netMargin', 'profitPerOrder', 'cashRunway'];
 
-export const money = (v: Amount | null | undefined, currency: string) =>
-  v === null || v === undefined || v === NOT_AVAILABLE ? NOT_AVAILABLE : formatCurrency(v, currency);
+/** The one empty-value form on Finance screens: a dash. The API's "n/a" is shown as this. */
+export const EMPTY = '—';
 
-/** "-16%" or "n/a". The API sends one decimal; the page shows whole percent, rounded away from zero. */
-export const wholePct = (v: Amount): string => (typeof v === 'number' ? `${v < 0 ? '-' : ''}${Math.round(Math.abs(v))}%` : NOT_AVAILABLE);
+export const money = (v: Amount | null | undefined, currency: string) =>
+  v === null || v === undefined || v === NOT_AVAILABLE ? EMPTY : formatCurrency(v, currency);
+
+/** "-16%" or a dash. The API sends one decimal; the page shows whole percent, rounded away from zero. */
+export const wholePct = (v: Amount): string => (typeof v === 'number' ? `${v < 0 ? '-' : ''}${Math.round(Math.abs(v))}%` : EMPTY);
 
 export const dayRange = (from: string, to: string) => (from === to ? shortDay(from) : `${shortDay(from)} to ${shortDay(to)}`);
 

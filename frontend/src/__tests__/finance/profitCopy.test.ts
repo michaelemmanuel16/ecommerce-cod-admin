@@ -13,13 +13,13 @@ describe('profit card words are built from the answer (M5-T40)', () => {
     expect(pct(12.5)).toBe('13%');
     expect(pct(0)).toBe('0%');
     expect(pct(-0.2)).toBe('0%'); // never "-0%"
-    expect(pct(null)).toBe('n/a');
+    expect(pct(null)).toBe('—');
   });
 
   it('money keeps the minus, a cost line flips the sign, a missing figure is a dash and never GH₵0', () => {
     expect(money('-14268.00')).toBe('-GH₵14,268');
     expect(money('249.50')).toBe('GH₵249.50');
-    expect(money(null)).toBe('-');
+    expect(money(null)).toBe('—');
     expect(cost('12000.00')).toBe('-GH₵12,000');
     expect(cost('0.00')).toBe('GH₵0');
   });

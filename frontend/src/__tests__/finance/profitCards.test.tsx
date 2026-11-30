@@ -151,7 +151,7 @@ describe('Finance profit by product (M5-T40)', () => {
     render(<ProductProfitPanel />);
     const table = await screen.findByRole('table', { name: 'Profit by product' });
     expect(cells(rowOf(table, 'Magic Groove copybook set'))).toEqual(['Magic Groove copybook set', '376', 'GH₵92,000', 'GH₵12,000', 'GH₵12,200', 'GH₵0', 'GH₵67,800', '74%']);
-    expect(cells(rowOf(table, 'Refill pens'))).toEqual(['Refill pens', '12', 'GH₵480', 'Cost missing', 'GH₵0', 'GH₵0', '-', 'n/a']);
+    expect(cells(rowOf(table, 'Refill pens'))).toEqual(['Refill pens', '12', 'GH₵480', 'Cost missing', 'GH₵0', 'GH₵0', '—', '—']);
     expect(cells(rowOf(table, 'Meta spend with no product'))[6]).toBe('-GH₵76,200');
     expect(cells(rowOf(table, 'Rep commission'))[6]).toBe('-GH₵2,768');
     expect(cells(rowOf(table, 'Other expenses'))[6]).toBe('-GH₵3,100');

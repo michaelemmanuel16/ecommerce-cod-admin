@@ -12,6 +12,9 @@
 /* new: disabled state (the mockup sets opacity .5 inline on the Back button) */
 .v2 .btn:disabled,.v2 .mini:disabled{opacity:.5;cursor:default}
 .v2 .mini{font-size:13px;font-weight:500;padding:4px 8px;line-height:20px;border-radius:var(--r-sm);border:1px solid var(--line)}
+/* a mini button with an icon: icon and label on one centre line */
+.v2 .mini:has(svg){display:inline-flex;align-items:center;gap:6px}
+.v2 .mini svg{width:14px;height:14px;flex:none}
 .v2 .mini.pri{background:var(--pine);color:var(--on-pine);border-color:var(--pine)}
 
 /* card, tile */

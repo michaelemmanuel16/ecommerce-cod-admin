@@ -8,7 +8,7 @@ import type { Money } from '../../../services/financeReports.service';
 export const isLoss = (v: Money | null | undefined): boolean => parseMoney(v) < 0;
 
 /** The amount with its minus kept. A missing figure is a dash, never GH₵0. */
-export const money = (v: Money | null | undefined): string => (v === null || v === undefined ? '-' : formatCurrency(v));
+export const money = (v: Money | null | undefined): string => (v === null || v === undefined ? '—' : formatCurrency(v));
 
 /** The same amount as a cost line: GH₵12,000 becomes -GH₵12,000 (a zero stays GH₵0). */
 export const cost = (v: Money | null | undefined): string => {
@@ -16,9 +16,9 @@ export const cost = (v: Money | null | undefined): string => {
   return formatCurrency(n === 0 ? 0 : -n);
 };
 
-/** 12.4 -> "12%", -15.5 -> "-16%" (half away from zero, as the mockup writes it), null -> "n/a". */
+/** 12.4 -> "12%", -15.5 -> "-16%" (half away from zero, as the mockup writes it), null -> a dash. */
 export function pct(v: number | null | undefined): string {
-  if (v === null || v === undefined) return 'n/a';
+  if (v === null || v === undefined) return '—';
   const whole = Math.sign(v) * Math.round(Math.abs(v));
   return `${whole === 0 ? 0 : whole}%`;
 }
@@ -26,7 +26,7 @@ export function pct(v: number | null | undefined): string {
 /** "October" for the month a range ends in. */
 export const monthOf = (to: string): string => monthName(to);
 
-/** A margin tag: a loss is bad, under the target is a warning, at or over it is fine. n/a has no tone. */
+/** A margin tag: a loss is bad, under the target is a warning, at or over it is fine. A missing figure has no tone. */
 export function marginTone(v: number | null, target: number): 'ok' | 'warn' | 'bad' | 'n' {
   if (v === null) return 'n';
   if (v < 0) return 'bad';

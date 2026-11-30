@@ -63,8 +63,8 @@ export function ProfitByProductCard({ block }: { block: FinanceBlock<ProfitByPro
                         <td className="r num">{r.costMissing ? <Tag tone="warn">{r.costNote ?? 'Cost missing'}</Tag> : money(r.productCost)}</td>
                         <td className="r num">{money(r.fees)}</td>
                         <td className="r num">{money(r.metaAds)}</td>
-                        <td className={`r num ${lossClass(r.profit) ?? ''}`}>{r.profit === null ? '-' : <b>{money(r.profit)}</b>}</td>
-                        <td className="r">{r.marginPct === null ? <span className="ink3">n/a</span> : <Tag tone={r.marginPct < 0 ? 'bad' : 'ok'}>{pct(r.marginPct)}</Tag>}</td>
+                        <td className={`r num ${lossClass(r.profit) ?? ''}`}>{r.profit === null ? '—' : <b>{money(r.profit)}</b>}</td>
+                        <td className="r">{r.marginPct === null ? <span className="ink3">—</span> : <Tag tone={r.marginPct < 0 ? 'bad' : 'ok'}>{pct(r.marginPct)}</Tag>}</td>
                       </tr>
                     ))}
                     {notMatched && (
