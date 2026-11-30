@@ -13,10 +13,6 @@ const SEGMENT_LABEL: Record<Segment, string> = {
   delivered: 'Delivered', failed: 'Failed', returned: 'Returned', outForDelivery: 'Out for delivery',
   waitingToDispatch: 'Waiting to dispatch', pendingCall: 'Pending call', cancelled: 'Cancelled', other: 'Other',
 };
-const SEGMENT_COLOR: Record<Segment, string> = {
-  delivered: 'var(--mint)', failed: 'var(--coral)', returned: 'var(--coral)', outForDelivery: 'var(--violet)',
-  waitingToDispatch: 'var(--gold)', pendingCall: 'var(--ink-3)', cancelled: 'var(--ink-3)', other: 'var(--ink-3)',
-};
 
 /** Overview (F-1051, mockup #t-overview): four tiles, orders per day, where orders ended up, the daily table. */
 export function OverviewTab({ report, ctl }: { report: OverviewReport | null; ctl: TabControl }) {
@@ -93,7 +89,7 @@ export function OverviewTab({ report, ctl }: { report: OverviewReport | null; ct
                   {rows.map((s) => (
                     <div className="bar-row" key={s.key}>
                       <span>{SEGMENT_LABEL[s.key]}</span>
-                      <div className="track"><i style={{ width: `${(s.count / top) * 100}%`, background: SEGMENT_COLOR[s.key] }} /></div>
+                      <div className="track"><i style={{ width: `${(s.count / top) * 100}%` }} /></div>
                       <span className="val num">{count(s.count)}</span>
                     </div>
                   ))}

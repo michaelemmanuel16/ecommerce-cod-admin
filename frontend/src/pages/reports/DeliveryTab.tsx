@@ -10,7 +10,6 @@ import { count, daysText, plural, rangeLabel, reasonLabel, wholeMoney, wholePerc
 import { Part, type TabControl } from './Part';
 import type { DeliveryReport } from './types';
 
-const REASON_COLOR = ['var(--coral)', 'var(--gold)', 'var(--violet)', 'var(--ink-3)', 'var(--ink-3)'];
 const AVATAR = ['coral', 'gold', 'violet', 'pine'] as const;
 const days1 = (n: number | null) => (n === null ? 'n/a' : String(Number(n.toFixed(1))));
 
@@ -84,10 +83,10 @@ export function DeliveryTab({ report, ctl }: { report: DeliveryReport | null; ct
                 {r.rows.length === 0 ? <EmptyState title="No failed or returned orders" text="Nothing to explain in this range." /> : (
                   <>
                     <div className="bars">
-                      {r.rows.map((x, i) => (
+                      {r.rows.map((x) => (
                         <div className="bar-row" key={x.reason}>
                           <span>{reasonLabel(x.reason)}</span>
-                          <div className="track"><i style={{ width: `${(x.count / top) * 100}%`, background: REASON_COLOR[i % REASON_COLOR.length] }} /></div>
+                          <div className="track"><i style={{ width: `${(x.count / top) * 100}%` }} /></div>
                           <span className="val num">{wholePercent(x.percent)} <small>{count(x.count)}</small></span>
                         </div>
                       ))}
