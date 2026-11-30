@@ -36,6 +36,12 @@ export interface RoleCard {
   payPolicy: PayPolicy;
   toolCount: number;
   toolTotal: number;
+  /** M12: the write switches that run with no confirm. */
+  confirmFreeTools: string[];
+  /** M12: the write switches that stay on "Needs confirm" (a money or destructive tool). Read from the server, never a list here. */
+  confirmLocked: string[];
+  /** M12: an Admin agent role (Owner, Admin): no "Needs confirm" toggles. */
+  adminAgent: boolean;
   holderCount: number;
   custom: boolean;
   holders: RoleHolder[];
@@ -98,6 +104,10 @@ export const rolesService = {
   /** Replaces the tool switches (the Owner only). A write tool without its read tool answers 400 "Needs View orders". */
   async setTools(roleId: number, tools: string[]): Promise<RoleCard> {
     return (await apiClient.put(`/api/roles/${roleId}/tools`, { tools }, quiet)).data.role;
+  },
+  /** Replaces the write switches that run with no confirm (the Owner only). A money or destructive switch answers 400. */
+  async setConfirmFree(roleId: number, tools: string[]): Promise<string[]> {
+    return (await apiClient.put(`/api/roles/${roleId}/confirm-free`, { tools }, quiet)).data.confirmFreeTools;
   },
   async permissions(roleId: number): Promise<RolePermissions> {
     return (await apiClient.get(`/api/roles/${roleId}/permissions`, { skipCache: true, quiet: true })).data;

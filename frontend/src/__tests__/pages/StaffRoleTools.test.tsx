@@ -60,15 +60,15 @@ beforeEach(() => {
 });
 
 describe('Role detail: allowed tools', () => {
-  it('shows the 16 switches, 7 read and 9 write, on as the role has them', async () => {
+  it('shows the 17 switches, 7 read and 10 write, on as the role has them', async () => {
     renderPage();
     await screen.findByRole('button', { name: 'Call rep role' });
     const d = within(detail());
-    expect(d.getByText('3 of 16 on')).toBeInTheDocument();
-    expect(d.getAllByRole('switch').filter((s) => s.closest('.tgroup'))).toHaveLength(16);
+    expect(d.getByText('3 of 17 on')).toBeInTheDocument();
+    expect(d.getAllByRole('switch').filter((s) => s.closest('.tgroup'))).toHaveLength(17);
     const groups = detail().querySelectorAll('.tgroup');
     expect(groups[0].querySelectorAll('input[role="switch"]')).toHaveLength(7);
-    expect(groups[1].querySelectorAll('input[role="switch"]')).toHaveLength(9);
+    expect(groups[1].querySelectorAll('input[role="switch"]')).toHaveLength(10);
     expect(sw('View orders').checked).toBe(true);
     expect(sw('Update order status').checked).toBe(true);
     expect(sw('Export data').checked).toBe(false);
@@ -82,7 +82,7 @@ describe('Role detail: allowed tools', () => {
     const asked = rolesSvc.overview.mock.calls.length;
     await userEvent.click(sw('Export data'));
     await waitFor(() => expect(rolesSvc.setTools).toHaveBeenCalledWith(CALL.roleId, ['view_orders', 'view_customers', 'export_data', 'update_order_status']));
-    expect(await within(detail()).findByText('4 of 16 on')).toBeInTheDocument();
+    expect(await within(detail()).findByText('4 of 17 on')).toBeInTheDocument();
     expect(sw('Export data').checked).toBe(true);
     await waitFor(() => expect(rolesSvc.overview.mock.calls.length).toBeGreaterThan(asked));
   });
@@ -95,14 +95,14 @@ describe('Role detail: allowed tools', () => {
     expect(await within(detail()).findByRole('alert')).toHaveTextContent('Needs View orders');
     expect(rolesSvc.setTools).toHaveBeenCalledWith(CALL.roleId, ['view_customers', 'update_order_status']);
     expect(sw('View orders').checked).toBe(true);
-    expect(within(detail()).getByText('3 of 16 on')).toBeInTheDocument();
+    expect(within(detail()).getByText('3 of 17 on')).toBeInTheDocument();
   });
 
   it('the Owner switches are locked', async () => {
     renderPage();
     await userEvent.click(await screen.findByRole('button', { name: 'Owner role' }));
     const switches = within(detail()).getAllByRole('switch').filter((s) => s.closest('.tgroup')) as HTMLInputElement[];
-    expect(switches).toHaveLength(16);
+    expect(switches).toHaveLength(17);
     expect(switches.every((s) => s.disabled)).toBe(true);
   });
 

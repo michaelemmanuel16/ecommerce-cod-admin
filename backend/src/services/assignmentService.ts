@@ -1,4 +1,4 @@
-import { ActorKind, OrderStatus, User } from '@prisma/client';
+import { ActorKind, OrderStatus, Prisma, User } from '@prisma/client';
 import prisma from '../utils/prisma';
 import logger from '../utils/logger';
 import { AppError } from '../middleware/errorHandler';
@@ -28,6 +28,8 @@ interface AssignOptions {
   checkAvailable?: boolean;
   /** The owner confirmed a partner who is blocked for unpaid cash. */
   confirmBlocked?: boolean;
+  /** The write applies only if the order still has this status and this holder for the role. Otherwise it fails with STALE_ORDER. */
+  expect?: { status: OrderStatus; holderId: number | null };
 }
 
 /** A delivery agent can change in every open state. */
@@ -269,101 +271,114 @@ export class AssignmentService {
     const actorName = actorUser ? `${actorUser.firstName} ${actorUser.lastName}` : 'the system';
     const tenantId = resolveTenantId(order.tenantId);
     const updated = await prisma.order.update({
-      where: { id: orderId },
-      data: {
-        customerRepId: null,
-        deliveryAgentId: null,
-        orderHistory: {
-          create: {
-            tenantId,
-            status: order.status,
-            notes: `Call rep and delivery agent removed by ${actorName}`,
-            changedBy: actor.userId,
-            actorKind: actor.kind,
-            metadata: { removedRepId: order.customerRepId, removedAgentId: order.deliveryAgentId }
+        where: { id: orderId },
+        data: {
+          customerRepId: null,
+          deliveryAgentId: null,
+          orderHistory: {
+            create: {
+              tenantId,
+              status: order.status,
+              notes: `Call rep and delivery agent removed by ${actorName}`,
+              changedBy: actor.userId,
+              actorKind: actor.kind,
+              metadata: { removedRepId: order.customerRepId, removedAgentId: order.deliveryAgentId }
+            }
           }
+        },
+        include: {
+          customerRep: { select: { id: true, firstName: true, lastName: true } },
+          deliveryAgent: { select: { id: true, firstName: true, lastName: true } },
         }
-      },
-      include: {
-        customerRep: { select: { id: true, firstName: true, lastName: true } },
-        deliveryAgent: { select: { id: true, firstName: true, lastName: true } },
-      }
-    });
+      });
 
-    await prisma.auditLog.create({
-      data: {
-        tenantId,
-        userId: actor.userId,
-        action: 'unassign_both',
-        resource: 'order',
-        resourceId: orderId.toString(),
-        metadata: { removedRepId: order.customerRepId, removedAgentId: order.deliveryAgentId },
-        ...(actor.kind === 'user' && { actorKind: 'person' as const, channel: 'app' as const }),
-        ...(actor.kind === 'system' && { actorKind: 'system' as const, channel: 'system' as const })
-      }
-    });
+      await prisma.auditLog.create({
+        data: {
+          tenantId,
+          userId: actor.userId,
+          action: 'unassign_both',
+          resource: 'order',
+          resourceId: orderId.toString(),
+          metadata: { removedRepId: order.customerRepId, removedAgentId: order.deliveryAgentId },
+          ...(actor.kind === 'user' && { actorKind: 'person' as const, channel: 'app' as const }),
+          ...(actor.kind === 'system' && { actorKind: 'system' as const, channel: 'system' as const })
+        }
+      });
 
-    emitOrderUpdated(getSocketInstance() as any, updated);
-    return updated;
-  }
-
-  /**
-   * Assign a delivery agent or a sales rep to an order: updates the order, writes the OrderHistory row and the
-   * audit log, notifies the assignee (inbox and socket) and the order room. The one path for the manual endpoints,
-   * the bulk assign and the workflow actions (`assign_agent`, `assign_user`). The delivery agent of a closed order
-   * (delivered, digital delivered, returned, cancelled) does not change.
-   */
-  async assignByRole(orderId: number, userId: number, role: AssignRole, actor: AssignmentActor, options: AssignOptions = {}) {
-    const kind = ASSIGN_KINDS[role];
-    const [order, user] = await Promise.all([
-      prisma.order.findUnique({ where: { id: orderId, deletedAt: null } }),
-      this.loadAssignee(userId, role, options),
-    ]);
-
-    if (!order) {
-      throw new AppError('Order not found', 404);
-    }
-    if (role === 'delivery_agent' && CLOSED_STATUSES.includes(order.status)) {
-      throw new AppError('This order is closed. Its delivery agent cannot change.', 409, 'ORDER_CLOSED');
+      emitOrderUpdated(getSocketInstance() as any, updated);
+      return updated;
     }
 
-    // The history note names the person who assigned and, on a change, who held the order before.
-    const previousId = role === 'delivery_agent' ? order.deliveryAgentId : order.customerRepId;
-    const [previous, actorUser] = await Promise.all([
-      previousId && previousId !== userId ? prisma.user.findUnique({ where: { id: previousId }, select: { firstName: true, lastName: true } }) : null,
-      actor.kind === 'user' && actor.userId ? prisma.user.findUnique({ where: { id: actor.userId }, select: { firstName: true, lastName: true } }) : null,
-    ]);
-    const actorName = actorUser ? `${actorUser.firstName} ${actorUser.lastName}` : 'the system';
-    const note = `${kind.label} assigned: ${user.firstName} ${user.lastName} by ${actorName}`
-      + (previous ? ` (was ${previous.firstName} ${previous.lastName})` : '');
+    /**
+     * Assign a delivery agent or a sales rep to an order: updates the order, writes the OrderHistory row and the
+     * audit log, notifies the assignee (inbox and socket) and the order room. The one path for the manual endpoints,
+     * the bulk assign and the workflow actions (`assign_agent`, `assign_user`). The delivery agent of a closed order
+     * (delivered, digital delivered, returned, cancelled) does not change.
+     */
+    async assignByRole(orderId: number, userId: number, role: AssignRole, actor: AssignmentActor, options: AssignOptions = {}) {
+      const kind = ASSIGN_KINDS[role];
+      const [order, user] = await Promise.all([
+        prisma.order.findUnique({ where: { id: orderId, deletedAt: null } }),
+        this.loadAssignee(userId, role, options),
+      ]);
 
-    const metaKey = `assigned${kind.short[0].toUpperCase()}${kind.short.slice(1)}Id`;
-    const tenantId = resolveTenantId(order.tenantId);
-    const updated = await prisma.order.update({
-      where: { id: orderId },
-      data: {
-        [`${kind.relation}Id`]: userId,
-        orderHistory: {
-          create: {
-            tenantId,
-            status: order.status,
-            notes: note,
-            changedBy: actor.userId,
-            actorKind: actor.kind,
-            metadata: { [metaKey]: userId }
-          }
-        }
-      },
-      include: {
-        [kind.relation]: {
-          select: {
-            id: true,
-            firstName: true,
-            lastName: true
-          }
-        }
+      if (!order) {
+        throw new AppError('Order not found', 404);
       }
-    });
+      if (role === 'delivery_agent' && CLOSED_STATUSES.includes(order.status)) {
+        throw new AppError('This order is closed. Its delivery agent cannot change.', 409, 'ORDER_CLOSED');
+      }
+
+      // The history note names the person who assigned and, on a change, who held the order before.
+      const previousId = role === 'delivery_agent' ? order.deliveryAgentId : order.customerRepId;
+      const [previous, actorUser] = await Promise.all([
+        previousId && previousId !== userId ? prisma.user.findUnique({ where: { id: previousId }, select: { firstName: true, lastName: true } }) : null,
+        actor.kind === 'user' && actor.userId ? prisma.user.findUnique({ where: { id: actor.userId }, select: { firstName: true, lastName: true } }) : null,
+      ]);
+      const actorName = actorUser ? `${actorUser.firstName} ${actorUser.lastName}` : 'the system';
+      const note = `${kind.label} assigned: ${user.firstName} ${user.lastName} by ${actorName}`
+        + (previous ? ` (was ${previous.firstName} ${previous.lastName})` : '');
+
+      const metaKey = `assigned${kind.short[0].toUpperCase()}${kind.short.slice(1)}Id`;
+      const tenantId = resolveTenantId(order.tenantId);
+      const { expect } = options;
+      // With an expectation the write is one atomic conditional update: it matches only while the status and the holder are unchanged.
+      const where = (expect
+        ? { id: orderId, status: expect.status, [`${kind.relation}Id`]: expect.holderId }
+        : { id: orderId }) as Prisma.OrderWhereUniqueInput;
+      let updated;
+      try {
+        updated = await prisma.order.update({
+        where,
+        data: {
+          [`${kind.relation}Id`]: userId,
+          orderHistory: {
+            create: {
+              tenantId,
+              status: order.status,
+              notes: note,
+              changedBy: actor.userId,
+              actorKind: actor.kind,
+              metadata: { [metaKey]: userId }
+            }
+          }
+        },
+        include: {
+          [kind.relation]: {
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true
+            }
+          }
+        }
+      });
+    } catch (err) {
+      if (expect && err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2025') {
+        throw new AppError('This order changed. Reload to see the new data.', 409, 'STALE_ORDER');
+      }
+      throw err;
+    }
 
     logger.info(`${kind.label} assigned to order: ${order.id} `, {
       orderId,

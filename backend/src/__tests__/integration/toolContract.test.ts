@@ -18,7 +18,9 @@ import { prismaBase } from '../../utils/prisma';
 import { seedFixture, deleteFixtureRows, FIXTURE_SLUG } from '../fixtures/numbersFixture';
 import { createMcpServer } from '../../mcp/createServer';
 import { clearAuthCache, disconnectPrisma } from '../../mcp/auth';
+import { DEFAULT_ROLES, LEGACY_MCP_ROLE_NAME } from '../../config/defaultRoles';
 import { listTools, REGISTRY_VERSION } from '../../tools/registry';
+import { DEFAULT_ROLES, LEGACY_MCP_ROLE_NAME } from '../../config/defaultRoles';
 import '../../tools';
 import analyticsService from '../../services/analyticsService';
 import { runInTenant } from '../../utils/tenantContext';
@@ -36,7 +38,7 @@ const PINNED_HASH: Record<string, string> = {
 };
 
 /** The 14 tools the Legacy MCP role holds: partner_payout_record (M5) is not in it, so an old key never gains a money-moving tool. */
-const legacyToolNames = () => listTools().map((t) => t.name).filter((n) => n !== 'partner_payout_record').sort();
+const legacyToolNames = () => [...DEFAULT_ROLES.find((r) => r.name === LEGACY_MCP_ROLE_NAME)!.tools!].sort();
 
 const FROM = '2026-10-01';
 const TO = '2026-10-17';

@@ -20,5 +20,13 @@ export function mcpRateLimited(retryAfterSeconds: number) {
 
 /** A tool result as an MCP response: the data as JSON text, or the error message with isError. */
 export function toMcpResult(result: ToolResult) {
+  if (result.status === 'proposed') {
+    return mcpJson({
+      status: 'proposed',
+      actionId: result.actionId,
+      preview: result.preview,
+      message: 'Nothing has changed yet. The change waits for a confirm.',
+    });
+  }
   return result.status === 'ok' ? mcpJson(result.data) : mcpError(result.error);
 }

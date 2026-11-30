@@ -135,3 +135,22 @@
 }
 .v2 .inbx .back{display:inline-flex;align-items:center;gap:6px;color:var(--ink-3);font-weight:600;font-size:13px;margin-bottom:10px}
 .v2 .inbx .back svg{width:15px;height:15px}
+
+/* M12-T11: an AI action waiting for a person. Tokens only, so light and dark both work. */
+.v2 .inbx .aiact{margin-top:8px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--card);display:flex;flex-direction:column;gap:8px}
+.v2 .inbx .aisum{margin:0;font-size:13.5px;font-weight:600;color:var(--ink);overflow-wrap:anywhere}
+.v2 .inbx .aidiff{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0}
+.v2 .inbx .aidiff>div{padding:8px 10px;border-radius:9px;background:var(--hover);min-width:0}
+.v2 .inbx .aidiff dt{font-size:11.5px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-3);margin:0 0 2px}
+.v2 .inbx .aidiff dd{margin:0;font-size:13px;color:var(--ink-2);overflow-wrap:anywhere}
+.v2 .inbx .aibtns,.v2 .inbx .aireject{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.v2 .inbx .aireject label{flex:1 1 220px;min-width:0}
+.v2 .inbx .aireject input{width:100%;height:32px;border:1px solid var(--line);border-radius:9px;padding:0 10px;font:inherit;background:var(--card);color:var(--ink)}
+.v2 .inbx .aireject input:focus-visible{outline:2px solid var(--pine);outline-offset:1px}
+.v2 .inbx .aiall{margin-bottom:12px}
+.v2 .inbx .aiall ul{list-style:none;margin:0;padding:6px 20px 12px;display:flex;flex-direction:column;gap:6px}
+.v2 .inbx .aiall li{display:flex;flex-direction:column;gap:1px;font-size:13px;color:var(--ink-2)}
+.v2 .inbx .aiall li b{color:var(--ink);font-weight:600}
+@media (max-width:760px){
+  .v2 .inbx .aidiff{grid-template-columns:minmax(0,1fr)}
+}

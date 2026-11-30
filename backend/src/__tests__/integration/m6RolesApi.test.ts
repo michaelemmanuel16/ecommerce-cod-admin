@@ -138,7 +138,7 @@ describe('POST /api/roles (F-1156)', () => {
     // the switches are read from the grid; a non-system role stores no `tools`
     expect(res.body.role.tools).toEqual(switchesOn(gridOfRole(callRep, await getTenantMatrix(A()))));
     expect((await roleOf(A(), res.body.role.name)).tools).toBeNull();
-    expect(res.body.role.toolCount).toBe(7);
+    expect(res.body.role.toolCount).toBe(10); // the old status switch is now two: status and edit orders
     const foreign = await api.post(ownerA, '/api/roles', { name: uniq('Foreign copy'), copyToolsFromRoleId: pair.b.ids.legacyRole });
     expect(foreign.status).toBe(400);
   });

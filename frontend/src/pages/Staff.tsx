@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import axios from 'axios';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Plus, Search, Users } from 'lucide-react';
 import { Button, Card, ConfirmDialog, EmptyState, Select, Skeleton, Tabs, useToast } from '../components/ui-v2';
@@ -58,9 +59,16 @@ export function Staff() {
     return () => clearTimeout(t);
   }, [search]);
 
+  // A refused request (403) says "no access" instead of "went wrong"; any other failure keeps the old text.
+  const [refused, setRefused] = useState({ team: false, roles: false });
+  const watch = <T,>(part: 'team' | 'roles', call: Promise<T>): Promise<T> =>
+    call.then(
+      (data) => { setRefused((r) => ({ ...r, [part]: false })); return data; },
+      (err: unknown) => { setRefused((r) => ({ ...r, [part]: axios.isAxiosError(err) && err.response?.status === 403 })); throw err; },
+    );
   const list = useBlock(`staff|${view.tab}|${view.role}|${view.q}`, () =>
-    staffService.list({ ...(view.tab !== 'all' && { status: view.tab }), ...(view.role && { role: view.role }), ...(view.q && { q: view.q }) }));
-  const overview = useBlock('staff|roles', () => rolesService.overview());
+    watch('team', staffService.list({ ...(view.tab !== 'all' && { status: view.tab }), ...(view.role && { role: view.role }), ...(view.q && { q: view.q }) })));
+  const overview = useBlock('staff|roles', () => watch('roles', rolesService.overview()));
   const roles = useMemo(() => (overview.data ? toStaffRoles(overview.data) : []), [overview.data]);
   const pay = useBlock('staff|pay', () => companyRepPay());
 
@@ -166,7 +174,7 @@ export function Staff() {
       </div>
 
       <RoleCards
-        roles={overview.data} failed={overview.status === 'failed'} currency={currency} onRetry={overview.retry}
+        roles={overview.data} failed={overview.status === 'failed'} denied={refused.roles} currency={currency} onRetry={overview.retry}
         can={{ create: can('users', 'create'), update: allowed.update, owner: isOwner }}
         onInvite={(roleId) => { setInviteRole(roleId); patch({ invite: true }); }}
         onChanged={() => { overview.retry(); list.retry(); }}
@@ -185,7 +193,7 @@ export function Staff() {
           </Select>
         </div>
         {list.status === 'failed' && !list.data ? (
-          <BlockError name="The team" onRetry={list.retry} bare />
+          <BlockError name="The team" onRetry={list.retry} bare denied={refused.team} />
         ) : !list.data ? (
           <Skeleton height={280} className="skelcard" />
         ) : rows.length === 0 ? (

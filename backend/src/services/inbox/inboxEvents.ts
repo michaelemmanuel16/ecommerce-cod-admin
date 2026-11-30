@@ -59,6 +59,8 @@ const LIST: InboxEventDef[] = [
   def('Team', ['delivery_agent'], 'agent_blocked', 'Your account was blocked or unblocked', 'alert'),
   def('Team', ALL_ROLES, 'finding_assigned', 'A Finding was assigned to you', 'alert'),
   def('Team', MANAGEMENT, 'target_returned', 'A target went back to the role pool', 'alert'),
+  // M12-T11: a change an AI agent proposed waits for a person to confirm it
+  def('Team', MANAGEMENT, 'ai_action_waiting', 'An AI action is waiting for you', 'alert'),
   def('System', OWNERS, 'system_problem', 'A connection or job problem', 'system', {
     roleDefaults: { admin: IN_APP_EMAIL, super_admin: IN_APP_EMAIL },
     ownerInAppRequired: true,

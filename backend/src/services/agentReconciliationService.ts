@@ -109,6 +109,41 @@ export class AgentReconciliationService {
         return (await this.bulkVerifyCollections([collectionId], verifierId))[0];
     }
 
+    /** One collection with its partner and order, or null. Read only (M12: the `collection_verify` preview). */
+    async getCollection(collectionId: number): Promise<any | null> {
+        return (prisma as any).agentCollection.findFirst({
+            where: { id: collectionId },
+            include: { agent: { select: { id: true, firstName: true, lastName: true } }, order: { select: { id: true, status: true } } },
+        });
+    }
+
+    /** The deposit with this reference number in this tenant, with its partner, or null. Read only (M12: `deposit_create`). */
+    async getDepositByReference(referenceNumber: string): Promise<any | null> {
+        return (prisma as any).agentDeposit.findFirst({
+            where: { referenceNumber },
+            include: { agent: { select: { id: true, firstName: true, lastName: true } } },
+        });
+    }
+
+    /**
+     * What a verified deposit of `amount` from this partner would do, with no write (M12: the `deposit_create` preview): the cash held
+     * now, how much of the amount covers open collections (FIFO, the plan a verify makes) and how much is above them. Throws what
+     * `createDeposit` throws for an amount above the cash held.
+     */
+    async previewDeposit(agentId: number, amount: Money.MoneyInput): Promise<{
+        cashHeld: Money.Money; covered: Money.Money; excess: Money.Money; collectionsCovered: number; collectionsCleared: number;
+    }> {
+        const depositAmount = Money.tryParse(amount);
+        if (!depositAmount || depositAmount.lte(0)) throw new AppError('Deposit amount must be greater than zero', 400);
+        const cashHeld = Money.orZero((await this.getAgentBalance(agentId))?.currentBalance);
+        if (cashHeld.lt(depositAmount)) throw new AppError(`The deposit of ${Money.toApi(depositAmount)} is more than the ${Money.toApi(cashHeld)} the partner holds`, 400);
+        const plan = planCover(await this.loadOpenCollections(prisma, agentId), depositAmount);
+        return {
+            cashHeld, covered: plan.matched, excess: plan.remaining, collectionsCovered: plan.covers.length,
+            collectionsCleared: plan.covers.filter((c) => c.allocated.plus(c.take).gte(c.amount)).length,
+        };
+    }
+
     async getOrCreateBalance(agentId: number, tx?: any): Promise<any> {
         const client = (tx || prisma) as any;
         const balance = await client.agentBalance.findUnique({

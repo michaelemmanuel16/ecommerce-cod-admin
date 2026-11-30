@@ -5,7 +5,7 @@ import * as permissionService from '../services/rolePermissionService';
 import { resolveTenantId } from '../utils/tenantContext';
 import { AuthRequest } from '../types';
 import { actorOf, handler, idParam, parse } from './helpers';
-import { assignSchema, createRoleSchema, setPermissionsSchema, setToolsSchema, updateRoleSchema } from '../validators/roleSchema';
+import { assignSchema, createRoleSchema, setConfirmFreeSchema, setPermissionsSchema, setToolsSchema, updateRoleSchema } from '../validators/roleSchema';
 
 /** Every role change writes an audit row. */
 const audit = (req: AuthRequest, action: string, roleId: number, metadata: Record<string, unknown> = {}) =>
@@ -46,6 +46,15 @@ export const setTools = handler(async (req, res) => {
   const { role, before } = await permissionService.setRoleTools(actorOf(req), id, tools);
   await audit(req, 'role_tools_update', id, { before, after: role.tools });
   res.json({ role });
+});
+
+/** PUT /api/roles/:id/confirm-free: `{tools: [...]}` replaces the write switches that run with no confirm. Money and destructive switches are refused (400). */
+export const setConfirmFree = handler(async (req, res) => {
+  const id = idParam(req.params.id);
+  const { tools } = parse(setConfirmFreeSchema, req.body);
+  const { before, after } = await permissionService.setConfirmFree(actorOf(req), id, tools);
+  await audit(req, 'role_confirm_free_update', id, { before, after });
+  res.json({ confirmFreeTools: after });
 });
 
 /** GET /api/roles/:id/permissions: the grid of the role and the cells that may be set. */

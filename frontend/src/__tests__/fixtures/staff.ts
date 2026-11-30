@@ -32,11 +32,11 @@ export const ROLES: StaffRole[] = [
   { roleId: 3, name: 'Finance clerk', presetRole: 'accountant', payPolicy: PAYS },
 ];
 
-/** The 16 switches of GET /api/roles/overview (backend ROLE_TOOL_CATALOG), 7 read and 9 write. */
+/** The 17 switches of GET /api/roles/overview (backend ROLE_TOOL_CATALOG, trimmed), 7 read and 10 write. */
 export const TOOL_CATALOG: RoleTool[] = [
   ['view_orders', 'View orders', 'read'], ['view_customers', 'View customers', 'read'], ['view_stock', 'View stock', 'read'],
   ['view_payouts', 'View payouts', 'read'], ['view_reports', 'View reports', 'read'], ['view_targets', 'View targets', 'read'],
-  ['export_data', 'Export data', 'read'], ['update_order_status', 'Update order status', 'write'], ['assign_orders', 'Assign orders', 'write'],
+  ['export_data', 'Export data', 'read'], ['update_order_status', 'Update order status', 'write'], ['edit_orders', 'Edit orders', 'write'], ['assign_orders', 'Assign orders', 'write'],
   ['call_customers', 'Call customers', 'write'], ['message_customers', 'Message customers', 'write'], ['edit_products', 'Edit products', 'write'],
   ['adjust_stock', 'Adjust stock', 'write'], ['record_payout', 'Record payout', 'write'], ['edit_targets', 'Edit targets', 'write'],
   ['manage_team', 'Manage team', 'write'],
@@ -46,7 +46,7 @@ export const COMPANY = { currency: 'GHS', baseCommission: 8, upsellPercent: 10 }
 /** A role card of GET /api/roles/overview, for a role of ROLES. */
 export const roleCard = (role: StaffRole, over: Partial<RoleCard> = {}): RoleCard => ({
   id: role.roleId, name: role.name, area: null, contract: null, presetRole: role.presetRole, isSystem: false,
-  tools: ['view_orders', 'view_customers'], toolCatalog: TOOL_CATALOG, payPolicy: role.payPolicy, toolCount: 2, toolTotal: 16, holderCount: 0, custom: false, holders: [], target: null, ...over,
+  tools: ['view_orders', 'view_customers'], toolCatalog: TOOL_CATALOG, payPolicy: role.payPolicy, toolCount: 2, toolTotal: 17, confirmFreeTools: [], confirmLocked: [], adminAgent: false, holderCount: 0, custom: false, holders: [], target: null, ...over,
 });
 
 export const holder = (over: Partial<RoleHolder> & Pick<RoleHolder, 'id' | 'name'>): RoleHolder => ({

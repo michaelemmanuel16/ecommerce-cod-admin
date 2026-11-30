@@ -24,7 +24,7 @@ import { prismaBase } from '../../utils/prisma';
 import { workflowQueue, processExecuteWorkflow } from '../../queues/workflowQueue';
 import { runTool } from '../../tools/registry';
 import '../../tools';
-import { toolActorContext } from './helpers/callTool';
+import { legacyContext } from './helpers/directWrite';
 import { createTwoTenants, TwoTenants } from './helpers/twoTenants';
 import { stockUp } from './helpers/stock';
 import { registerPaymentProvider, unregisterPaymentProvider, clearPaymentConfigCache } from '../../services/payments';
@@ -202,7 +202,7 @@ describe('status changed fires once, from every path', () => {
   it('MCP: orders_update_status', async () => {
     const wf = await mkWorkflow('status_change', { status: 'confirmed' });
     const id = await mkOrder('pending_confirmation');
-    const res = await runTool('orders_update_status', { orderId: id, status: 'confirmed' }, await toolActorContext(tenantId, 'mcp'));
+    const res = await runTool('orders_update_status', { orderId: id, status: 'confirmed' }, await legacyContext(tenantId));
     expect(res).toMatchObject({ status: 'ok' });
     await expectFiredOnce(wf.id, id);
   });

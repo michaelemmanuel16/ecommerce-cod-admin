@@ -1,15 +1,15 @@
 import { describe, it, expect } from '@jest/globals';
 import {
-  ROLE_TOOLS, ROLE_TOOL_TOTAL, applySwitches, gridFromSwitches, missingReadTools, gridOfRole, registryToolsForGrid, registryToolsOfRole, sameGrid, switchesOn,
+  ROLE_TOOLS, ROLE_TOOL_TOTAL, switchKeyOfTool, applySwitches, gridFromSwitches, missingReadTools, gridOfRole, registryToolsForGrid, registryToolsOfRole, sameGrid, switchesOn,
 } from '../../config/roleToolRules';
 import { PERMISSION_CATALOG, defaultRolePermissions, unionPermissions } from '../../config/defaultRolePermissions';
 import { ALL_TOOL_NAMES } from '../../config/toolPermissions';
 
-describe('the 16 switches (M6-T04, F-1153)', () => {
-  it('are 7 read and 9 write, and every cell is in the permission catalog', () => {
-    expect(ROLE_TOOL_TOTAL).toBe(16);
+describe('the 19 switches (M6-T04, F-1153; M12 adds comment_add, reminder_create and edit_orders)', () => {
+  it('are 7 read and 12 write, and every cell is in the permission catalog', () => {
+    expect(ROLE_TOOL_TOTAL).toBe(19);
     expect(ROLE_TOOLS.filter((t) => t.kind === 'read')).toHaveLength(7);
-    expect(ROLE_TOOLS.filter((t) => t.kind === 'write')).toHaveLength(9);
+    expect(ROLE_TOOLS.filter((t) => t.kind === 'write')).toHaveLength(12);
     for (const tool of ROLE_TOOLS) {
       for (const cell of tool.cells) {
         const [resource, action] = cell.split(':');
@@ -49,8 +49,17 @@ describe('the 16 switches (M6-T04, F-1153)', () => {
     }
   });
 
-  it('the Owner defaults turn on all 16', () => {
-    expect(switchesOn(defaultRolePermissions().super_admin)).toHaveLength(16);
+  it('the Owner defaults turn on all 19', () => {
+    expect(switchesOn(defaultRolePermissions().super_admin)).toHaveLength(19);
+  });
+
+  it('status and order edits are two switches (M12-T15): both cells read both on, one cell reads one', () => {
+    expect(switchesOn({ orders: ['view', 'update', 'update_status'] })).toEqual(['view_orders', 'update_order_status', 'edit_orders']);
+    expect(switchesOn({ orders: ['view', 'update_status'] })).toEqual(['view_orders', 'update_order_status']);
+    expect(switchesOn({ orders: ['view', 'update'] })).toEqual(['view_orders', 'edit_orders']);
+    expect(gridFromSwitches(['view_orders', 'update_order_status']).orders.sort()).toEqual(['update_status', 'view']);
+    expect(switchKeyOfTool('order_update')).toBe('edit_orders');
+    expect(switchKeyOfTool('orders_update_status')).toBe('update_order_status');
   });
 
   it('sameGrid ignores order and empty lists', () => {

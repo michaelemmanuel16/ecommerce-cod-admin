@@ -4,11 +4,12 @@ import { Requester, isOwner } from '../utils/authUtils';
 import { AppError } from '../middleware/errorHandler';
 import { resolveTenantId } from '../utils/tenantContext';
 import { PERMISSION_CATALOG, PermissionGrid } from '../config/defaultRolePermissions';
-import { ROLE_NAME_BY_USER_ROLE, isOwnerRole } from '../config/defaultRoles';
-import { applySwitches, gridOfRole, grants, hasOwnGrid, isRoleTool, missingReadTools, switchesOn } from '../config/roleToolRules';
+import { ROLE_NAME_BY_USER_ROLE, isAdminAgentRole, isOwnerRole } from '../config/defaultRoles';
+import { ROLE_TOOLS, applySwitches, gridOfRole, grants, hasOwnGrid, isRoleTool, missingReadTools, switchesOn } from '../config/roleToolRules';
 import { getTenantMatrix, getUserPermissions } from './permissionService';
 import { invalidateAccess } from './accessService';
-import { assertMayTouchRole, findRole, isCustomGrid, liveHolders, roleView } from './roleService';
+import { lockedSwitchKeys } from './confirmLockService';
+import { assertMayTouchRole, findRole, isCustomGrid, liveHolders, roleViewLocked } from './roleService';
 
 /**
  * M6-T04 (F-1153, F-1154): the tool switches and the permission matrix of one role. `Role.permissions` is the one store of what
@@ -46,8 +47,40 @@ export async function setRoleTools(actor: Requester, roleId: number, tools: stri
   const missing = missingReadTools(unique);
   if (missing.length) throw new AppError(`Needs ${missing.join(' and ')}`, 400, 'TOOL_NEEDS_READ');
   const { before, after } = await saveGrid(roleId, role.grid, applySwitches(role.grid, unique));
+  // A switch turned off also leaves the Needs confirm list, so no key outlives its tool
+  const keptFree = role.confirmFreeTools.filter((k) => unique.includes(k));
+  if (keptFree.length !== role.confirmFreeTools.length) {
+    await prisma.role.update({ where: { id: roleId }, data: { confirmFreeTools: keptFree } });
+    await invalidateAccess(roleId);
+  }
   const holders = await liveHolders(roleId);
-  return { role: roleView({ ...role, permissions: after }, holders, role.matrix), before: switchesOn(before) };
+  return { role: await roleViewLocked({ ...role, permissions: after, confirmFreeTools: keptFree }, holders, role.matrix), before: switchesOn(before) };
+}
+
+/**
+ * M12-T03 (OV4, D5): set which write switches of a role run with no confirm. Keys are switch keys (ROLE_TOOLS). Only write switches
+ * can be listed, never one with a money or destructive tool (400 LOCKED_TOOL). The Owner role and system roles are not edited (the
+ * Legacy list is set in code). Clears cached access, so the next call of a key sees it. Returns the list before and after (audit row).
+ */
+export async function setConfirmFree(actor: Requester, roleId: number, keys: string[]) {
+  const role = await findRoleWithGrid(roleId);
+  assertEditable(actor, role, 'switches');
+  // An Admin agent always proposes and the owner confirms in chat (R5), so its role has no list.
+  if (isAdminAgentRole(role)) throw new AppError('An Admin agent role has no Needs confirm switches.', 400, 'ADMIN_ROLE_LOCKED');
+  const unique = [...new Set(keys)];
+  const notWrite = unique.filter((k) => ROLE_TOOLS.find((t) => t.key === k)?.kind !== 'write');
+  if (notWrite.length) throw new AppError(`Not a write tool: ${notWrite.join(', ')}`, 400, 'UNKNOWN_TOOL');
+  const locked = await lockedSwitchKeys();
+  const lockedHit = unique.filter((k) => locked.has(k));
+  if (lockedHit.length) throw new AppError(`Needs confirm cannot be turned off for: ${lockedHit.join(', ')}`, 400, 'LOCKED_TOOL');
+  // A switch the role does not hold cannot be listed (no ghost keys)
+  const held = new Set(switchesOn(role.grid));
+  const notHeld = unique.filter((k) => !held.has(k));
+  if (notHeld.length) throw new AppError(`The role does not have this tool turned on: ${notHeld.join(', ')}`, 400, 'TOOL_NOT_HELD');
+  const current = await prisma.role.findFirstOrThrow({ where: { id: roleId }, select: { confirmFreeTools: true } });
+  await prisma.role.update({ where: { id: roleId }, data: { confirmFreeTools: unique } });
+  await invalidateAccess(roleId);
+  return { before: current.confirmFreeTools, after: unique };
 }
 
 /** The grid of a role and the cells that may be set (for the "Advanced permissions" panel). */

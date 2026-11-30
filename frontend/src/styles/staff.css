@@ -104,13 +104,23 @@
 .v2 .detail h4 a.mini{margin:-4px 0;text-decoration:none;color:inherit}
 .v2 .dbox a.btn{padding:6px 11px;font-size:13px;text-decoration:none;color:inherit;display:inline-flex;align-items:center;gap:6px}
 .v2 .tgroup{margin-bottom:14px}
-.v2 .tgroup>p{font-size:12.5px;font-weight:600;color:var(--ink-2);margin-bottom:6px;display:flex;align-items:center;gap:6px}
-.v2 .tgroup>p svg{width:15px;height:15px;color:var(--ink-3)}
+.v2 .tgroup>p,.v2 .tgroup .thead>p{font-size:12.5px;font-weight:600;color:var(--ink-2);margin-bottom:6px;display:flex;align-items:center;gap:6px}
+.v2 .tgroup>p svg,.v2 .tgroup .thead>p svg{width:15px;height:15px;color:var(--ink-3)}
 .v2 .tlist{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
 .v2 .trow{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid var(--line);border-radius:11px;font-size:13px}
-.v2 .trow span{min-width:0}
+.v2 .trow .tname{min-width:0}
 .v2 .trow .sw,.v2 .pcell{position:relative}
+.v2 .trow .lockwhy{display:block;margin-top:2px;font-size:11.5px;color:var(--ink-3)}
 .v2 .sw input:disabled+.tg{opacity:.55;cursor:not-allowed}
+/* Write switches with "Needs confirm": one row per tool, the two toggles in fixed columns under a header (no repeated label). */
+.v2 .tgroup.withnc .thead{display:grid;grid-template-columns:minmax(0,1fr) 64px 96px;align-items:end;margin-bottom:6px;padding:0 10px}
+.v2 .tgroup.withnc .thead>p{margin:0}
+.v2 .tgroup.withnc .thead>span{font-size:11.5px;color:var(--ink-3);text-align:center;white-space:nowrap}
+.v2 .tgroup.withnc .tlist{grid-template-columns:minmax(0,1fr);gap:0;border:1px solid var(--line);border-radius:11px;overflow:hidden}
+.v2 .tgroup.withnc .trow{display:grid;grid-template-columns:minmax(0,1fr) 64px 96px;border:0;border-radius:0;border-top:1px solid var(--line);padding:10px}
+.v2 .tgroup.withnc .trow:first-child{border-top:0}
+.v2 .tgroup.withnc .trow>.sw{justify-self:center}
+
 .v2 .detail .err{color:var(--coral);font-size:12.5px;margin-top:6px}
 .v2 .advperm{margin:0;box-shadow:none}
 .v2 .advperm-head{display:flex;align-items:center;justify-content:space-between;width:100%;background:none;border:0;cursor:pointer;color:inherit;text-align:left;padding:0}

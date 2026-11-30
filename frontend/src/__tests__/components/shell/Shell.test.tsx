@@ -200,9 +200,10 @@ describe('Shell', () => {
   });
 
   describe('old pages whose new home ships later', () => {
-    it('an owner sees Customer reps, and Connections instead of Webhooks', async () => {
+    it('an owner sees no Customer reps (dropped, PRD ST-16) and no Webhooks', async () => {
       renderShell();
-      expect(await screen.findByRole('link', { name: 'Customer reps' })).toHaveAttribute('href', '/customer-reps');
+      await screen.findByRole('link', { name: /Orders/ });
+      expect(screen.queryByRole('link', { name: 'Customer reps' })).not.toBeInTheDocument();
       expect(screen.queryByRole('link', { name: 'Webhooks' })).not.toBeInTheDocument();
       expect(screen.queryByRole('link', { name: 'Earnings history' })).not.toBeInTheDocument();
     });

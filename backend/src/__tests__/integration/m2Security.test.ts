@@ -23,8 +23,12 @@ import '../../tools';
 import { getSystemUserId } from '../../services/systemUserService';
 import { executeAction } from '../../queues/workflowQueue';
 import { createTwoTenants, TwoTenants } from './helpers/twoTenants';
-import { toolActorContext, toolAuditCount, toolAuditRows } from './helpers/callTool';
+import { toolAuditCount, toolAuditRows } from './helpers/callTool';
+import { adminAgentContext } from './helpers/directWrite';
+import { confirm } from '../../services/aiActionService';
 import { makeMcpKey } from './helpers/mcpKey';
+import { DEFAULT_ROLES, LEGACY_MCP_ROLE_NAME } from '../../config/defaultRoles';
+import { stockUp } from './helpers/stock';
 
 // 15 tools x two paths would trip the 30 calls a minute bucket. Plain function: resetMocks would wipe a jest.fn.
 jest.mock('../../mcp/rateLimiter', () => require('./helpers/allowAllRateLimiter').allowAllRateLimiter());
@@ -33,6 +37,11 @@ jest.setTimeout(120_000);
 
 let pair: TwoTenants;
 let ownerA: string;
+/** Stock locations of tenant A for the stock write tools (M12-T05). */
+let stockStore: number;
+let stockAgentOne: number;
+let stockAgentTwo: number;
+let pendingShipmentId: number;
 
 /** Every shape a caller might use to name a tenant, aimed at tenant B. */
 const planted = (bId: string) => ({
@@ -64,9 +73,27 @@ const argsFor = (): Record<string, Record<string, unknown>> => ({
   financial_summary: { period: 'month' },
   // Not on the Legacy MCP role: only the registry path calls it (the admin role holds payouts:create by default)
   partner_payout_record: { partnerId: pair.a.users.deliveryAgent.id, payoutDate: '2026-10-20', payoutAmount: 10, reference: 'sec-planted', lines: [{ externalOrderRef: '1', expAmount: 10 }] },
+  // M12 write tools: also registry path only. An Admin agent proposes each, then the change is confirmed and runs for real in A (M12-T15: a write with no role is refused).
+  comment_add: { subjectType: 'order', subjectId: pair.a.ids.order, body: 'planted tenant check' },
+  reminder_create: { note: 'planted tenant check', dueAt: new Date(Date.now() + 2 * 24 * 3600 * 1000).toISOString(), assignedToId: pair.a.users.admin.id },
+  expense_add: { category: 'Other', amount: '10', description: 'planted tenant check', expenseDate: new Date().toISOString().slice(0, 10) },
+  stock_adjust: { locationId: stockStore, productId: pair.a.ids.product, newQuantity: 90, reason: 'physical_count_correction' },
+  stock_allocate: { productId: pair.a.ids.product, quantity: 1, fromLocationId: stockStore, toLocationId: stockAgentOne },
+  stock_transfer: { productId: pair.a.ids.product, quantity: 1, fromLocationId: stockAgentOne, toLocationId: stockAgentTwo },
+  // M12 lane C (T06 to T08): also not on the Legacy MCP role. The deposit comes before the collection verify: its 10 covers part of the
+  // seeded collection, and the verify then takes the 101.11 still outstanding, which is exactly the cash held left.
+  shipment_create: { productId: pair.a.ids.product, quantity: 5 },
+  shipment_receive: { shipmentId: pendingShipmentId, locationId: pair.a.ids.stockLocation, receivedAt: new Date(Date.now() - 86_400_000).toISOString().slice(0, 10), quantityCounted: 10, countSource: 'own_count' },
+  order_update: { orderId: pair.a.ids.order, notes: 'sec-planted note' },
+  order_assign: { orderId: pair.a.ids.order, customerRepId: pair.a.users.salesRep.id },
+  deposit_create: { partnerId: pair.a.users.deliveryAgent.id, amount: 10, depositMethod: 'cash', referenceNumber: 'sec-planted-dep' },
+  collection_verify: { collectionId: pair.a.ids.agentCollection },
+
 });
 
-const LEGACY_ONLY = (calls: Record<string, Record<string, unknown>>) => Object.entries(calls).filter(([tool]) => tool !== 'partner_payout_record');
+/** The tools the Legacy MCP role holds: the POST /mcp path (the key has that role) can call only these. */
+const LEGACY_TOOLS = new Set<string>(DEFAULT_ROLES.find((r) => r.name === LEGACY_MCP_ROLE_NAME)!.tools);
+const LEGACY_ONLY = (calls: Record<string, Record<string, unknown>>) => Object.entries(calls).filter(([tool]) => LEGACY_TOOLS.has(tool));
 
 const leakTokens = () => {
   const { b } = pair;
@@ -90,6 +117,18 @@ beforeAll(async () => {
   ownerA = await superAdminToken(pair.a.id, pair.a.slug, 'owner-sec');
   // orders_update_status moves confirmed -> preparing: touches neither stock nor the ledger
   await prismaBase.order.update({ where: { id: pair.a.ids.order }, data: { status: 'confirmed' } });
+  const mkAgent = async (label: string) => {
+    const u = await prismaBase.user.create({ data: { email: `${label}-${pair.a.id}@codadmin.test`, password: 'x', firstName: label, lastName: 'T', role: 'delivery_agent', tenantId: pair.a.id } });
+    return (await prismaBase.stockLocation.create({ data: { tenantId: pair.a.id, name: `${label} agent`, type: 'agent', userId: u.id } })).id;
+  };
+  stockStore = await stockUp(pair.a.id, pair.a.ids.product, 100, { name: 'Sec store' });
+  stockAgentOne = await mkAgent('secone');
+  stockAgentTwo = await mkAgent('sectwo');
+  await stockUp(pair.a.id, pair.a.ids.product, 5, { locationId: stockAgentOne });
+  // shipment_receive needs a pending shipment of tenant A's product
+  pendingShipmentId = (await prismaBase.inventoryShipment.create({
+    data: { productId: pair.a.ids.product, quantity: 10, unitCost: 2, totalCost: 20, createdById: pair.a.users.admin.id, tenantId: pair.a.id },
+  })).id;
 }, 60_000);
 
 afterAll(async () => {
@@ -102,23 +141,36 @@ afterAll(async () => {
 describe('a planted tenantId in tool input is ignored (all 15 tools)', () => {
   it('registry path: the handler never sees a tenant key, runs in the actor tenant, and the audit rows stay in A', async () => {
     const { a, b } = pair;
-    const ctx = await toolActorContext(a.id, 'mcp');
+    const readCtx = await adminAgentContext(a.id);
     const bRowsBefore = await toolAuditCount(b.id);
     const bOrderBefore = await prismaBase.order.findUniqueOrThrow({ where: { id: b.ids.order } });
     const calls = argsFor();
-    expect(Object.keys(calls).sort()).toEqual(listTools().map((t) => t.name).sort());
+    // The four AiAction tools (M12-T09) need a key with a role; aiActionMcpTools.test.ts covers them
+    expect(Object.keys(calls).sort()).toEqual(listTools().filter((t) => !t.settles).map((t) => t.name).sort());
 
     for (const [tool, args] of Object.entries(calls)) {
       const spy = spyHandler(tool);
       try {
         const aBefore = (await toolAuditRows(a.id, tool)).length;
-        const res = await runTool(tool as never, { ...args, ...planted(b.id) }, ctx);
-        expect({ tool, status: res.status }).toEqual({ tool, status: 'ok' });
+        const isWrite = getTool(tool)!.kind === 'write';
+        const sent = { ...args, ...planted(b.id) };
+        let res: { status: string } = await runTool(tool as never, sent, readCtx);
+        if (isWrite) {
+          // The proposal is held in tenant A (the stored input is the raw call; the confirm parses it again and the handler sees no tenant key)
+          expect({ tool, status: res.status }).toEqual({ tool, status: 'proposed' });
+          const stored = await prismaBase.aiAction.findUniqueOrThrow({ where: { id: (res as { actionId: string }).actionId } });
+          expect({ tool, tenant: stored.tenantId }).toEqual({ tool, tenant: a.id });
+          res = await confirm(a.id, stored.id, { id: readCtx.actorId, channel: 'mcp' });
+          expect({ tool, status: res.status }).toEqual({ tool, status: 'done' });
+        } else {
+          expect({ tool, status: res.status }).toEqual({ tool, status: 'ok' });
+        }
         expect(spy.calls).toHaveLength(1);
         expect({ tool, keys: Object.keys(spy.calls[0].input).filter((k) => PLANTED_KEYS.includes(k)) }).toEqual({ tool, keys: [] });
         expect({ tool, tenant: spy.calls[0].tenant }).toEqual({ tool, tenant: a.id });
         expect({ tool, leaked: leakTokens().filter((t) => JSON.stringify(res).includes(t)) }).toEqual({ tool, leaked: [] });
-        expect((await toolAuditRows(a.id, tool)).length - aBefore).toBe(1);
+        // A write has two rows: the proposal, then the confirmed run
+        expect((await toolAuditRows(a.id, tool)).length - aBefore).toBe(isWrite ? 2 : 1);
       } finally {
         spy.restore();
       }
@@ -163,7 +215,8 @@ describe('a planted tenantId in tool input is ignored (all 15 tools)', () => {
     const bRowsBefore = await toolAuditCount(b.id);
     const input = { orderId: b.ids.order, status: 'cancelled', ...planted(b.id) };
 
-    const reg = await runTool('orders_update_status', input, await toolActorContext(a.id, 'mcp'));
+    // An Admin agent proposes first: the preview finds no such order in A and nothing is saved (5 keys per tenant: one agent here)
+    const reg = await runTool('orders_update_status', input, await adminAgentContext(a.id));
     expect(reg).toMatchObject({ status: 'error', error: expect.stringMatching(/not found/i) });
 
     const http = await request(app).post('/mcp').set('Authorization', `Bearer ${a.mcpKey}`).set('Content-Type', 'application/json')
