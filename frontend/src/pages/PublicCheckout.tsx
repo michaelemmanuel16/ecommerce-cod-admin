@@ -175,10 +175,10 @@ export const PublicCheckout: React.FC = () => {
   // Loading state
   if (loading) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
+      <div className="min-h-screen bg-[#F4F7F6] flex items-center justify-center" style={{ fontFamily: "'Plus Jakarta Sans', system-ui, sans-serif" }}>
         <div className="text-center">
-          <div className="inline-block animate-spin rounded-full h-12 w-12 border-b-2 border-[#0f172a] mb-4"></div>
-          <p className="text-gray-600">Loading checkout form...</p>
+          <div className="inline-block animate-spin rounded-full h-12 w-12 border-b-2 border-[#0F5C55] mb-4"></div>
+          <p className="text-[#4A5A57]">Loading checkout form</p>
         </div>
       </div>
     );

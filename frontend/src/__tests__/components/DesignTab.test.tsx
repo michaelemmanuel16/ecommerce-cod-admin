@@ -91,7 +91,7 @@ describe('DesignTab', () => {
   it('typing a valid hex in a colour field commits it', () => {
     render(<Harness />);
     // First hex input belongs to the Primary field.
-    const hexInputs = screen.getAllByPlaceholderText('#0f172a') as HTMLInputElement[];
+    const hexInputs = screen.getAllByPlaceholderText('#0F5C55') as HTMLInputElement[];
     fireEvent.change(hexInputs[0], { target: { value: '#abcdef' } });
     const snap = readSnapshot();
     expect(snap.colors?.primary).toBe('#abcdef');

@@ -12,6 +12,10 @@ import { TownSelect } from '../forms/TownSelect';
 import { DEFAULT_BUTTON_COLOR } from '../../lib/contrast';
 import { formatMoney } from '../../utils/money';
 
+// Brand fonts, loaded by index.html. The hosted page uses them; the embed widget keeps the host page's font. Bricolage is for the form title only.
+const BODY_FONT = "'Plus Jakarta Sans', system-ui, sans-serif";
+const TITLE_FONT = "'Bricolage Grotesque', 'Plus Jakarta Sans', system-ui, sans-serif";
+
 interface CheckoutFormProps {
   formData: PublicCheckoutForm;
   onSubmit: (data: CheckoutFormData) => Promise<void>;
@@ -98,7 +102,7 @@ function FieldWrapper({ fieldKey, label, required, error, children, labelColor, 
   const width = widthPercent && widthPercent < 100 ? `${widthPercent}%` : '100%';
   return (
     <div key={fieldKey} className="px-2 mb-4 w-full sm:w-[var(--field-w)]" style={{ ['--field-w' as string]: width } as React.CSSProperties}>
-      <label className="block text-sm font-medium text-gray-700 mb-1.5" style={labelColor ? { color: labelColor } : undefined}>
+      <label className="block text-sm font-medium text-[#14211F] mb-1.5" style={labelColor ? { color: labelColor } : undefined}>
         {label} {required && <span className="text-red-500">*</span>}
       </label>
       {children}
@@ -185,7 +189,7 @@ export const CheckoutForm: React.FC<CheckoutFormProps> = ({ formData, onSubmit, 
   const design = formData.design || {};
   const colors = design.colors || {};
   const ctaColor = colors.cta || DEFAULT_BUTTON_COLOR;
-  const surfaceColor = colors.surface || '#f97316';
+  const surfaceColor = colors.surface || DEFAULT_BUTTON_COLOR;
   const primaryColor = colors.primary || ctaColor;
   const textColor = colors.text;
   const labelColor = design.input?.labelColor || textColor;
@@ -207,12 +211,12 @@ export const CheckoutForm: React.FC<CheckoutFormProps> = ({ formData, onSubmit, 
   const fieldBase = (hasError: boolean) => {
     const base = 'w-full px-4 py-3 text-base focus:outline-none focus:ring-2 focus:border-transparent transition-colors';
     if (inputStyle === 'flat') {
-      return cn(base, 'border-0 border-b-2 rounded-none bg-transparent px-1', hasError ? 'border-red-500' : 'border-gray-300');
+      return cn(base, 'border-0 border-b-2 rounded-none bg-transparent px-1', hasError ? 'border-red-500' : 'border-[#86948F]');
     }
     if (inputStyle === 'filled') {
-      return cn(base, 'border rounded-lg bg-gray-100', hasError ? 'border-red-500' : 'border-transparent');
+      return cn(base, 'border rounded-[10px] bg-[#F0F4F3]', hasError ? 'border-red-500' : 'border-transparent');
     }
-    return cn(base, 'border rounded-lg bg-white', hasError ? 'border-red-500' : 'border-gray-300');
+    return cn(base, 'border rounded-[10px] bg-white', hasError ? 'border-red-500' : 'border-[#86948F]');
   };
   const inputClassName = (hasError: boolean) => fieldBase(hasError);
   const selectClassName = (hasError: boolean) =>
@@ -309,14 +313,14 @@ export const CheckoutForm: React.FC<CheckoutFormProps> = ({ formData, onSubmit, 
                 {...reg(formKey, validation)}
                 type="checkbox"
                 value={opt}
-                className="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-2"
+                className="w-4 h-4 text-[#0F5C55] border-[#86948F] rounded-md focus:ring-2"
                 style={fieldStyle}
               />
-              <span className="text-sm text-gray-700">{opt}</span>
+              <span className="text-sm text-[#14211F]">{opt}</span>
             </label>
           ))}
           {checkboxOptions.length === 0 && (
-            <span className="text-sm text-gray-400">No options configured</span>
+            <span className="text-sm text-[#4A5A57]">No options configured</span>
           )}
         </div>
       );
@@ -380,11 +384,11 @@ export const CheckoutForm: React.FC<CheckoutFormProps> = ({ formData, onSubmit, 
     if (formData.paystackFullEnabled) {
       opts.push({ method: 'paystack_full', label: `Pay in Full — ${money(ctaTotal)}` });
     }
-    // A lone COD button keeps the original "Place Order" label (zero-regression).
+    // A lone COD button keeps the original "Place order" label (zero-regression).
     if (opts.length === 1 && opts[0].method === 'cod') {
-      opts[0].label = buttonLabelOverride || 'Place Order';
+      opts[0].label = buttonLabelOverride || 'Place order';
     }
-    return opts.length > 0 ? opts : [{ method: 'cod', label: buttonLabelOverride || 'Place Order' }];
+    return opts.length > 0 ? opts : [{ method: 'cod', label: buttonLabelOverride || 'Place order' }];
   })();
 
   const showRefundPolicy = paymentMethods.some((o) => o.method !== 'cod');
@@ -438,7 +442,7 @@ export const CheckoutForm: React.FC<CheckoutFormProps> = ({ formData, onSubmit, 
     preview ? () => setPreviewNotice(true) : submit;
 
   const packageSection = (
-    <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-4 sm:p-6" data-testid="section-packages">
+    <div className="bg-white rounded-[14px] border border-[#E4EAE8] p-4 sm:p-6" data-testid="section-packages">
       <PackageSelector
         packages={visiblePackages}
         selectedPackageId={selectedPackageId}
@@ -453,7 +457,7 @@ export const CheckoutForm: React.FC<CheckoutFormProps> = ({ formData, onSubmit, 
   );
 
   const addOnSection = formData.upsells.length > 0 && (
-    <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-4 sm:p-6" data-testid="section-addons">
+    <div className="bg-white rounded-[14px] border border-[#E4EAE8] p-4 sm:p-6" data-testid="section-addons">
       <AddOnSelector
         upsells={formData.upsells}
         selectedAddons={selectedAddonIds}
@@ -465,8 +469,8 @@ export const CheckoutForm: React.FC<CheckoutFormProps> = ({ formData, onSubmit, 
   );
 
   const informationSection = (
-    <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-4 sm:p-6" data-testid="section-information">
-      <h2 className="text-lg font-semibold text-gray-900 mb-4" style={textColor ? { color: textColor } : undefined}>
+    <div className="bg-white rounded-[14px] border border-[#E4EAE8] p-4 sm:p-6" data-testid="section-information">
+      <h2 className="text-base font-medium text-[#14211F] mb-4" style={textColor ? { color: textColor } : undefined}>
         Your information
       </h2>
       <div className="flex flex-wrap -mx-2">
@@ -477,7 +481,7 @@ export const CheckoutForm: React.FC<CheckoutFormProps> = ({ formData, onSubmit, 
 
   // The hosted page splits into the offer and a sticky summary from lg up; embedded stays one column.
   const split = !embedded;
-  const rootClass = split ? 'min-h-screen bg-gray-50 py-6 px-4 sm:py-8' : 'w-full';
+  const rootClass = split ? 'min-h-screen bg-[#F4F7F6] py-6 px-4 sm:py-8' : 'w-full';
   const containerClass = split ? 'max-w-xl lg:max-w-[1080px] mx-auto' : 'max-w-xl mx-auto';
   const gridClass = split ? 'lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-6 lg:items-start' : undefined;
   const summaryClass = split ? 'mt-4 lg:mt-0 lg:sticky lg:top-6' : 'mt-4';
@@ -487,21 +491,21 @@ export const CheckoutForm: React.FC<CheckoutFormProps> = ({ formData, onSubmit, 
     <div
       className={rootClass}
       data-testid="public-form-root"
-      style={{ colorScheme: 'light', ...(pageBackground ? { backgroundColor: pageBackground } : {}) }}
+      style={{ colorScheme: 'light', ...(split ? { fontFamily: BODY_FONT } : {}), ...(pageBackground ? { backgroundColor: pageBackground } : {}) }}
     >
       <div className={containerClass}>
         <form onSubmit={preview ? (e) => { e.preventDefault(); setPreviewNotice(true); } : handleSubmit(onFormSubmit)}>
           <div className={gridClass} data-testid="checkout-layout">
             <div>
-              {banner && <img src={banner} alt="" className="w-full max-h-64 object-cover rounded-2xl mb-5" data-testid="form-banner" />}
+              {banner && <img src={banner} alt="" className="w-full max-h-64 object-cover rounded-[14px] mb-5" data-testid="form-banner" />}
               {/* Product header (hideable) */}
               {!formData.design?.page?.hideProductDisplay && (
                 <div className="mb-5" data-testid="section-header">
-                  <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 mb-1" style={textColor ? { color: textColor } : undefined}>
+                  <h1 className="text-[28px] leading-tight font-medium text-[#14211F] mb-1" style={{ ...(split ? { fontFamily: TITLE_FONT } : {}), ...(textColor ? { color: textColor } : {}) }}>
                     {formData.product?.name || formData.name || 'Product Order'}
                   </h1>
                   {formData.description && (
-                    <p className="text-gray-600">{formData.description}</p>
+                    <p className="text-[#4A5A57]">{formData.description}</p>
                   )}
                 </div>
               )}
@@ -537,7 +541,7 @@ export const CheckoutForm: React.FC<CheckoutFormProps> = ({ formData, onSubmit, 
                 textColor={textColor}
                 buttonShape={buttonShape}
                 buttonSize={buttonSize}
-                submitLabel={buttonLabelOverride || (isDigital ? 'Proceed to Payment' : 'Place Order')}
+                submitLabel={buttonLabelOverride || (isDigital ? 'Proceed to Payment' : 'Place order')}
                 showSummary={showOrderSummary}
                 paymentMethods={paymentMethods}
                 onSelectMethod={guardPreview(submitWithMethod)}
@@ -549,7 +553,7 @@ export const CheckoutForm: React.FC<CheckoutFormProps> = ({ formData, onSubmit, 
                 supportWhatsapp={formData.supportWhatsapp}
                 product={split && formData.product ? { imageUrl: formData.product.imageUrl, name: formData.product.name || formData.name } : undefined}
               />
-              {previewNotice && <p role="status" className="mt-3 text-center text-sm font-medium text-gray-700">Preview only.</p>}
+              {previewNotice && <p role="status" className="mt-3 text-center text-sm font-medium text-[#4A5A57]">Preview only.</p>}
             </div>
           </div>
         </form>

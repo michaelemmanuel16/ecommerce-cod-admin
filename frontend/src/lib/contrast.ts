@@ -3,7 +3,7 @@
 /** The text colour of the checkout button (white on the button colour). */
 const BUTTON_TEXT_COLOR = '#ffffff';
 /** The button colour of a form with no CTA colour set (the public form's default). */
-export const DEFAULT_BUTTON_COLOR = '#0f172a';
+export const DEFAULT_BUTTON_COLOR = '#0F5C55';
 const MIN_TEXT_CONTRAST = 4.5;
 
 function channels(hex: string): [number, number, number] | null {

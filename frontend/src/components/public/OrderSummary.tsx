@@ -54,14 +54,14 @@ interface OrderSummaryProps {
 
 const SHAPE_CLASS: Record<NonNullable<OrderSummaryProps['buttonShape']>, string> = {
   square: 'rounded-none',
-  rounded: 'rounded-lg',
+  rounded: 'rounded-[10px]',
   pill: 'rounded-full',
 };
 
 const SIZE_CLASS: Record<NonNullable<OrderSummaryProps['buttonSize']>, string> = {
   sm: 'py-2 text-sm',
   md: 'py-3',
-  lg: 'py-4 text-lg',
+  lg: 'py-4 text-xl',
 };
 
 /** The terms note: one line and an in-page section that opens on tap. No link, no new tab (the Facebook in-app browser loses the page). */
@@ -77,21 +77,21 @@ const TermsNote: React.FC<{ isDigital: boolean; hasCod: boolean; supportWhatsapp
       ];
   return (
     <div className="mt-4 text-center">
-      <p className="text-xs text-gray-500">
+      <p className="text-xs text-[#4A5A57]">
         By placing this order, you agree to our{' '}
         <button
           type="button"
           onClick={() => setOpen((v) => !v)}
           aria-expanded={open}
           aria-controls="checkout-terms"
-          className="underline font-medium text-gray-700 inline-flex items-center gap-0.5"
+          className="underline font-medium text-[#14211F] inline-flex items-center gap-0.5"
         >
           terms
           <ChevronDown className={`w-3 h-3 transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
         </button>
       </p>
       {open && (
-        <div id="checkout-terms" className="mt-2 rounded-lg bg-gray-50 border border-gray-200 p-3 text-left text-xs text-gray-600 space-y-1">
+        <div id="checkout-terms" className="mt-2 rounded-[10px] bg-[#F4F7F6] border border-[#E4EAE8] p-3 text-left text-xs text-[#4A5A57] space-y-1">
           <ul className="list-disc pl-4 space-y-1">
             {lines.map((line) => <li key={line}>{line}</li>)}
           </ul>
@@ -112,12 +112,12 @@ export const OrderSummary: React.FC<OrderSummaryProps> = ({
   currency,
   isSubmitting,
   onSubmit,
-  buttonColor = '#0f172a',
-  accentColor = '#f97316',
+  buttonColor = '#0F5C55',
+  accentColor = '#0F5C55',
   textColor,
   buttonShape = 'rounded',
   buttonSize = 'md',
-  submitLabel = 'Place Order',
+  submitLabel = 'Place order',
   showSummary = true,
   paymentMethods,
   onSelectMethod,
@@ -147,37 +147,37 @@ export const OrderSummary: React.FC<OrderSummaryProps> = ({
       : [{ method: 'cod', label: submitLabel }];
 
   return (
-    <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-4 sm:p-6">
+    <div className="bg-white rounded-[14px] border border-[#E4EAE8] p-4 sm:p-6">
       {isWide && product?.imageUrl && (
         <div className="flex items-center gap-3 mb-4" data-testid="summary-product">
-          <img src={product.imageUrl} alt="" width={64} height={64} loading="lazy" decoding="async" className="w-16 h-16 rounded-lg border border-gray-200 object-cover flex-none" />
-          <p className="font-semibold text-gray-900 min-w-0">{product.name}</p>
+          <img src={product.imageUrl} alt="" width={64} height={64} loading="lazy" decoding="async" className="w-16 h-16 rounded-[10px] border border-[#E4EAE8] object-cover flex-none" />
+          <p className="font-medium text-[#14211F] min-w-0">{product.name}</p>
         </div>
       )}
       {showSummary && (
         <>
-      <h2 className="text-lg font-semibold text-gray-900 mb-4" style={textColor ? { color: textColor } : undefined}>Order summary</h2>
+      <h2 className="text-base font-medium text-[#14211F] mb-4" style={textColor ? { color: textColor } : undefined}>Order summary</h2>
 
       <div className="space-y-3 mb-6">
         {selectedPackage && (
-          <div className="pb-3 border-b border-gray-200">
+          <div className="pb-3 border-b border-[#E4EAE8]">
             <div className="flex justify-between items-start gap-3">
               <div>
-                <p className="font-medium text-gray-900">{selectedPackage.name}</p>
-                <p className="text-sm text-gray-600">Qty: {selectedPackage.quantity}</p>
+                <p className="font-medium text-[#14211F]">{selectedPackage.name}</p>
+                <p className="text-sm text-[#4A5A57]">Qty: {selectedPackage.quantity}</p>
               </div>
               <div className="text-right">
                 {hasDiscount ? (
                   <>
-                    <p className="text-sm text-gray-500 line-through">
+                    <p className="text-sm text-[#4A5A57] line-through">
                       {formatMoney(packageOriginalPrice, currency)}
                     </p>
-                    <p className="font-semibold text-green-600" style={priceColor ? { color: priceColor } : undefined}>
+                    <p className="font-semibold text-[#14211F]" style={priceColor ? { color: priceColor } : undefined}>
                       {formatMoney(packageFinalPrice, currency)}
                     </p>
                   </>
                 ) : (
-                  <p className="font-semibold text-gray-900" style={priceColor ? { color: priceColor } : undefined}>
+                  <p className="font-semibold text-[#14211F]" style={priceColor ? { color: priceColor } : undefined}>
                     {formatMoney(packageFinalPrice, currency)}
                   </p>
                 )}
@@ -185,12 +185,12 @@ export const OrderSummary: React.FC<OrderSummaryProps> = ({
             </div>
             {hasDiscount && (
               <div className="flex justify-between items-center mt-2 text-sm">
-                <span className="text-green-600 font-medium">
+                <span className="text-[#4A5A57] font-medium">
                   {selectedPackage.discountType === 'percentage'
                     ? `Discount (${selectedPackage.discountValue}%)`
                     : 'Discount'}
                 </span>
-                <span className="text-green-600 font-medium">
+                <span className="text-[#4A5A57] font-medium">
                   - {formatMoney(packageDiscount, currency)}
                 </span>
               </div>
@@ -199,14 +199,14 @@ export const OrderSummary: React.FC<OrderSummaryProps> = ({
         )}
 
         {selectedAddons.length > 0 && (
-          <div className="space-y-2 pb-3 border-b border-gray-200">
+          <div className="space-y-2 pb-3 border-b border-[#E4EAE8]">
             {selectedAddons.map((addon) => (
               <div key={addon.id} className="flex justify-between items-start gap-3">
                 <div>
-                  <p className="text-sm font-medium text-gray-900">{addon.name}</p>
-                  <p className="text-xs text-gray-600">Qty: {addon.items?.quantity ?? 1}</p>
+                  <p className="text-sm font-medium text-[#14211F]">{addon.name}</p>
+                  <p className="text-xs text-[#4A5A57]">Qty: {addon.items?.quantity ?? 1}</p>
                 </div>
-                <p className="text-sm font-semibold text-gray-900" style={priceColor ? { color: priceColor } : undefined}>
+                <p className="text-sm font-semibold text-[#14211F]" style={priceColor ? { color: priceColor } : undefined}>
                   {formatMoney(addon.price, currency)}
                 </p>
               </div>
@@ -215,9 +215,9 @@ export const OrderSummary: React.FC<OrderSummaryProps> = ({
         )}
       </div>
 
-      <div className="flex justify-between items-center mb-6 pt-3 border-t-2 border-gray-300">
-        <span className="text-lg font-semibold text-gray-900" style={textColor ? { color: textColor } : undefined}>Total</span>
-        <span className="text-2xl font-bold" style={{ color: priceColor || accentColor }} data-testid="order-total">
+      <div className="flex justify-between items-center mb-6 pt-3 border-t border-[#E4EAE8]">
+        <span className="text-base font-medium text-[#14211F]" style={textColor ? { color: textColor } : undefined}>Total</span>
+        <span className="text-xl font-semibold" style={{ color: priceColor || accentColor }} data-testid="order-total">
           {formatMoney(total, currency)}
         </span>
       </div>
@@ -225,8 +225,8 @@ export const OrderSummary: React.FC<OrderSummaryProps> = ({
       )}
 
       {showRefundPolicy && (
-        <div className="mb-4 rounded-lg border border-gray-200 bg-gray-50 p-3">
-          <p className="text-xs text-gray-600">
+        <div className="mb-4 rounded-[10px] border border-[#E4EAE8] bg-[#F4F7F6] p-3">
+          <p className="text-xs text-[#4A5A57]">
             Your payment is processed securely online. Orders are refundable in line with
             our refund policy.
           </p>
@@ -234,7 +234,7 @@ export const OrderSummary: React.FC<OrderSummaryProps> = ({
       )}
 
       {submitError && (
-        <p role="alert" className="mb-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-medium text-red-700">
+        <p role="alert" className="mb-3 rounded-[10px] border border-red-200 bg-red-50 px-3 py-2 text-sm font-medium text-red-700">
           {submitError}
         </p>
       )}
@@ -243,10 +243,10 @@ export const OrderSummary: React.FC<OrderSummaryProps> = ({
         {buttons.map((opt, i) => (
           <React.Fragment key={opt.method}>
             {i > 0 && (
-              <div className="flex items-center gap-3 text-xs text-gray-400">
-                <span className="h-px flex-1 bg-gray-200" />
+              <div className="flex items-center gap-3 text-xs text-[#4A5A57]">
+                <span className="h-px flex-1 bg-[#E4EAE8]" />
                 or
-                <span className="h-px flex-1 bg-gray-200" />
+                <span className="h-px flex-1 bg-[#E4EAE8]" />
               </div>
             )}
             <Button
@@ -263,7 +263,7 @@ export const OrderSummary: React.FC<OrderSummaryProps> = ({
               isLoading={isSubmitting}
               // The first/primary method uses the filled brand colour; secondary
               // methods render as outline so the pair reads as one choice.
-              className={`w-full font-semibold px-6 transition-colors disabled:cursor-not-allowed ${!selectedPackage ? 'opacity-60' : ''} ${SHAPE_CLASS[buttonShape]} ${SIZE_CLASS[buttonSize]} ${i === 0 ? 'text-white' : 'border-2 bg-white'}`}
+              className={`w-full font-semibold px-6 focus:ring-[#86948F] transition-colors disabled:cursor-not-allowed ${!selectedPackage ? 'opacity-60' : ''} ${SHAPE_CLASS[buttonShape]} ${SIZE_CLASS[buttonSize]} ${i === 0 ? 'text-white' : 'border-2 bg-white'}`}
               style={i === 0 ? { backgroundColor: buttonColor } : { borderColor: buttonColor, color: buttonColor }}
             >
               {isSubmitting ? 'Placing your order.' : opt.label}

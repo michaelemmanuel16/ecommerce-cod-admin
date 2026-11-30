@@ -33,7 +33,7 @@ export const PackageSelector: React.FC<PackageSelectorProps> = ({
   const anyEdgeTag = packages.some((p) => (p.showHighlight && p.highlightText) || p.isPopular);
   return (
     <div className="space-y-4">
-      <h2 id={headingId} className="text-lg font-semibold text-gray-900" style={textColor ? { color: textColor } : undefined}>Choose your package</h2>
+      <h2 id={headingId} className="text-base font-medium text-[#14211F]" style={textColor ? { color: textColor } : undefined}>Choose your package</h2>
       <div role="radiogroup" aria-labelledby={headingId} className={cn('flex flex-col', anyEdgeTag ? 'gap-3.5' : 'gap-2')}>
         {packages.map((pkg) => {
           const isSelected = selectedPackageId === pkg.id;
@@ -48,17 +48,17 @@ export const PackageSelector: React.FC<PackageSelectorProps> = ({
             aria-checked={isSelected}
             onClick={() => onSelectPackage(pkg.id)}
             className={cn(
-              'w-full min-h-[68px] px-3.5 py-2 rounded-xl border-2 transition-all text-left relative flex items-center gap-3',
+              'w-full min-h-[68px] px-3.5 py-2 rounded-[14px] border-2 transition-colors text-left relative flex items-center gap-3',
               isSelected
-                ? 'border-[#0f172a] bg-gray-50'
-                : 'border-gray-200 hover:border-gray-300 bg-white'
+                ? 'border-[#0F5C55] bg-[#E3F1EE]'
+                : 'border-[#E4EAE8] hover:border-[#86948F] bg-white'
             )}
             style={isSelected && primaryColor ? { borderColor: primaryColor } : undefined}
           >
             {edgeTag && (
               <span
                 data-testid="package-edge-tag"
-                className="absolute -top-2.5 left-[42px] px-2 py-0.5 bg-[#f97316] text-white text-xs font-medium rounded whitespace-nowrap"
+                className="absolute -top-2.5 left-[42px] px-2 py-0.5 bg-[#0F5C55] text-white text-xs font-medium rounded-md whitespace-nowrap"
                 style={accentColor ? { backgroundColor: accentColor } : undefined}
               >
                 {edgeTag}
@@ -70,8 +70,8 @@ export const PackageSelector: React.FC<PackageSelectorProps> = ({
               className={cn(
                 'w-5 h-5 rounded-full border-2 flex items-center justify-center flex-shrink-0',
                 isSelected
-                  ? 'border-[#0f172a] bg-[#0f172a]'
-                  : 'border-gray-300'
+                  ? 'border-[#0F5C55] bg-[#0F5C55]'
+                  : 'border-[#86948F]'
               )}
               style={isSelected && primaryColor ? { borderColor: primaryColor, backgroundColor: primaryColor } : undefined}
             >
@@ -82,25 +82,25 @@ export const PackageSelector: React.FC<PackageSelectorProps> = ({
 
             {/* Name and quantity */}
             <div className="flex-1 min-w-0">
-              <h3 className="font-semibold text-gray-900" style={textColor ? { color: textColor } : undefined}>{pkg.name}</h3>
-              <p className="text-sm text-gray-600">Qty {pkg.quantity}</p>
+              <h3 className="font-medium text-[#14211F]" style={textColor ? { color: textColor } : undefined}>{pkg.name}</h3>
+              <p className="text-sm text-[#4A5A57]">Qty {pkg.quantity}</p>
             </div>
 
             {/* Prices */}
             <div className="flex-none flex flex-col items-end text-right">
               {hasDiscount && (
-                <p className="text-xs leading-[14px] text-gray-500 line-through">
+                <p className="text-xs leading-[14px] text-[#4A5A57] line-through">
                   {formatMoney(pkg.originalPrice!, currency)}
                 </p>
               )}
               <p
-                className={cn('text-lg font-bold leading-6', hasDiscount ? 'text-green-600' : 'text-gray-900')}
+                className="text-base font-semibold leading-6 text-[#14211F]"
                 style={priceColor ? { color: priceColor } : undefined}
               >
                 {formatMoney(pkg.price, currency)}
               </p>
               {saveLabel && (
-                <span className="mt-0.5 px-2 text-xs leading-4 bg-green-100 text-green-700 font-semibold rounded" data-testid="package-saving">
+                <span className="mt-0.5 text-xs leading-4 text-[#4A5A57] font-medium" data-testid="package-saving">
                   {saveLabel}
                 </span>
               )}

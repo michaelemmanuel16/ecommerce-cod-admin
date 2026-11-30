@@ -17,11 +17,11 @@ export const PublicScreen: React.FC<PublicScreenProps> = ({ design, embedded, ch
   const { background } = screenColors(design);
   return (
     <div
-      className={embedded ? 'w-full py-6 px-4' : 'min-h-screen bg-gray-50 flex items-center justify-center py-8 px-4'}
+      className={embedded ? 'w-full py-6 px-4' : 'min-h-screen bg-[#F4F7F6] flex items-center justify-center py-8 px-4'}
       data-testid="public-form-root"
-      style={{ colorScheme: 'light', ...(background ? { backgroundColor: background } : {}) }}
+      style={{ colorScheme: 'light', ...(embedded ? {} : { fontFamily: "'Plus Jakarta Sans', system-ui, sans-serif" }), ...(background ? { backgroundColor: background } : {}) }}
     >
-      <div className="w-full max-w-md bg-white rounded-2xl shadow-sm border border-gray-200 p-6 text-center">{children}</div>
+      <div className="w-full max-w-md bg-white rounded-[14px] border border-[#E4EAE8] p-6 text-center">{children}</div>
     </div>
   );
 };
@@ -38,9 +38,9 @@ export const SupportLine: React.FC<{ supportWhatsapp?: string | null; color?: st
   const href = whatsappUrl(supportWhatsapp);
   if (!href) return null;
   return (
-    <p className="text-sm text-gray-600 mt-6">
+    <p className="text-sm text-[#4A5A57] mt-6">
       {lead}{' '}
-      <a href={href} className="font-semibold underline" style={color ? { color } : undefined}>
+      <a href={href} className="font-medium underline" style={color ? { color } : undefined}>
         Message us on WhatsApp
       </a>
     </p>
