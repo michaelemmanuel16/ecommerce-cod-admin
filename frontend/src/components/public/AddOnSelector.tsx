@@ -3,6 +3,7 @@ import { ChevronDown } from 'lucide-react';
 import { PublicCheckoutForm } from '../../services/public-orders.service';
 import { cn } from '../../utils/cn';
 import { formatMoney } from '../../utils/money';
+import { selectedTint } from './PackageSelector';
 
 type Upsell = PublicCheckoutForm['upsells'][number];
 
@@ -12,6 +13,7 @@ interface AddOnSelectorProps {
   currency: string;
   onToggleAddon: (addonId: number) => void;
   priceColor?: string;
+  primaryColor?: string;
 }
 
 export const AddOnSelector: React.FC<AddOnSelectorProps> = ({
@@ -20,6 +22,7 @@ export const AddOnSelector: React.FC<AddOnSelectorProps> = ({
   currency,
   onToggleAddon,
   priceColor,
+  primaryColor,
 }) => {
   const hasExpandableContent = (addon: Upsell) => {
     return !!(addon.description || addon.imageUrl);
@@ -63,6 +66,7 @@ export const AddOnSelector: React.FC<AddOnSelectorProps> = ({
                   ? 'border-[#0F5C55] bg-[#E3F1EE]'
                   : 'border-[#E4EAE8] bg-white'
               )}
+              style={isSelected && primaryColor ? { borderColor: primaryColor, backgroundColor: selectedTint(primaryColor) } : undefined}
             >
               <div className="min-h-[52px] px-3.5 py-2 flex items-center justify-between">
                 {/* Checkbox — only toggles selection */}
@@ -78,6 +82,7 @@ export const AddOnSelector: React.FC<AddOnSelectorProps> = ({
                       ? 'bg-[#0F5C55] border-[#0F5C55]'
                       : 'border-[#86948F]'
                   )}
+                  style={isSelected && primaryColor ? { borderColor: primaryColor, backgroundColor: primaryColor } : undefined}
                 >
                   {isSelected && (
                     <svg

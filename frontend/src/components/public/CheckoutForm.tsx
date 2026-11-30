@@ -464,6 +464,7 @@ export const CheckoutForm: React.FC<CheckoutFormProps> = ({ formData, onSubmit, 
         currency={formData.currency}
         onToggleAddon={toggleAddon}
         priceColor={priceColor}
+        primaryColor={primaryColor}
       />
     </div>
   );

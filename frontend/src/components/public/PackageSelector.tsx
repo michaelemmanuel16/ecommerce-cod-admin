@@ -5,6 +5,9 @@ import { cn } from '../../utils/cn';
 import { formatMoney } from '../../utils/money';
 import { packageSaving } from '../../lib/packagePricing';
 
+/** The form's own colour at 8% as the selected row's background. Anything but a #rrggbb colour keeps the default tint. */
+export const selectedTint = (color: string): string | undefined => (/^#[0-9a-f]{6}$/i.test(color) ? `${color}14` : undefined);
+
 type ProductPackage = PublicCheckoutForm['packages'][number];
 
 interface PackageSelectorProps {
@@ -53,7 +56,7 @@ export const PackageSelector: React.FC<PackageSelectorProps> = ({
                 ? 'border-[#0F5C55] bg-[#E3F1EE]'
                 : 'border-[#E4EAE8] hover:border-[#86948F] bg-white'
             )}
-            style={isSelected && primaryColor ? { borderColor: primaryColor } : undefined}
+            style={isSelected && primaryColor ? { borderColor: primaryColor, backgroundColor: selectedTint(primaryColor) } : undefined}
           >
             {edgeTag && (
               <span
