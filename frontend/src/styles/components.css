@@ -115,6 +115,14 @@
 .v2 .fl label{display:block;font-weight:500;font-size:13px;margin-bottom:4px}
 .v2 .fl .opt{font-weight:500;color:var(--ink-3)}
 .v2 .fl input:not([type=checkbox]):not([type=file]),.v2 .fl select,.v2 .fl textarea{width:100%;font:500 14px "Plus Jakarta Sans",system-ui,sans-serif;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:8px 12px}
+.v2 .fl .selwrap{position:relative}
+.v2 .fl .selwrap select{padding-left:32px}
+/* the status dot inside a select: same colours as the dot of a status Tag */
+.v2 .sdot{position:absolute;left:12px;top:50%;width:8px;height:8px;margin-top:-4px;border-radius:50%;background:var(--ink-3);pointer-events:none}
+.v2 .sdot.ok{background:var(--mint)}
+.v2 .sdot.warn{background:var(--gold)}
+.v2 .sdot.bad{background:var(--coral)}
+.v2 .sdot.v{background:var(--violet)}
 .v2 .fl .hint,.v2 .hint{font-size:13px;color:var(--ink-3);margin-top:4px}
 .v2 .hint.warn{color:var(--warn-ink)}
 /* new: error state for Input and Select */

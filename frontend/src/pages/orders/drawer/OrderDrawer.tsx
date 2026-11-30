@@ -11,7 +11,7 @@ import { useAuthStore } from '../../../stores/authStore';
 import { CallOutcome } from '../../../types';
 import { ORDER_STATUS_LABELS } from '../../../utils/orderStatus';
 import { formatCurrency } from '../../../utils/format';
-import { orderNumber } from '../model';
+import { orderNumber, STATUS_TONE } from '../model';
 import { declineReasonLabel, failureReasonLabel } from '../reasons';
 import { useFilterOptions } from '../useFilterOptions';
 import { RunDialog } from '../../workflows/RunDialog';
@@ -219,6 +219,7 @@ export function OrderDrawer({ id, onClose }: OrderDrawerProps) {
               <div className="fg">
                 <Select
                   label="Order status"
+                  lead={<span className={`sdot ${STATUS_TONE[order.status]}`} aria-hidden="true" />}
                   value={order.status}
                   disabled={!can('orders', 'update') || !!edit}
                   onChange={(e) => {
