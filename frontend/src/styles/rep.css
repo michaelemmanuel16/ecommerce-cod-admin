@@ -374,7 +374,7 @@
 
 .v2 .rep-shell .tier .next {
   border-color: var(--pine);
-  box-shadow: 0 0 0 3px var(--pine-soft);
+  background: var(--pine-soft);
 }
 
 .v2 .rep-shell .tkpis {

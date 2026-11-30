@@ -88,7 +88,7 @@
 .v2 .wf .trg{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
 .v2 .wf .trg button{border:1px solid var(--line);border-radius:var(--r-lg);padding:13px;text-align:left;display:flex;gap:11px;align-items:flex-start;background:var(--card);color:inherit;font:inherit;cursor:pointer}
 .v2 .wf .trg button:hover{background:var(--hover)}
-.v2 .wf .trg button.on{border-color:var(--pine);box-shadow:0 0 0 3px var(--pine-soft);background:var(--pine-soft)}
+.v2 .wf .trg button.on{border-color:var(--pine);background:var(--pine-soft)}
 .v2 .wf .trg button:focus-visible{outline:2px solid var(--pine);outline-offset:2px}
 .v2 .wf .trg b{display:block;font-size:14px}
 .v2 .wf .trg small{color:var(--ink-2);font-size:13px}

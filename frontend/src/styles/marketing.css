@@ -15,8 +15,8 @@
 .v2 .mkt .dlt{flex-wrap:wrap}
 
 .v2 .conn{display:inline-flex;align-items:center;gap:8px;padding:9px 14px;border-radius:var(--r);border:1px solid var(--line);background:var(--card);font-weight:500}
-.v2 .conn i{width:8px;height:8px;border-radius:50%;background:var(--mint);box-shadow:0 0 0 3px var(--mint-soft)}
-.v2 .conn i.off{background:var(--gold);box-shadow:0 0 0 3px var(--gold-soft)}
+.v2 .conn i{width:8px;height:8px;border-radius:50%;background:var(--mint)}
+.v2 .conn i.off{background:var(--gold)}
 .v2 .conn small{color:var(--ink-3);font-weight:500}
 
 /* funnel strip */

@@ -65,7 +65,7 @@
 .v2 .usage .usagenote{display:block;margin-top:8px}
 .v2 .plans{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;padding:16px 20px 20px}
 .v2 .pl{border:1px solid var(--line);border-radius:var(--r-lg);padding:16px;display:flex;flex-direction:column;gap:10px}
-.v2 .pl.cur{border-color:var(--pine);box-shadow:0 0 0 3px var(--pine-soft)}
+.v2 .pl.cur{border-color:var(--pine);background:var(--hover)}
 .v2 .pl h4{font-family:"Bricolage Grotesque";font-size:16px;display:flex;justify-content:space-between;align-items:center}
 .v2 .pl .pr{font:600 28px "Bricolage Grotesque"}
 .v2 .pl .pr small{font:500 13px "Plus Jakarta Sans";color:var(--ink-3)}
