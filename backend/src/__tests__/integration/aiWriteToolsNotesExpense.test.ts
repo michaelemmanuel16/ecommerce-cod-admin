@@ -95,6 +95,14 @@ describe('comment_add', () => {
     expect(await commentsOn()).toBe(before + 1);
   });
 
+  it('the preview names the people a mention notifies (the notice carries the comment text)', async () => {
+    const admin = await prismaBase.user.findUniqueOrThrow({ where: { id: personId }, select: { firstName: true, lastName: true } });
+    const name = `${admin.firstName} ${admin.lastName}`.trim();
+    const { preview } = await proposeAs(keeper, 'comment_add', { ...input(), mentionIds: [personId] });
+    expect(preview.summary).toContain(`It notifies ${name}.`);
+    expect(preview.after).toMatchObject({ Notifies: name });
+  });
+
   it('a record that is gone since the proposal fails it with "This changed. Review again."', async () => {
     const order = await prismaBase.order.create({ data: { tenantId: pair.a.id, customerId: pair.a.ids.customer, status: 'confirmed', subtotal: 5, shippingCost: 0, totalAmount: 5, codAmount: 5 } as never });
     const { actionId } = await proposeAs(keeper, 'comment_add', { subjectType: 'order', subjectId: order.id, body: 'x' });

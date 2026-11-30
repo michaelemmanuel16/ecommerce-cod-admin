@@ -90,13 +90,19 @@ async function canSee(type: NoteSubjectType, id: number, person: { id: number; r
 
 /** Mentioned people must be active people of this business who can see the subject: the notification carries the comment text. */
 async function activeMentionIds(type: NoteSubjectType, subjectId: number, ids: number[]): Promise<number[]> {
+  await mentionedNames(type, subjectId, ids);
+  return ids;
+}
+
+/** The names of the people a comment would mention, after the same check as a real comment (the AI comment preview shows them). */
+export async function mentionedNames(type: NoteSubjectType, subjectId: number, ids: number[]): Promise<string[]> {
   if (ids.length === 0) return [];
   const found = await prisma.user.findMany({ where: { id: { in: ids }, isActive: true, ...HUMAN_USERS_WHERE }, select: { id: true, role: true, firstName: true, lastName: true } });
   if (found.length !== ids.length) throw new AppError('You can mention only active people of this business', 400);
   const visible = new Set((await filterVisible(type, subjectId, found)).map((p) => p.id));
   const blocked = found.find((p) => !visible.has(p.id));
   if (blocked) throw new AppError(`${`${blocked.firstName} ${blocked.lastName}`.trim()} cannot see this ${type}`, 400);
-  return ids;
+  return found.map((p) => `${p.firstName} ${p.lastName}`.trim() || `person ${p.id}`);
 }
 
 /** GET mentionable: the active people of this business who can open the subject, so the mention picker never lists someone the API would refuse. Never the caller. */

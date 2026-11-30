@@ -2,7 +2,8 @@ import { z } from 'zod';
 import { defineTool, registerToolDef, ToolContext } from './registry';
 import { NOTE_SUBJECT_TYPES, assertSubjectVisible } from '../services/inbox/subjectAccess';
 import { assertAssignable, assertDueAtValid, createReminder } from '../services/reminderService';
-import { COMMENT_MAX_LENGTH, addComment } from '../services/threadService';
+import { andList } from './previewText';
+import { COMMENT_MAX_LENGTH, addComment, mentionedNames } from '../services/threadService';
 import { AppError } from '../middleware/errorHandler';
 import { getStoreTimeZone } from '../services/kpi/dates';
 import { idField, requesterOf } from './shared';
@@ -84,10 +85,12 @@ registerToolDef(defineTool({
   preview: async (input, ctx) => {
     if (input.body.trim().length === 0) throw new AppError('Write a comment', 400);
     await assertSubjectVisible(input.subjectType, input.subjectId, requesterOf(ctx));
+    // The confirmer sees who gets a notice (the notice carries the comment text)
+    const notified = await mentionedNames(input.subjectType, input.subjectId, [...new Set(input.mentionIds ?? [])]);
     return {
       summary: `Add a comment on ${input.subjectType} ${input.subjectId}: "${input.body.length > 120 ? `${input.body.slice(0, 120)}...` : input.body}"` +
-        (input.mentionIds?.length ? ` It notifies ${input.mentionIds.length === 1 ? '1 person' : `${input.mentionIds.length} people`}.` : ''),
-      after: { comment: input.body },
+        (notified.length ? ` It notifies ${andList(notified)}.` : ''),
+      after: notified.length ? { comment: input.body, notifies: notified } : { comment: input.body },
     };
   },
   staleKey: async (input, ctx) => ({
