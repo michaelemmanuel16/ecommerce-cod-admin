@@ -47,6 +47,12 @@ export async function setRoleTools(actor: Requester, roleId: number, tools: stri
   const missing = missingReadTools(unique);
   if (missing.length) throw new AppError(`Needs ${missing.join(' and ')}`, 400, 'TOOL_NEEDS_READ');
   const { before, after } = await saveGrid(roleId, role.grid, applySwitches(role.grid, unique));
+  // A switch turned off also leaves the Needs confirm list, so no key outlives its tool
+  const keptFree = role.confirmFreeTools.filter((k) => unique.includes(k));
+  if (keptFree.length !== role.confirmFreeTools.length) {
+    await prisma.role.update({ where: { id: roleId }, data: { confirmFreeTools: keptFree } });
+    await invalidateAccess(roleId);
+  }
   const holders = await liveHolders(roleId);
   return { role: await roleViewLocked({ ...role, permissions: after }, holders, role.matrix), before: switchesOn(before) };
 }
@@ -57,7 +63,7 @@ export async function setRoleTools(actor: Requester, roleId: number, tools: stri
  * Legacy list is set in code). Clears cached access, so the next call of a key sees it. Returns the list before and after (audit row).
  */
 export async function setConfirmFree(actor: Requester, roleId: number, keys: string[]) {
-  const role = await findRole(roleId);
+  const role = await findRoleWithGrid(roleId);
   assertEditable(actor, role, 'switches');
   // An Admin agent always proposes and the owner confirms in chat (R5), so its role has no list.
   if (isAdminAgentRole(role)) throw new AppError('An Admin agent role has no Needs confirm switches.', 400, 'ADMIN_ROLE_LOCKED');
@@ -67,6 +73,10 @@ export async function setConfirmFree(actor: Requester, roleId: number, keys: str
   const locked = await lockedSwitchKeys();
   const lockedHit = unique.filter((k) => locked.has(k));
   if (lockedHit.length) throw new AppError(`Needs confirm cannot be turned off for: ${lockedHit.join(', ')}`, 400, 'LOCKED_TOOL');
+  // A switch the role does not hold cannot be listed (no ghost keys)
+  const held = new Set(switchesOn(role.grid));
+  const notHeld = unique.filter((k) => !held.has(k));
+  if (notHeld.length) throw new AppError(`The role does not have this tool turned on: ${notHeld.join(', ')}`, 400, 'TOOL_NOT_HELD');
   const current = await prisma.role.findFirstOrThrow({ where: { id: roleId }, select: { confirmFreeTools: true } });
   await prisma.role.update({ where: { id: roleId }, data: { confirmFreeTools: unique } });
   await invalidateAccess(roleId);
