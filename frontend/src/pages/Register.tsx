@@ -1,12 +1,12 @@
 import React, { useEffect } from 'react';
-import { useForm } from 'react-hook-form';
+import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useNavigate, Link, useSearchParams } from 'react-router-dom';
 import { useAuthStore } from '../stores/authStore';
-import { Input } from '../components/ui/Input';
-import { Button } from '../components/ui/Button';
-import { Card } from '../components/ui/Card';
+import { Button, Input } from '../components/ui-v2';
+import { PasswordInput } from '../components/auth/PasswordInput';
+import { AuthLayout } from '../components/auth/AuthLayout';
 import toast from 'react-hot-toast';
 
 // Only these self-serve tiers route to Paystack after signup.
@@ -33,7 +33,7 @@ export const Register: React.FC = () => {
   const selectedPlan = searchParams.get('plan')?.toLowerCase();
   const { registerTenant, isLoading } = useAuthStore();
   const {
-    register,
+    control,
     handleSubmit,
     formState: { errors },
   } = useForm<RegisterFormData>({
@@ -66,57 +66,50 @@ export const Register: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-50 py-12 px-4">
-      <div className="max-w-md w-full">
-        <div className="text-center mb-8">
-          <h1 className="text-3xl font-bold text-gray-900">COD Admin</h1>
-          <p className="text-gray-600 mt-2">Create your company account</p>
-        </div>
-        <Card>
-          <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-            <Input
-              label="Company Name"
-              {...register('companyName')}
-              error={errors.companyName?.message}
-              placeholder="Acme Deliveries Ltd."
-            />
-            <Input
-              label="Your Full Name"
-              {...register('adminName')}
-              error={errors.adminName?.message}
-              placeholder="Jane Doe"
-            />
-            <Input
-              label="Email"
-              type="email"
-              {...register('adminEmail')}
-              error={errors.adminEmail?.message}
-              placeholder="jane@acme.com"
-            />
-            <Input
+    <AuthLayout title="Create your company account">
+      <form onSubmit={handleSubmit(onSubmit)}>
+        {/* The v2 fields do not take a ref, so each one is a Controller (value and onChange) */}
+        <Controller
+          name="companyName"
+          control={control}
+          render={({ field: { ref: _ref, ...field } }) => (
+            <Input label="Company name" {...field} error={errors.companyName?.message} placeholder="Acme Deliveries Ltd." />
+          )}
+        />
+        <Controller
+          name="adminName"
+          control={control}
+          render={({ field: { ref: _ref, ...field } }) => (
+            <Input label="Your full name" {...field} error={errors.adminName?.message} placeholder="Jane Doe" />
+          )}
+        />
+        <Controller
+          name="adminEmail"
+          control={control}
+          render={({ field: { ref: _ref, ...field } }) => (
+            <Input label="Email" type="email" autoComplete="email" {...field} error={errors.adminEmail?.message} placeholder="jane@acme.com" />
+          )}
+        />
+        <Controller
+          name="adminPassword"
+          control={control}
+          render={({ field: { ref: _ref, ...field } }) => (
+            <PasswordInput
               label="Password"
-              type="password"
-              {...register('adminPassword')}
+              autoComplete="new-password"
+              {...field}
               error={errors.adminPassword?.message}
               placeholder="Min 8 chars: upper, lower, number, special"
             />
-            <Button
-              type="submit"
-              variant="primary"
-              className="w-full"
-              isLoading={isLoading}
-            >
-              Create Account
-            </Button>
-          </form>
-          <p className="text-center text-sm text-gray-600 mt-4">
-            Already have an account?{' '}
-            <Link to="/login" className="text-blue-600 hover:underline">
-              Sign in
-            </Link>
-          </p>
-        </Card>
-      </div>
-    </div>
+          )}
+        />
+        <Button type="submit" variant="primary" disabled={isLoading}>
+          {isLoading ? 'Creating account…' : 'Create account'}
+        </Button>
+      </form>
+      <p className="authfoot">
+        Already have an account? <Link to="/login">Sign in</Link>
+      </p>
+    </AuthLayout>
   );
 };
