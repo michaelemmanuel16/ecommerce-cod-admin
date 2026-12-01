@@ -211,6 +211,16 @@ describe('write paths store E.164', () => {
   });
 });
 
+describe('customer update: normalise on touch', () => {
+  it('the same phone typed in local form, when +233 is stored, passes and stores the normalised value', async () => {
+    const n = num(0);
+    const c = await prismaBase.customer.create({ data: { firstName: 'Same', lastName: 'Phone', phoneNumber: n.e164, address: 'x', state: 'x', area: 'x', tenantId } });
+    const updated = await inTenant(() => customerService.updateCustomer(String(c.id), { phoneNumber: n.local }));
+    expect(updated.phoneNumber).toBe(n.e164);
+    expect((await prismaBase.customer.findUnique({ where: { id: c.id } }))!.phoneNumber).toBe(n.e164);
+  });
+});
+
 describe('lookups find both formats', () => {
   it('customer search, order search and find-by-phone', async () => {
     const p = num(1).local.replace(/^0245/, '0250');

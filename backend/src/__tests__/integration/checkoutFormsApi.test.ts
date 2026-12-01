@@ -442,6 +442,22 @@ describe('tracking', () => {
     expect((await request(app).get(`/api/checkout-forms/${id}`).set(bearer(ownerA))).body.form.trackingEnabled).toBe(true);
   });
 
+  it('every form response the editor reads carries trackingEnabled as a boolean: create, update, clone, restore, get', async () => {
+    const made = await create(formBody({}));
+    const id = made.body.form.id;
+    expect(typeof made.body.form.trackingEnabled).toBe('boolean');
+    expect(typeof (await put(id, { name: 'Renamed' })).body.form.trackingEnabled).toBe('boolean');
+    expect(typeof (await request(app).get(`/api/checkout-forms/${id}`).set(bearer(ownerA))).body.form.trackingEnabled).toBe('boolean');
+    const cloned = await request(app).post(`/api/checkout-forms/${id}/clone`).set(bearer(ownerA));
+    expect(cloned.status).toBe(201);
+    expect(typeof cloned.body.form.trackingEnabled).toBe('boolean');
+    await orderFor(id);
+    await request(app).delete(`/api/checkout-forms/${id}`).set(bearer(ownerA));
+    const restored = await request(app).post(`/api/checkout-forms/${id}/restore`).set(bearer(ownerA));
+    expect(restored.status).toBe(200);
+    expect(typeof restored.body.form.trackingEnabled).toBe('boolean');
+  });
+
   it('test event: 400 without a token and a test code; with them, Meta gets the test code and its answer comes back', async () => {
     const id = (await create(formBody({ pixelConfig: { facebookPixelId: '555666777' } }))).body.form.id;
     const none = await request(app).post(`/api/checkout-forms/${id}/test-event`).set(bearer(ownerA));

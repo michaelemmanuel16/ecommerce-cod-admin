@@ -50,7 +50,11 @@ export const useConfigStore = create<ConfigState>((set, get) => ({
             // ask again shortly instead of settling on "COD Admin" and a dollar sign.
             if ((error as { response?: { status?: number } })?.response?.status === 429 && !get().loaded && retries < MAX_RETRIES) {
                 set({ isLoading: false });
-                setTimeout(() => { void get().fetchConfig(formSlug, retries + 1); }, RETRY_MS);
+                setTimeout(() => {
+                    // Signed out while waiting: the retry would ask the tenant config of nobody.
+                    if (!useAuthStore.getState().accessToken) return;
+                    void get().fetchConfig(formSlug, retries + 1);
+                }, RETRY_MS);
                 return;
             }
             set({ isLoading: false, loaded: true });

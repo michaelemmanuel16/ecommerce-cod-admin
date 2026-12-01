@@ -44,7 +44,7 @@ export const BuilderHarness: React.FC<{ options?: HarnessOptions; children: Reac
     isEditing: options.formId != null, hasOrders: false, originalProductId: null,
     allRegions: [], regions: [], setRegions: () => undefined, showErrors: false,
     formId: options.formId ?? null, productPrice: options.productPrice ?? 249,
-    paymentOptions: null, paymentOptionsFailed: false, capiTokenStored: false, savedCapi: { pixelId: '', testEventCode: '' },
+    paymentOptions: null, paymentOptionsFailed: false, capiTokenStored: false, trackingEnabled: true, savedCapi: { pixelId: '', testEventCode: '' },
     addField: () => undefined, updateField: () => undefined, deleteField: () => undefined, handleFieldDragEnd: () => undefined,
     addPackage: () => setPackages((p) => [...p, { id: -p.length - 1, name: '', price: 0, quantity: 1, isPopular: false, isDefault: p.length === 0 }]),
     updatePackage: (id, updated) =>

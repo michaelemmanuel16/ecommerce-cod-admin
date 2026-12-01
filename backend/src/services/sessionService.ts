@@ -102,7 +102,8 @@ export const sessionService = {
    * the access token carries the session id (`sid`).
    */
   async start(user: SessionUser & { tenantId: string }, meta: RequestMeta) {
-    await pruneExpiredSafe(user.id);
+    // Fire and forget: it logs its own errors and sign-in does not wait for it.
+    void pruneExpiredSafe(user.id);
     const refreshToken = generateRefreshToken(claims(user));
     const session = await prisma.userSession.create({
       data: {

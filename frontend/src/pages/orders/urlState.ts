@@ -116,7 +116,8 @@ export function writeView(view: ListView): URLSearchParams {
 const iso = (d: Date): string => d.toISOString().slice(0, 10);
 const utc = (y: number, m: number, d: number): Date => new Date(Date.UTC(y, m, d));
 
-/** "All time": a range wider than any order. It is a fixed pair, so a copied link keeps meaning every order. */
+/** "All time": a range wider than any order. It is a fixed pair, so a copied link keeps meaning every order.
+ *  It assumes there are no orders before 2000. */
 export const ALL_TIME_FROM = '2000-01-01';
 export const ALL_TIME_TO = '2099-12-31';
 const ALL_TIME = { from: ALL_TIME_FROM, to: ALL_TIME_TO };
@@ -133,6 +134,10 @@ export function presetRange(preset: Exclude<RangePreset, 'custom'>, now: Date = 
     case 'month': return { from: iso(utc(y, m, 1)), to: iso(utc(y, m + 1, 0)) };
     case 'lastMonth': return { from: iso(utc(y, m - 1, 1)), to: iso(utc(y, m, 0)) };
     case 'all': return ALL_TIME;
+    default: {
+      const unreachable: never = preset;
+      throw new Error(`Unknown date preset: ${String(unreachable)}`);
+    }
   }
 }
 

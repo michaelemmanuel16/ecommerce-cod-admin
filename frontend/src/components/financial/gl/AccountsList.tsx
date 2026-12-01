@@ -25,7 +25,9 @@ interface AccountsListProps {
 const GROUPS: Array<[string, string]> = [['asset', 'Assets'], ['liability', 'Liabilities'], ['equity', 'Equity'], ['revenue', 'Revenue'], ['expense', 'Expenses']];
 
 /** An inactive account that still holds money says what it holds. 5040 carries delivery fees booked before 5070 existed; the profit and loss counts it with 5070. */
-const OLD_ACCOUNT_NOTE: Record<string, string> = { '5040': 'old delivery fees, counted in Delivery fees' };
+/** The backend's GL_ACCOUNTS.DELIVERY_AGENT_COMMISSION code (backend/src/config/glAccounts.ts). The frontend has no shared copy of the GL codes. */
+const DELIVERY_AGENT_COMMISSION = '5040';
+const OLD_ACCOUNT_NOTE: Record<string, string> = { [DELIVERY_AGENT_COMMISSION]: 'old delivery fees, counted in Delivery fees' };
 
 /** The chart of accounts card: live codes and balances grouped by type, the trial balance line, and a pick that opens the ledger. */
 export const AccountsList: React.FC<AccountsListProps> = ({ selectedId, onSelectAccount, refreshKey = 0 }) => {
