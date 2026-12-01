@@ -259,6 +259,10 @@ export class DeliveryService {
     if (delivery.actualDeliveryTime) {
       throw new AppError('Delivery already completed', 400);
     }
+    // An order delivered by another path (status change, 3PL sync) has no completion here; a second cash entry would double count
+    if (delivery.order.status === 'delivered') {
+      throw new AppError('Order already delivered', 400);
+    }
 
     // Store order data before transaction
     const orderCodAmount = delivery.order.codAmount;
@@ -323,8 +327,8 @@ export class DeliveryService {
         tx,
       });
 
-      // Create transaction for COD collection
-      await tx.transaction.create({
+      // Create transaction for COD collection, only when this call moved the order to delivered
+      if (moved.changed) await tx.transaction.create({
         data: {
           orderId: delivery.orderId,
           type: 'cod_collection',

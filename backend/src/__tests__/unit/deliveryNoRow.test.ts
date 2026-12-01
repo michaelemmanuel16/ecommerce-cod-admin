@@ -61,6 +61,20 @@ describe('delivery with no row yet', () => {
       data: expect.objectContaining({ proofImageUrl: `${R2}/proof/a.jpg` }),
     }));
     expect(mockedTransition).toHaveBeenCalledWith(7, 'delivered', expect.anything(), expect.objectContaining({ tx }));
+    expect(tx.transaction.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses an order that is already delivered and writes nothing', async () => {
+    (prismaMock.order.findUnique as any).mockResolvedValueOnce({ ...order, status: 'delivered' });
+    await expect(service.completeDelivery('-7', data, '2', { id: 2, role: 'delivery_agent' })).rejects.toMatchObject({ statusCode: 400 });
+    expect(tx.delivery.upsert).not.toHaveBeenCalled();
+    expect(tx.transaction.create).not.toHaveBeenCalled();
+  });
+
+  it('adds no second cash entry when the move changed nothing', async () => {
+    mockedTransition.mockResolvedValueOnce({ changed: false, gl: null, afterCommit: jest.fn() });
+    await service.completeDelivery('-7', data, '2', { id: 2, role: 'delivery_agent' });
+    expect(tx.transaction.create).not.toHaveBeenCalled();
   });
 
   it('refuses an agent who is not on the order', async () => {
