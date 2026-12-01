@@ -129,7 +129,10 @@ export function buildColumns(ctx: ColumnContext): Column<OrderListRow>[] {
     ['amount', { key: 'amount', header: head('amount'), right: true, render: (r) => <b className="num">{formatCurrency(r.totalAmount)}</b> }],
     ['date', {
       key: 'date',
-      header: head('date', ctx.basis && ctx.basis !== 'created' ? (ctx.basis === 'closed' ? 'Closed date' : 'Delivery date') : COLUMN_LABELS.date),
+      // The shown day is computed (with fallbacks), the server sorts by order date: say so in the header
+      header: head('date', ctx.basis && ctx.basis !== 'created'
+        ? <>{ctx.basis === 'closed' ? 'Closed date' : 'Delivery date'}<small>listed by order date</small></>
+        : COLUMN_LABELS.date),
       render: (r) => <span className="mut">{ctx.basis && ctx.basis !== 'created' ? (r.closedAt ? shortDate(r.closedAt) : '—') : shortDate(r.createdAt)}</span>,
     }],
   ];
