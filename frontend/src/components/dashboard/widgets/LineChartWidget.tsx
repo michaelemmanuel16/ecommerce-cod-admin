@@ -17,7 +17,7 @@ import {
 import { LineChartConfig, WidgetProps } from '../../../config/types/dashboard';
 import { formatTooltipValue } from '../../../utils/dashboard/formatters';
 import { calculateMovingAverage } from '../../../utils/dashboard/trendCalculator';
-import { BarChart3 } from 'lucide-react';
+import { LineChart as LineChartIcon } from 'lucide-react';
 import { AXIS_LINE, AXIS_TICK, CHART_COLORS, GRID_STROKE, LEGEND_STYLE, TOOLTIP_STYLE, WidgetCard, WidgetEmpty, WidgetLoading } from './widgetKit';
 
 interface LineChartWidgetProps extends WidgetProps {
@@ -60,7 +60,7 @@ export const LineChartWidget: React.FC<LineChartWidgetProps> = ({
   if (!loading && (!data || (Array.isArray(data) && data.length === 0))) {
     return (
       <WidgetCard title={config.title}>
-        <WidgetEmpty icon={<BarChart3 />} title="No data available" height={config.height} />
+        <WidgetEmpty icon={<LineChartIcon />} title="No data available" height={config.height} />
       </WidgetCard>
     );
   }

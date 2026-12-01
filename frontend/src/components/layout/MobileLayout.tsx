@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { Outlet, NavLink, useNavigate } from 'react-router-dom';
-import { Home, Truck, Package, Menu, X, Wallet, Settings, LogOut, Zap, type LucideIcon } from 'lucide-react';
+import { Home, Truck, Package, Menu, X, Wallet, Settings, LogOut, Zap, Moon, Sun, type LucideIcon } from 'lucide-react';
 import clsx from 'clsx';
 import { useAuthStore } from '../../stores/authStore';
+import { useTheme } from '../../hooks/useTheme';
 
 const tabs = [
   { to: '/m/', icon: Home, label: 'Dashboard' },
@@ -15,6 +16,8 @@ export function MobileLayout() {
   const [moreOpen, setMoreOpen] = useState(false);
   const { user, logout } = useAuthStore();
   const navigate = useNavigate();
+  // The same switch as the desktop top bar: data-theme on <html>, saved in the same key
+  const [theme, toggleTheme] = useTheme();
 
   const handleLogout = () => {
     logout();
@@ -80,6 +83,11 @@ export function MobileLayout() {
                 icon={Settings}
                 label="Settings"
                 onClick={() => { setMoreOpen(false); navigate('/m/settings'); }}
+              />
+              <MoreItem
+                icon={theme === 'dark' ? Sun : Moon}
+                label={theme === 'dark' ? 'Light mode' : 'Dark mode'}
+                onClick={toggleTheme}
               />
               <hr />
               <MoreItem

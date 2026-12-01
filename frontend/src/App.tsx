@@ -8,7 +8,8 @@ import { Loading } from './components/ui/Loading';
 import { ToastProvider } from './components/ui-v2';
 import { UpdatePrompt } from './components/pwa/UpdatePrompt';
 import { AccessGate } from './components/shell/AccessGate';
-import { canOpenPath, isManagerUp } from './components/shell/navModel';
+import { isManagerUp } from './components/shell/navModel';
+import { MobileGate } from './components/shell/MobileGate';
 import { useConfigStore } from './stores/configStore';
 import { isPlatformDomain, platformLoginPath } from './utils/platformDomain';
 import { SaasRoute } from './components/auth/SaasRoute';
@@ -96,15 +97,6 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode; skipOnboardingCheck?
   if (!isAuthenticated) return <Navigate to="/login" />;
   if (!skipOnboardingCheck && needsOnboarding() && location.pathname !== '/onboarding') {
     return <Navigate to="/onboarding" replace />;
-  }
-  return <>{children}</>;
-};
-
-// Legacy /m pages (retired in M10-T08). They need the same access as the agent stock page, which the menu decides.
-const MobileGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { user, menu, homeRoute } = useAuthStore();
-  if (!user || !menu || !canOpenPath('/agent-inventory', menu, user.role, homeRoute)) {
-    return <Navigate to="/" replace />;
   }
   return <>{children}</>;
 };

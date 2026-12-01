@@ -203,12 +203,15 @@ describe('AnalyticsService', () => {
         ],
       }] as any);
       mocked(partnerRates).mockResolvedValue([partnerRow(3, 10, 6, 2, 1, 66.7)]);
-      prismaMock.order.groupBy.mockResolvedValue([
-        { deliveryAgentId: 3, status: 'delivered', _count: { _all: 6 } },
-        { deliveryAgentId: 3, status: 'out_for_delivery', _count: { _all: 1 } },
-        { deliveryAgentId: 3, status: 'ready_for_pickup', _count: { _all: 1 } },
-        { deliveryAgentId: 4, status: 'out_for_delivery', _count: { _all: 9 } },
-      ] as any);
+      prismaMock.order.groupBy
+        .mockResolvedValueOnce([
+          { deliveryAgentId: 3, status: 'delivered', _count: { _all: 6 } },
+          { deliveryAgentId: 3, status: 'out_for_delivery', _count: { _all: 1 } },
+          { deliveryAgentId: 3, status: 'ready_for_pickup', _count: { _all: 1 } },
+          { deliveryAgentId: 4, status: 'out_for_delivery', _count: { _all: 9 } },
+        ] as any)
+        // active orders held now, no date range
+        .mockResolvedValueOnce([{ deliveryAgentId: 3, _count: { _all: 2 } }, { deliveryAgentId: 4, _count: { _all: 9 } }] as any);
 
       const [row] = await analyticsService.getAgentPerformance();
 
@@ -225,6 +228,21 @@ describe('AnalyticsService', () => {
         totalDeliveries: 2,
       });
       expect(row).not.toHaveProperty('successRate');
+    });
+
+    it('counts active orders without the date range (orders created before the range still count)', async () => {
+      prismaMock.user.findMany.mockResolvedValue([{ id: 3, firstName: 'Agent', lastName: 'One', deliveries: [] }] as any);
+      mocked(partnerRates).mockResolvedValue([]);
+      prismaMock.order.groupBy
+        .mockResolvedValueOnce([] as any)
+        .mockResolvedValueOnce([{ deliveryAgentId: 3, _count: { _all: 2 } }] as any);
+
+      const [row] = await analyticsService.getAgentPerformance();
+
+      expect(row.active).toBe(2);
+      const activeWhere = (prismaMock.order.groupBy as any).mock.calls[1][0].where;
+      expect(activeWhere.status).toEqual({ in: ['ready_for_pickup', 'out_for_delivery'] });
+      expect(activeWhere).not.toHaveProperty('createdAt');
     });
 
     it('gives an agent with no orders in the range a null rate', async () => {

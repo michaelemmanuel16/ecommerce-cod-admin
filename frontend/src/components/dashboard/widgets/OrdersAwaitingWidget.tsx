@@ -42,7 +42,7 @@ export const OrdersAwaitingWidget: React.FC<OrdersAwaitingWidgetProps> = ({
     }
   };
 
-  const isPickup = config.title === 'Ready for Pickup';
+  const isPickup = config.dataSource === 'readyForPickup';
 
   // Handle empty state
   if (!loading && orders.length === 0) {

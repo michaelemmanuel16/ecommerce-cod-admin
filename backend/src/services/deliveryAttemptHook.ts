@@ -27,5 +27,10 @@ export async function recordDeliveryAttempt(
     },
   });
   const attempts = await tx.deliveryAttempt.count({ where: { orderId: order.id } });
-  await tx.delivery.updateMany({ where: { orderId: order.id }, data: { deliveryAttempts: attempts } });
+  // The row may not exist yet (nothing makes it at assignment); the count lives on it, so make it here
+  await tx.delivery.upsert({
+    where: { orderId: order.id },
+    create: { tenantId: resolveTenantId(order.tenantId), orderId: order.id, agentId: order.deliveryAgentId, scheduledTime: new Date(), deliveryAttempts: attempts },
+    update: { deliveryAttempts: attempts },
+  });
 }

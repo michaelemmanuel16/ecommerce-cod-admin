@@ -356,7 +356,7 @@ export class AnalyticsService {
     const { from, to } = resolveRange(filters, tenantId, new Date());
     const { partnerId } = roleScope({ id: userId, role: userRole });
 
-    const [agents, partners, statusGroups] = await Promise.all([
+    const [agents, partners, statusGroups, activeGroups] = await Promise.all([
       prisma.user.findMany({
         where: {
           role: 'delivery_agent',
@@ -380,10 +380,17 @@ export class AnalyticsService {
         by: ['deliveryAgentId', 'status'],
         where: { deletedAt: null, deliveryAgentId: partnerId ?? { not: null }, createdAt: { gte: from, lt: to } },
         _count: { _all: true }
+      }),
+      // Active = the orders the agent holds right now, whatever the date range (the agent list counts them the same way)
+      prisma.order.groupBy({
+        by: ['deliveryAgentId'],
+        where: { deletedAt: null, deliveryAgentId: partnerId ?? { not: null }, status: { in: ['ready_for_pickup', 'out_for_delivery'] } },
+        _count: { _all: true }
       })
     ]);
 
     const partnerById = new Map(partners.map((p) => [p.partnerId, p]));
+    const activeByAgent = new Map(activeGroups.map((g) => [g.deliveryAgentId, g._count._all]));
     const countsByAgent = new Map<number, Map<string, number>>();
     for (const g of statusGroups) {
       if (g.deliveryAgentId === null) continue;
@@ -418,7 +425,7 @@ export class AnalyticsService {
         totalAssigned: total,
         completed: detail.delivered,
         pending: inStatus(OPEN),
-        active: inStatus(['ready_for_pickup', 'out_for_delivery']),
+        active: activeByAgent.get(agent.id) ?? 0,
         failed,
         deliverySuccessRate: partner?.deliverySuccessRate.value ?? null,
         onTimeRate,

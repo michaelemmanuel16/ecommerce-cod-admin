@@ -21,6 +21,8 @@ export default function AgentMyInventory() {
   const [levels, setLevels] = useState<StockLevelRow[] | null>(null);
   const [transfers, setTransfers] = useState<Transfer[]>([]);
   const [failed, setFailed] = useState(false);
+  // 403 "You have no stock location": the account has no location yet, which is not a load failure
+  const [noLocation, setNoLocation] = useState(false);
   const [receiving, setReceiving] = useState<Transfer | null>(null);
 
   const load = useCallback(async () => {
@@ -29,8 +31,12 @@ export default function AgentMyInventory() {
       setLevels(rows);
       setTransfers(list.transfers);
       setFailed(false);
-    } catch {
-      setFailed(true);
+      setNoLocation(false);
+    } catch (err) {
+      const res = (err as { response?: { status?: number; data?: { error?: string } } }).response;
+      const none = res?.status === 403 && /no stock location/i.test(res.data?.error ?? '');
+      setNoLocation(none);
+      setFailed(!none);
       setLevels((l) => l ?? []);
     }
   }, []);
@@ -64,6 +70,10 @@ export default function AgentMyInventory() {
           <p>The stock you hold, and the stock on its way to you</p>
         </div>
       </div>
+
+      {noLocation && (
+        <p role="alert" className="awerror">You have no stock location yet. Ask the owner to add one.</p>
+      )}
 
       {failed && (
         <p role="alert" className="awerror">

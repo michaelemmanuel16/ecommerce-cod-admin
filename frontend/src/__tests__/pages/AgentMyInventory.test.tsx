@@ -58,4 +58,17 @@ describe('Agent stock screen (own stock only)', () => {
     await screen.findByRole('table', { name: 'My stock' });
     expect(screen.queryByText('Waiting for you')).not.toBeInTheDocument();
   });
+
+  it('a 403 "no stock location" shows a plain message, not "could not load"', async () => {
+    levels.mockRejectedValue({ response: { status: 403, data: { error: 'You have no stock location' } } });
+    render(<AgentMyInventory />);
+    expect(await screen.findByText('You have no stock location yet. Ask the owner to add one.')).toBeInTheDocument();
+    expect(screen.queryByText(/could not load/)).not.toBeInTheDocument();
+  });
+
+  it('any other error still says the stock could not load', async () => {
+    levels.mockRejectedValue(new Error('network'));
+    render(<AgentMyInventory />);
+    expect(await screen.findByText(/Your stock could not load/)).toBeInTheDocument();
+  });
 });
