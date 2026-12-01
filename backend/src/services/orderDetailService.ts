@@ -77,11 +77,16 @@ export const orderDetailService = {
       : order.paymentStatus === 'reconciled' || agentCollection?.status === 'reconciled' ? 'Paid in'
       : agentCollection ? `${agentCollection.agent.firstName} ${agentCollection.agent.lastName}`.trim()
       : 'Nobody yet';
-    // The proof photo the agent took on delivery: a signed link that expires, never the stored address
-    const proof = order.delivery?.proofImageUrl ? order.delivery : null;
+    // The proof photo the agent took on delivery: a signed link that expires, never the stored address.
+    // Same readers as the deliveries API (canRead): owner, admin, manager, accountant, or the order's own agent; never a call rep.
+    const canSeeProof = ['super_admin', 'admin', 'manager', 'accountant'].includes(requester.role)
+      || (requester.role === 'delivery_agent' && order.deliveryAgentId === requester.id);
+    const proof = canSeeProof && order.delivery?.proofImageUrl ? order.delivery : null;
 
     return {
       ...row,
+      // The stored photo address is a public storage link: it must never leave the server (deliveryProof gives a signed link)
+      delivery: row.delivery && { ...row.delivery, proofImageUrl: null },
       displayNumber: formatOrderNumber(order.id),
       sourceLabel: sourceLabelOf(order.source, formSubmissions[0]?.form.name),
       items: order.orderItems,

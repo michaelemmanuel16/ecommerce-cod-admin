@@ -83,6 +83,13 @@ describe('GET /api/orders/:id delivery proof photo', () => {
     expect(proof.photoUrl).not.toContain('secret-name');
     expect(proof.deliveredBy).toBe('agent Detail');
     expect(proof.time).toBe(when.toISOString());
+    expect(res.body.order.delivery.proofImageUrl).toBeNull();
+    expect(JSON.stringify(res.body)).not.toContain('secret-name');
+    // A call rep who owns the order may read it, but not the doorstep photo (deliveries API never lets reps read proofs)
+    const asRep = await detail('rep', id);
+    expect(asRep.status).toBe(200);
+    expect(asRep.body.order.deliveryProof).toBeNull();
+    expect(JSON.stringify(asRep.body)).not.toContain('secret-name');
   });
 
   it('is null when the delivery has no photo, or there is no delivery row', async () => {
