@@ -3,6 +3,7 @@ import { Button, Tag } from '../../components/ui-v2';
 import type { LocationCard, StockLocationType } from '../../services/inventory.service';
 import { ACTION_META, cardNote, countTag, HOLDER_ACTIONS, TYPE_LABEL, type StockAction } from './model';
 import { count } from '../deliveries/model';
+import { OnHandCount } from './OnHandCount';
 
 const ICON: Record<StockLocationType, { Icon: LucideIcon; tone: 'gold' | 'mint' | 'pine' }> = {
   partner_3pl: { Icon: Warehouse, tone: 'gold' },
@@ -41,7 +42,7 @@ export function LocationCards({ cards, canMove, offerOwnStore, onAction, onSetUp
             </div>
             <div className="stats">
               {stats.map(([label, value]) => (
-                <div key={label} className="drv"><small>{label}</small><b className="num">{count(value)}</b></div>
+                <div key={label} className="drv"><small>{label}</small><b className="num">{label === 'On hand' ? <OnHandCount value={value} /> : count(value)}</b></div>
               ))}
             </div>
             <div className="note"><Clock aria-hidden="true" />{cardNote(latest)}</div>

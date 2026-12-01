@@ -31,6 +31,15 @@ describe('Agent stock screen (own stock only)', () => {
     expect(document.body.textContent).not.toMatch(/GH₵|cost|value/i);
   });
 
+  it('negative on hand reads 0 with a Short note, in the table and the tile', async () => {
+    levels.mockResolvedValue([{ locationId: KOFI, locationName: 'Kofi Appiah', locationType: 'agent', productId: 1, productName: 'Magic Groove copybook set', sku: 'MG-CB-SET', onHand: -2, reserved: 0, inTransit: 0 }]);
+    render(<AgentMyInventory />);
+    const stock = await screen.findByRole('table', { name: 'My stock' });
+    expect(stock).toHaveTextContent('0Short 2');
+    expect(stock).not.toHaveTextContent('-2');
+    expect(screen.getAllByText('Short 2')).toHaveLength(2);
+  });
+
   it('a recent move reads "Allocation: product"; an unreadable type shows the product alone', async () => {
     transfers.mockResolvedValue({
       transfers: [transfer({ id: 1, quantity: 20 }), transfer({ id: 3, quantity: 5, transferType: undefined as never })],

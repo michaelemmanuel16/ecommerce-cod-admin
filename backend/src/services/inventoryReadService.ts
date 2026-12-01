@@ -345,12 +345,27 @@ function baseWhere(f: Omit<TransferFilters, 'page' | 'limit'>): Prisma.Inventory
 
 const NEWEST_FIRST = [{ createdAt: 'desc' }, { id: 'desc' }] as const;
 
+/** Old rows (before stock locations) hold the agent but no location, so the history names the end from the agent. */
+const LEGACY_ENDS = {
+  fromAgent: { select: { firstName: true, lastName: true } },
+  toAgent: { select: { firstName: true, lastName: true } },
+} as const;
+type Person = { firstName: string; lastName: string } | null;
+const personName = (p: Person) => (p ? `${p.firstName} ${p.lastName}`.trim() : null);
+/** The name of one end when the row has no location: the agent, or the store for an allocation with no sender. */
+export function legacyEndNames(t: { transferType: string; fromLocation: unknown; toLocation: unknown; fromAgent: Person; toAgent: Person }) {
+  return {
+    fromName: t.fromLocation ? null : personName(t.fromAgent) ?? (t.transferType === 'allocation' ? 'Store stock' : null),
+    toName: t.toLocation ? null : personName(t.toAgent),
+  };
+}
+
 /** Movement history with filters and pagination (F-659). `typeCounts` and the total come only with `includeCounts`. */
 export async function transfers(f: TransferFilters) {
   const base = baseWhere(f);
   const where: Prisma.InventoryTransferWhereInput = { ...base, ...(f.type ? { transferType: f.type } : {}) };
   const [rows, counted] = await Promise.all([
-    prisma.inventoryTransfer.findMany({ where, include: TRANSFER_INCLUDE, orderBy: [...NEWEST_FIRST], skip: (f.page - 1) * f.limit, take: f.limit }),
+    prisma.inventoryTransfer.findMany({ where, include: { ...TRANSFER_INCLUDE, ...LEGACY_ENDS }, orderBy: [...NEWEST_FIRST], skip: (f.page - 1) * f.limit, take: f.limit }),
     f.includeCounts
       ? Promise.all([
         prisma.inventoryTransfer.groupBy({ by: ['transferType'], where: base, _count: { _all: true } }),
@@ -360,7 +375,7 @@ export async function transfers(f: TransferFilters) {
       : null,
   ]);
   const now = new Date();
-  const body = { transfers: rows.map((r) => presentTransfer(r, now)) };
+  const body = { transfers: rows.map(({ fromAgent, toAgent, ...r }) => ({ ...presentTransfer(r, now), ...legacyEndNames({ ...r, fromAgent, toAgent }) })) };
   if (!counted) return { ...body, pagination: { page: f.page, limit: f.limit } };
   const [groups, typed] = counted;
   const total = typed ?? groups.reduce((sum, g) => sum + g._count._all, 0);

@@ -7,7 +7,6 @@ import { deliveriesService, DeliveryListItem, DeliveryPagination, formatDelivery
 import { EmptyState, Skeleton, Tag } from '../../components/ui-v2';
 import { STATUS_TONE } from '../orders/model';
 import { ORDER_STATUS_CONFIG } from '../../utils/constants';
-import { ORDER_STATUS_LABELS } from '../../utils/orderStatus';
 import { OrderStatus } from '../../types';
 import { formatCurrency, storeClock, storeDay, storeDayLabel } from '../../utils/format';
 import toast from 'react-hot-toast';
@@ -151,8 +150,8 @@ export default function MobileDeliveries() {
 
   const tabs: { key: Tab; label: string }[] = [
     { key: 'all', label: 'All' },
-    { key: 'pending', label: ORDER_STATUS_LABELS.ready_for_pickup },
-    { key: 'transit', label: ORDER_STATUS_LABELS.out_for_delivery },
+    { key: 'pending', label: 'Pickup' },
+    { key: 'transit', label: 'Transit' },
     { key: 'done', label: 'Done' },
   ];
 
@@ -185,7 +184,7 @@ export default function MobileDeliveries() {
         </div>
 
         {/* Filter Tabs */}
-        <div className="m-chips" role="tablist" aria-label="Filter deliveries">
+        <div className="m-chips fit" role="tablist" aria-label="Filter deliveries">
           {tabs.map(tab => (
             <button
               type="button"

@@ -54,6 +54,8 @@
 .v2 .m-chips{display:flex;gap:8px;overflow-x:auto;padding:0 28px 4px 0;scrollbar-width:none;-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 28px),transparent)}
 .v2 .m-chips::-webkit-scrollbar{display:none}
 .v2 .m-chip{flex:none;min-height:44px;padding:0 12px;border-radius:var(--r);border:1px solid var(--line);background:var(--card);font-size:13px;font-weight:500;color:var(--ink-2)}
+.v2 .m-chips.fit{display:grid;grid-template-columns:repeat(4,1fr);overflow:visible;padding:0;-webkit-mask-image:none;mask-image:none}
+.v2 .m-chips.fit .m-chip{min-width:0;padding:0 2px;font-size:12px;white-space:nowrap}
 .v2 .m-chip.on{background:var(--pine-soft);border-color:var(--pine);color:var(--pine)}
 
 /* a delivery or collection row as a card */
