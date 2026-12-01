@@ -157,6 +157,39 @@ describe('partner row with every kind of order', () => {
     expect(Number(sum.body.cash.value)).toBeGreaterThanOrEqual(250);
   });
 
+  it('failure reasons count orders closed in the range, like the table; cash held is the partner balance and oldest unpaid the age of its oldest open delivered order', async () => {
+    const p = await mkPartner('reasons');
+    await prismaBase.agentBalance.create({ data: { agentId: p.id, isBlocked: false, tenantId, currentBalance: 420, totalCollected: 420, totalDeposited: 0 } });
+    const DAY = 86_400_000;
+    const now = new Date();
+    const old = new Date(now.getTime() - 40 * DAY);
+    const failedToday = await mkOrder('failed_delivery', p.id, { createdAt: old, failureReason: 'refused' }); // placed long ago, failed today
+    await mkOrder('returned', p.id, { createdAt: old, failureReason: 'not_reachable', returnedAt: now });
+    const failedBefore = await mkOrder('failed_delivery', p.id, { createdAt: now, failureReason: 'refused' }); // placed today, failed 40 days ago
+    await prismaBase.order.update({ where: { id: failedBefore }, data: { updatedAt: old } });
+    void failedToday;
+    // two open delivered orders, 6 and 2 days old
+    for (const daysAgo of [6, 2]) {
+      const orderId = await mkOrder('delivered', p.id, { deliveryDate: new Date(now.getTime() - daysAgo * DAY) });
+      await prismaBase.agentCollection.create({ data: { tenantId, orderId, agentId: p.id, amount: 10, status: 'draft', allocatedAmount: 0, collectionDate: now } });
+    }
+    const from = new Date(now.getTime() - DAY).toISOString().slice(0, 10);
+    const to = new Date(now.getTime() + DAY).toISOString().slice(0, 10);
+
+    const reasons = await request(app).get(`/api/delivery-partners/failure-reasons?from=${from}&to=${to}&partnerId=${p.id}`).set(bearer(admin.token));
+    expect(reasons.body).toMatchObject({ total: 2, failed: 1, returned: 1 });
+    expect(reasons.body.reasons.find((r: any) => r.reason === 'refused').count).toBe(1);
+    expect(reasons.body.reasons.find((r: any) => r.reason === 'not_reachable').count).toBe(1);
+
+    const list = await request(app).get(`/api/delivery-partners?from=${from}&to=${to}`).set(bearer(admin.token));
+    const row = list.body.rows.find((r: any) => r.partnerId === p.id);
+    expect(row.failedOrReturned).toBe(reasons.body.total); // the card and the table agree
+    expect(row.cashHeld).toBe('420.00');
+    expect(row.oldestUnpaidDays).toBe(6);
+    const idle = list.body.rows.find((r: any) => r.partnerId === P.ok);
+    expect([idle.cashHeld, idle.oldestUnpaidDays]).toEqual([null, null]);
+  });
+
   it('failure reasons of the partner: failed 2 and returned 1 are counted by reason, an order with no reason is "other"', async () => {
     const mix = P.mix;
     await mkOrder('failed_delivery', mix);

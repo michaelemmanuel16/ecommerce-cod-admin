@@ -22,8 +22,9 @@ import { DAY_MS } from './kpi/dates';
 import { currentFeeRules, storeToday } from './feeRuleService';
 import { DEFAULT_SUCCESS_TARGET, coveringTarget } from './kpi/leadership';
 import { partnerRates } from './kpi/partners';
-import { closedOutcomeResult, DIGITAL, outcomesByPartner, rates, ratePercent } from './kpi/rates';
-import { cashHeldByPartners } from './kpi/cash';
+import { closedOutcomeResult, DIGITAL, failedIn, outcomesByPartner, rates, ratePercent, returnedIn } from './kpi/rates';
+import { cashHeldByPartner, cashHeldByPartners } from './kpi/cash';
+import agingService from './agingService';
 import { deliveredRevenue } from './kpi/revenue';
 import { outForDelivery, waitingToDispatch, WAITING } from './kpi/outcomes';
 import { kpiMeta, type KpiResult } from './kpi/types';
@@ -75,8 +76,10 @@ export interface PartnerRow {
   /** The delivery fees stamped on the partner's orders in the period (it keeps them from the cash it collects). Left out for a role that may not see money. */
   feesKept?: string;
   /** M5 (F-704). */
-  cashHeld: null;
-  oldestUnpaidDays: null;
+  /** Partner balance (the dashboard cash tile's source), a money string. Left out for a role without financial:view. */
+  cashHeld?: string | null;
+  /** Age in days of the oldest open unpaid delivered order (the Finance aging source). Null when none. */
+  oldestUnpaidDays: number | null;
 }
 
 export interface PartnerTotal {
@@ -120,7 +123,7 @@ export async function listPartners(
   const successRate = (counts: { delivered: number; failed: number; returned: number }) =>
     closedOutcomeResult('Delivery success rate', 'partner.deliverySuccess.delivery.v1', 'delivery', counts, meta);
 
-  const [rated, users, outGroups, waitGroups, feeRules, feeGroups] = await Promise.all([
+  const [rated, users, outGroups, waitGroups, feeRules, feeGroups, balances, unpaid] = await Promise.all([
     partnerRates(tenantId, from, to),
     runInTenant(tenantId, () => withSoftDeleted(() => prisma.user.findMany({
       where: { role: 'delivery_agent', kind: { in: ['person', 'company'] } },
@@ -148,7 +151,11 @@ export async function listPartners(
       where: { deletedAt: null, status: { notIn: DIGITAL }, deliveryAgentId: { not: null }, deliveryFee: { not: null }, createdAt: { gte: from, lt: to } },
       _sum: { deliveryFee: true },
     })) : Promise.resolve([]),
+    opts.showMoney ? cashHeldByPartner(tenantId) : Promise.resolve(null),
+    runInTenant(tenantId, () => agingService.getUnpaidOrdersOf(undefined)),
   ]);
+  const oldestBy = new Map<number, number>();
+  for (const o of unpaid) oldestBy.set(o.agentId, Math.max(oldestBy.get(o.agentId) ?? 0, o.ageDays));
 
   const closedBy = await outcomesByPartner(tenantId, from, to, users.map((u) => u.id));
   const ratedBy = new Map(rated.map((r) => [r.partnerId, r]));
@@ -191,8 +198,8 @@ export async function listPartners(
       daysToPay: profile?.daysToPay ?? null,
       ...(opts.showMoney ? { feeRule: rulesBy.has(u.id) ? feeRuleView(rulesBy.get(u.id)!, tenantId) : null } : {}),
       ...(opts.showMoney ? { feesKept: Money.toApi(Money.orZero(feesBy.get(u.id))) } : {}),
-      cashHeld: null,
-      oldestUnpaidDays: null,
+      ...(balances ? { cashHeld: balances.get(u.id) ?? null } : {}),
+      oldestUnpaidDays: oldestBy.get(u.id) ?? null,
     });
   }
 
@@ -321,7 +328,7 @@ export async function waitingList(tenantId: string, opts: ViewOptions & { limit?
 export interface FailureReasons {
   from: string;
   to: string;
-  /** failed_delivery + returned orders placed in the range. */
+  /** failed_delivery + returned orders closed in the range (failed by its failure event, returned by return date). */
   total: number;
   failed: number;
   returned: number;
@@ -337,9 +344,9 @@ export async function failureReasonBreakdown(tenantId: string, from: Date, to: D
   const groups = await runInTenant(tenantId, () => prisma.order.groupBy({
     by: ['failureReason', 'status'],
     where: {
-      deletedAt: null,
-      status: { in: ['failed_delivery', 'returned'], notIn: DIGITAL },
-      createdAt: { gte: from, lt: to },
+      status: { notIn: DIGITAL },
+      // Closed in the range: the same basis as the partner table and the delivered tile
+      OR: [failedIn({ gte: from, lt: to }), returnedIn({ gte: from, lt: to })],
       ...(partnerId !== undefined ? { deliveryAgentId: partnerId } : {}),
     },
     _count: { _all: true },

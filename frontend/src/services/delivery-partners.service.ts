@@ -74,8 +74,9 @@ export interface PartnerRow {
   feeRule?: FeeRule | null;
   /** The delivery fees stamped on the partner's orders in the range (money string). Left out for a role without financial:view. */
   feesKept?: string;
-  /** M5 (F-704): always null until then. */
-  cashHeld: string | null;
+  /** Partner balance, the dashboard cash tile's source. Left out for a role without financial:view. */
+  cashHeld?: string | null;
+  /** Age in days of the oldest open unpaid delivered order; null when none. */
   oldestUnpaidDays: number | null;
 }
 

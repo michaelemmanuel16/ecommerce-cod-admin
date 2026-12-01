@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Tag, type Column } from '../../components/ui-v2';
 import type { PartnerRow, PartnerTotal } from '../../services/delivery-partners.service';
 import { initials } from '../../utils/people';
+import { formatCurrency } from '../../utils/format';
 import { count, DATA_SOURCE_LABEL, DELIVERY_FEE, days, feeRuleText, rowTags, toneOf, TYPE_LABEL, TYPE_TONE } from './model';
 import { AvailabilitySwitch } from './AvailabilitySwitch';
 import { SuccessBar } from './SuccessBar';
@@ -55,8 +56,8 @@ export function buildColumns({ target, total, canSwitch, onSwitch }: ColumnConte
     },
     { key: 'c2d', header: 'Confirmed to dispatched', right: true, render: (p) => <span className="num">{days(p.confirmedToDispatchedDays)}</span> },
     { key: 'd2d', header: 'Dispatched to delivered', right: true, render: (p) => <span className="num">{days(p.dispatchedToDeliveredDays)}</span> },
-    // Cash held and oldest unpaid are filled by the payout release (M5, F-704); until then the API sends null
-    { key: 'cash', header: 'Cash held', right: true, render: (p) => (p.cashHeld === null ? dash : <b className="num">{p.cashHeld}</b>) },
+    // Cash held is the partner balance (the dashboard tile's source); the API leaves it out without financial:view
+    { key: 'cash', header: 'Cash held', right: true, render: (p) => (p.cashHeld == null ? dash : <b className="num">{formatCurrency(p.cashHeld)}</b>) },
     { key: 'unpaid', header: 'Oldest unpaid', render: (p) => (p.oldestUnpaidDays === null ? dash : <Tag>{days(p.oldestUnpaidDays)}</Tag>) },
     {
       key: 'dtp',

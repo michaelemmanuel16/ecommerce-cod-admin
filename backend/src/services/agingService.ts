@@ -147,8 +147,8 @@ export class AgingService {
     };
   }
 
-  /** The unpaid delivered orders of these partners only, oldest first (the rows behind a short payout on the Finance overview). */
-  async getUnpaidOrdersOf(agentIds: number[]): Promise<UnpaidOrder[]> {
+  /** The unpaid delivered orders of these partners (all partners when none given), oldest first (the rows behind a short payout on the Finance overview). */
+  async getUnpaidOrdersOf(agentIds?: number[]): Promise<UnpaidOrder[]> {
     const { unpaid } = await this.loadAging(agentIds);
     return unpaid.sort((a, b) => b.ageDays - a.ageDays || a.orderId - b.orderId);
   }
