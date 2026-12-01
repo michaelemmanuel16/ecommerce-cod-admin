@@ -11,6 +11,9 @@ import { prismaBase } from '../../utils/prisma';
 import { createTenant, deleteTenantRows, mkUser } from './helpers/twoTenants';
 import { bearer } from './helpers/superAdminToken';
 import { cleanTown } from '../../services/customerService';
+import orderService from '../../services/orderService';
+import { ensureSystemUser } from '../../services/systemUserService';
+import { tenantStorage } from '../../utils/tenantContext';
 
 jest.setTimeout(120_000);
 
@@ -113,6 +116,31 @@ describe('customers imported with legacy data', () => {
     expect(JSON.stringify(res.body)).toContain('at least 9 digits');
   });
 
+  it('refuses a blank or null phone and keeps the stored one', async () => {
+    for (const phoneNumber of ['', null]) {
+      const res = await edit(ids.legacy, { phoneNumber, notes: 'x' });
+      expect(res.status).toBe(400);
+    }
+    expect((await prisma_customer(ids.legacy)).phoneNumber).toBe(`+0001${tail}`);
+  });
+
+  it('refuses the phone 123', async () => {
+    expect((await edit(ids.legacy, { phoneNumber: '123' })).status).toBe(400);
+    expect((await prisma_customer(ids.legacy)).phoneNumber).toBe(`+0001${tail}`);
+  });
+
+  it('an unchanged legacy phone with a new city saves, and the city reads back', async () => {
+    const res = await edit(ids.legacy, { phoneNumber: `+0001${tail}`, area: 'Tema' });
+    expect(res.status).toBe(200);
+    const back = (await read(ids.legacy)).body;
+    expect((back.customer ?? back).area).toBe('Tema');
+  });
+
+  it('checks the types of what was sent', async () => {
+    expect((await edit(ids.legacy, { notes: 12 })).status).toBe(400);
+    expect((await edit(ids.legacy, { email: 'not-an-email' })).status).toBe(400);
+  });
+
   it('takes a changed phone and normalises it', async () => {
     const res = await edit(ids.legacy, { phoneNumber: `0245${tail}` });
     expect(res.status).toBe(200);
@@ -122,23 +150,6 @@ describe('customers imported with legacy data', () => {
 });
 
 const prisma_customer = (id: number) => prismaBase.customer.findUniqueOrThrow({ where: { id } });
-
-describe('customer counts', () => {
-  it('list and detail show orders, delivered and last order for a customer whose stored stats are 0', async () => {
-    // the data load wrote orders without the stats: reset the stored columns to what the import left
-    await prismaBase.customer.update({ where: { id: ids.buyer }, data: { totalOrders: 0, deliveredOrders: 0, lastOrderAt: null } });
-    const list = await request(app).get('/api/customers').query({ search: 'Buyer' }).set(bearer(owner));
-    const row = list.body.customers.find((c: any) => c.id === ids.buyer);
-    expect(row).toMatchObject({ totalOrders: 4, deliveredOrders: 1 });
-    expect(row.lastOrderAt).toBe(day('2026-10-15').toISOString());
-
-    await prismaBase.customer.update({ where: { id: ids.buyer }, data: { totalOrders: 0, deliveredOrders: 0, lastOrderAt: null } });
-    const detail = await request(app).get(`/api/customers/${ids.buyer}`).set(bearer(owner));
-    const c = detail.body.customer ?? detail.body;
-    expect(c).toMatchObject({ totalOrders: 4, deliveredOrders: 1 });
-    expect(c.lastOrderAt).toBe(day('2026-10-15').toISOString());
-  });
-});
 
 describe('town filter', () => {
   it('cleanTown trims the region suffix and the country, and collapses spacing', () => {
@@ -167,21 +178,20 @@ describe('town filter', () => {
 });
 
 describe('order timeline by role', () => {
-  it('an agent does not see an integration note; the owner does', async () => {
-    const o = await order(ids.buyer, {
-      status: 'out_for_delivery', deliveryAgentId: agent.id,
-      orderHistory: {
-        create: [
-          { tenantId, status: 'pending_confirmation', notes: 'Order placed' },
-          { tenantId, status: 'out_for_delivery', fromStatus: 'pending_confirmation', actorKind: 'integration', notes: 'Logiswift XPV7ITMPU · shipped' },
-          { tenantId, status: 'out_for_delivery', notes: 'Logiswift XPV7ITMPU · shipped', actorKind: 'integration' },
-        ],
-      },
-    });
+  it('the Logiswift line written by the integration status move is hidden from an agent and a rep, shown to the owner', async () => {
+    await ensureSystemUser(tenantId);
+    const rep = await mkUser(tenantId, 'd4-rep', 'sales_rep');
+    const o = await order(ids.buyer, { status: 'confirmed', deliveryAgentId: agent.id, customerRepId: rep.id });
+    // the shape the orders_update_status tool writes: an integration actor, a status move and a "Logiswift <ref> · shipped <date>" note
+    await tenantStorage.run({ tenantId }, () =>
+      orderService.updateOrderStatus(o.id, { status: 'out_for_delivery', notes: 'Logiswift XPV7ITMPU · shipped 2026-10-15', actor: { kind: 'integration' } }),
+    );
     const text = async (token: string) => JSON.stringify((await request(app).get(`/api/orders/${o.id}/timeline`).set(bearer(token))).body);
     expect(await text(owner)).toContain('Logiswift XPV7ITMPU');
-    const seen = await text(agent.token);
-    expect(seen).not.toContain('Logiswift');
-    expect(seen).toContain('Out for delivery');
+    for (const token of [agent.token, rep.token]) {
+      const seen = await text(token);
+      expect(seen).not.toContain('Logiswift');
+      expect(seen).toContain('Out for delivery');
+    }
   });
 });

@@ -79,8 +79,22 @@ export const createCustomerValidation: ValidationChain[] = [
   body('area').notEmpty()
 ];
 
-/** The phone rules for an edit run in customerService.updateCustomer, and only for a phone that changed: an imported customer keeps a legacy short phone. */
-export const updateCustomerValidation: ValidationChain[] = [];
+/**
+ * Edit: every rule is optional, so only what was sent is checked. The phone rules run in customerService.updateCustomer,
+ * and only for a phone that changed: an imported customer keeps a legacy short phone. Lengths match the form.
+ */
+export const updateCustomerValidation: ValidationChain[] = [
+  body('firstName').optional().isString().trim().notEmpty().isLength({ max: 100 }),
+  body('lastName').optional().isString().trim().isLength({ max: 100 }),
+  body('phoneNumber').optional().isString().withMessage('Phone number is required').isLength({ max: 40 }),
+  body('alternatePhone').optional({ values: 'null' }).isString().isLength({ max: 40 }),
+  body('email').optional({ values: 'falsy' }).isString().trim().isEmail().isLength({ max: 254 }).withMessage('Enter a valid email address'),
+  body('address').optional().isString().isLength({ max: 500 }),
+  body('state').optional().isString().isLength({ max: 100 }),
+  body('area').optional().isString().isLength({ max: 100 }),
+  body('landmark').optional({ values: 'null' }).isString().isLength({ max: 300 }),
+  body('notes').optional({ values: 'null' }).isString().isLength({ max: 2000 }),
+];
 
 export const codOverrideValidation: ValidationChain[] = [
   param('id').isInt({ min: 1 }).withMessage('Invalid customer ID').toInt(),

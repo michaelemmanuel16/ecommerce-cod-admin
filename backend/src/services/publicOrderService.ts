@@ -310,6 +310,9 @@ export class PublicOrderService {
       return order;
     });
 
+    // The stats listener recomputes the customer's counts and last order from this event
+    emitOrderCreatedEvent(result);
+
     logger.info('Public order created from checkout form', {
       orderId: result.id,
       formSlug,

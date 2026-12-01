@@ -96,16 +96,6 @@ export const customerStatsService = {
   },
 
   /**
-   * Rebuild these customers. The list and detail run it on what they show, so a customer whose orders came in by a path
-   * that sent no event (a data load) is corrected the first time someone opens it. Writes only a row that differs.
-   */
-  async recomputeMany(customerIds: number[]): Promise<boolean> {
-    if (customerIds.length === 0) return false;
-    const changed = await prismaBase.$executeRaw(statsSql('update', Prisma.sql`c.id IN (${Prisma.join(customerIds)})`));
-    return changed > 0;
-  },
-
-  /**
    * Rebuild every customer of one tenant (`null` = rows with no tenant). With `dryRun` it only counts the customers
    * whose stored values differ. Returns how many customers it looked at and how many it changed (or would change).
    */

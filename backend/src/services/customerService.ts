@@ -205,15 +205,15 @@ export class CustomerService {
     const { page = 1, limit = 25, sortBy, sortOrder = 'desc' } = filters;
     const where = await this.listWhere(filters, requester);
 
-    const read = () => prisma.customer.findMany({
-      where,
-      skip: (page - 1) * limit,
-      take: limit,
-      orderBy: this.orderBy(sortBy, sortOrder),
-    });
-    let [customers, total] = await Promise.all([read(), prisma.customer.count({ where })]);
-    // Stored counts that disagree with the orders are corrected here, then the page is read again
-    if (await customerStatsService.recomputeMany(customers.map((c) => c.id))) customers = await read();
+    const [customers, total] = await Promise.all([
+      prisma.customer.findMany({
+        where,
+        skip: (page - 1) * limit,
+        take: limit,
+        orderBy: this.orderBy(sortBy, sortOrder),
+      }),
+      prisma.customer.count({ where }),
+    ]);
 
     const unreachable = new Set(await this.notReachableIds(customers.map((c) => c.id)));
     return {
@@ -404,9 +404,7 @@ export class CustomerService {
       throw new AppError('Invalid customer ID', 400);
     }
 
-    const read = () => withSoftDeleted(() => prisma.customer.findUnique({ where: { id } }));
-    let customer = await read();
-    if (customer && (await customerStatsService.recompute(id))) customer = await read();
+    const customer = await withSoftDeleted(() => prisma.customer.findUnique({ where: { id } }));
     if (!customer || (customer.isActive === false && !isAdminRole(requester))) {
       throw new AppError('Customer not found', 404);
     }
@@ -497,19 +495,25 @@ export class CustomerService {
     for (const field of FORM_FIELDS) {
       if (updateData[field] !== undefined) changes[field] = updateData[field];
     }
-    // Only a phone that changed is checked: an imported customer can hold a legacy phone and still be edited.
-    const checkPhone = (field: 'phoneNumber' | 'alternatePhone', label: string) => {
+    // A phone that was sent and differs from the stored one must pass the rules; an unchanged legacy phone passes.
+    // The phone is required, so it cannot be blank or null. The alternate phone is optional, so blank clears it.
+    const checkPhone = (field: 'phoneNumber' | 'alternatePhone', label: string, required: boolean) => {
+      if (!(field in changes)) return;
       const value = changes[field];
-      if (!value) return;
-      const stored = normalizePhoneForStorage(value);
+      const blank = value === null || value === undefined || String(value).trim() === '';
+      if (blank) {
+        if (required && customer[field] !== value) throw new AppError(`${label} is required`, 400);
+        return;
+      }
+      const stored = normalizePhoneForStorage(String(value));
       if (stored !== customer[field]) {
         const problem = customerPhoneError(label, value);
         if (problem) throw new AppError(problem, 400);
       }
       changes[field] = stored;
     };
-    checkPhone('phoneNumber', 'Phone number');
-    checkPhone('alternatePhone', 'Alternate phone');
+    checkPhone('phoneNumber', 'Phone number', true);
+    checkPhone('alternatePhone', 'Alternate phone', false);
 
     if (changes.phoneNumber && changes.phoneNumber !== customer.phoneNumber) {
       await this.assertPhoneFree(changes.phoneNumber, requester, id);
