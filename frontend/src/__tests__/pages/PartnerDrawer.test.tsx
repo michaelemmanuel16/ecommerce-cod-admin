@@ -180,6 +180,16 @@ describe('Partner drawer (M4-T32)', () => {
     expect(screen.getByRole('link', { name: 'See Kofi Appiah in Inventory' })).toHaveAttribute('href', '/inventory?location=9');
   });
 
+  it('Stock tab shows negative on hand as 0 with a Short note', async () => {
+    stockLevels.mockResolvedValue([{ locationId: 9, productId: 1, productName: 'Copybook set', sku: 'MG-COPYBOOK-SET', onHand: -2, reserved: 0, inTransit: 0 }]);
+    open();
+    await userEvent.click(await screen.findByRole('tab', { name: 'Stock' }));
+    const list = await screen.findByLabelText('Stock at Kofi Appiah');
+    expect(list).toHaveTextContent('0Short 2 on hand');
+    expect(document.querySelector('.dstock .dfig')).toHaveTextContent('On hand0Short 2');
+    expect(document.body.textContent).not.toContain('-2');
+  });
+
   it('Stock tab says so when the role may not read stock (403)', async () => {
     stockLevels.mockResolvedValue(null);
     open();

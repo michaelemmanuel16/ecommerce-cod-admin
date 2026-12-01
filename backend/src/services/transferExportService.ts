@@ -1,6 +1,6 @@
 import { TransferStatus, TransferType } from '@prisma/client';
 import { fullName } from '../utils/nameUtils';
-import { transferBatches, type TransferFilters } from './inventoryReadService';
+import { legacyEndNames, transferBatches, type TransferFilters } from './inventoryReadService';
 import { FORMULA_START } from './exportStream';
 import { auditService } from './auditService';
 
@@ -22,12 +22,15 @@ interface Row {
   reason: string | null; orderId: number | null; notes: string | null;
   product: { name: string; sku: string };
   fromLocation: { name: string } | null; toLocation: { name: string } | null;
+  fromAgent: { firstName: string; lastName: string } | null; toAgent: { firstName: string; lastName: string } | null;
   createdBy: { firstName: string; lastName: string };
 }
 
 function line(t: Row): string {
-  const from = t.fromLocation?.name ?? (t.transferType === 'receipt' ? 'Supplier' : '');
-  const to = t.toLocation?.name ?? (t.transferType === 'order_fulfillment' ? 'Customer' : '');
+  // The same names as the table: an old row with no location names its agent (or the store for an allocation)
+  const ends = legacyEndNames(t);
+  const from = t.fromLocation?.name ?? ends.fromName ?? (t.transferType === 'receipt' ? 'Supplier' : '');
+  const to = t.toLocation?.name ?? ends.toName ?? (t.transferType === 'order_fulfillment' ? 'Customer' : '');
   // An adjustment out of a place is a negative number; every other move is the unsigned quantity
   const quantity = SOLO.includes(t.transferType) && t.fromLocation && !t.toLocation ? -t.quantity : t.quantity;
   return [

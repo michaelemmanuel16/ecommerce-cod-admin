@@ -39,4 +39,11 @@ describe('transfer history ends of old rows', () => {
     expect(row.fromName).toBe('Store stock');
     expect(row.toName).toBe('Ama Mensah');
   });
+
+  it('the CSV export names the same ends, with no blank cell', async () => {
+    const res = await request(app).get('/api/inventory/transfers/export.csv?type=allocation').set(bearer(admin.token));
+    expect(res.status).toBe(200);
+    const line = res.text.split('\r\n').find((l: string) => l.includes('Legacy copybook'));
+    expect(line).toContain('"Allocation","Store stock","Ama Mensah"');
+  });
 });

@@ -392,6 +392,7 @@ const EXPORT_SELECT = {
   product: { select: { name: true, sku: true } },
   fromLocation: { select: { name: true } },
   toLocation: { select: { name: true } },
+  ...LEGACY_ENDS,
   createdBy: { select: { firstName: true, lastName: true } },
 } satisfies Prisma.InventoryTransferSelect;
 
