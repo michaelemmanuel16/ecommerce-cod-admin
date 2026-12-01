@@ -114,7 +114,7 @@ describe('partner row with every kind of order', () => {
     const now = new Date();
     for (let i = 0; i < 3; i++) await mkOrder('delivered', mix.id, { deliveryDate: now });
     for (let i = 0; i < 2; i++) await mkOrder('failed_delivery', mix.id, { failureReason: i ? 'refused' : 'not_reachable' });
-    await mkOrder('returned', mix.id, { failureReason: 'refused' });
+    await mkOrder('returned', mix.id, { failureReason: 'refused', returnedAt: now });
     for (let i = 0; i < 2; i++) await mkOrder('out_for_delivery', mix.id);
     await mkOrder('confirmed', mix.id);
     await mkOrder('delivered', solo.id, { deliveryDate: now });
@@ -128,6 +128,33 @@ describe('partner row with every kind of order', () => {
     }
     const sum = (k: string) => res.body.rows.reduce((s: number, r: any) => s + r[k], 0);
     for (const k of ['assigned', 'delivered', 'failedOrReturned', 'outNow']) expect([k, res.body.total[k]]).toEqual([k, sum(k)]);
+  });
+
+  it('counts orders closed in the range: an order placed last month and delivered today is in the table, the success rate and the delivered tile; cash is the partner balances', async () => {
+    const late = await mkPartner('late');
+    await prismaBase.agentBalance.create({ data: { agentId: late.id, isBlocked: false, tenantId, currentBalance: 250, totalCollected: 250, totalDeposited: 0 } });
+    const now = new Date();
+    const lastMonth = new Date(now.getTime() - 40 * 86_400_000);
+    await mkOrder('delivered', late.id, { createdAt: lastMonth, deliveryDate: now });
+    await mkOrder('delivered', late.id, { createdAt: lastMonth, deliveryDate: now });
+    await mkOrder('failed_delivery', late.id, { createdAt: lastMonth, failureReason: 'refused' }); // closed today: updatedAt is now
+    await mkOrder('delivered', late.id, { createdAt: now, deliveryDate: lastMonth }); // placed today, closed last month: not in this range
+    const from = new Date(now.getTime() - 86_400_000).toISOString().slice(0, 10);
+    const to = new Date(now.getTime() + 86_400_000).toISOString().slice(0, 10);
+
+    const list = await request(app).get(`/api/delivery-partners?from=${from}&to=${to}`).set(bearer(admin.token));
+    const row = list.body.rows.find((r: any) => r.partnerId === late.id);
+    expect(row).toMatchObject({ assigned: 3, delivered: 2, failed: 1, returned: 0, failedOrReturned: 1 });
+    expect(row.deliverySuccessRate.value).toBe(66.7);
+    expect(row.deliverySuccessRate.dateBasis).toBe('delivery');
+
+    const sum = await request(app).get(`/api/delivery-partners/summary?from=${from}&to=${to}`).set(bearer(admin.token));
+    const total = list.body.total;
+    expect(sum.body.deliverySuccess.rate.value).toBe(total.deliverySuccessRate.value); // tile and table agree
+    expect(sum.body.deliverySuccess.rate.value).not.toBeNull();
+    expect(sum.body.delivered.orders).toBeGreaterThanOrEqual(2);
+    expect(sum.body.cash).toMatchObject({ value: expect.any(String), partners: expect.any(Number) });
+    expect(Number(sum.body.cash.value)).toBeGreaterThanOrEqual(250);
   });
 
   it('failure reasons of the partner: failed 2 and returned 1 are counted by reason, an order with no reason is "other"', async () => {

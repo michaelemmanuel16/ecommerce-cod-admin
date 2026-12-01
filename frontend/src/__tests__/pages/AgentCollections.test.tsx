@@ -40,7 +40,7 @@ describe('Agent collections tab (M5-T36)', () => {
   it('shows the four buckets, cash held, oldest unpaid and days to pay per partner, and never a fixed "7 days"', async () => {
     open();
     const table = await screen.findByRole('table', { name: 'Agent aging' });
-    for (const h of ['0–3 days', '4–7 days', '8–14 days', '15+ days', 'Cash held', 'Oldest', 'Days to pay', 'Status', 'Actions']) {
+    for (const h of ['0–3 days', '4–7 days', '8–14 days', '15+ days', 'Unpaid', 'Oldest', 'Days to pay', 'Status', 'Actions']) {
       expect(within(table).getByRole('columnheader', { name: h })).toBeInTheDocument();
     }
     const kofi = row('Kofi Appiah');
@@ -50,6 +50,20 @@ describe('Agent collections tab (M5-T36)', () => {
     expect(within(kofi).getByRole('button', { name: 'Send reminder to Kofi Appiah' })).toHaveClass('pri'); // overdue: the reminder is the main action
     expect(kofi).not.toHaveTextContent('7 days'); // Kofi's days to pay is 2: the figure is the partner's own
     expect(row('Esi Badu')).toHaveTextContent('7 days');
+  });
+
+  it('the Unpaid figure of a row is the sum of its buckets; a different ledger balance shows small under it; the total is the sum of the rows', async () => {
+    svc.aging.mockResolvedValue({ ...REPORT, partners: [REPORT.partners[0], { ...REPORT.partners[1], cashHeld: 330 }] });
+    open();
+    await screen.findByRole('table', { name: 'Agent aging' });
+    const kofi = row('Kofi Appiah');
+    expect(kofi).toHaveTextContent('GH₵672'); // 224 + 100 + 200 + 148, and the balance is the same: no second figure
+    expect(kofi).not.toHaveTextContent('Balance');
+    const esi = row('Esi Badu');
+    expect(esi).toHaveTextContent('GH₵100');
+    expect(esi).toHaveTextContent('Balance GH₵330');
+    const total = within(screen.getByRole('table', { name: 'Agent aging' })).getByText('All partners').closest('tr') as HTMLElement;
+    expect(total).toHaveTextContent('GH₵772'); // 672 + 100
   });
 
   it('shows the four mockup tiles, the exposure chart card and an All partners total row', async () => {

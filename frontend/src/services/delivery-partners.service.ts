@@ -104,6 +104,8 @@ export interface PartnerSummary {
   outNow: { orders: number; partners: number };
   waiting: { orders: number; oldestDays: number | null };
   delivered: { orders: number; revenue?: string; currency?: string };
+  /** Partner balances above zero (the dashboard's "Cash still with agents"). Missing for a role without financial:view. */
+  cash?: { value: string; currency?: string; partners: number; overdueOrders: number };
   deliverySuccess: { rate: RateResult; target: number; gapPoints: number | null };
 }
 

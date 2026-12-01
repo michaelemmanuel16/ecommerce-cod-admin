@@ -63,7 +63,31 @@ describe('Deliveries page (M4-T30)', () => {
     expect(await tile('Waiting to dispatch')).toHaveTextContent('100');
     expect(await tile('Delivered this month')).toHaveTextContent('376');
     expect(screen.getByText('12 pts under')).toBeInTheDocument();
-    expect(screen.getByText('Cash still with agents and 3PLs')).toBeInTheDocument();
+    const cash = (await screen.findByText('Cash still with agents')).closest('.kpi') as HTMLElement;
+    expect(cash).toHaveTextContent('41,250');
+    expect(cash).toHaveTextContent('Held by 4 partners');
+    expect(screen.getByText(/^Target 60% · closed (in|today|from|on|yesterday)/)).toBeInTheDocument();
+  });
+
+  it('labels the basis: the table and the success rate count orders closed in the period', async () => {
+    renderPage();
+    expect(await screen.findByText(/^Closed (in|today|from|on|yesterday)/)).toBeInTheDocument();
+    expect(screen.queryByText(/Orders placed/)).toBeNull();
+  });
+
+  it('with no closed orders in the period, the tile says so and shows no rate', async () => {
+    summary.mockResolvedValue({ ...SUMMARY, deliverySuccess: { ...SUMMARY.deliverySuccess, rate: { ...SUMMARY.deliverySuccess.rate, value: null }, gapPoints: null } });
+    renderPage();
+    expect(await screen.findByText(/^No closed orders (in|today|from|on|yesterday)/)).toBeInTheDocument();
+  });
+
+  it('a role that may not see money gets a dash on the cash tile', async () => {
+    const { cash: _cash, ...noMoney } = SUMMARY;
+    void _cash;
+    summary.mockResolvedValue(noMoney);
+    renderPage();
+    const cash = (await screen.findByText('Cash still with agents')).closest('.kpi') as HTMLElement;
+    expect(cash).toHaveTextContent('Not shown for your role');
   });
 
   it('a tab click reloads only the table (F10)', async () => {

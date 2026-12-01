@@ -226,6 +226,29 @@ describe('M5-T14: aging buckets, cash held, fee-net amounts', () => {
     expect(card.total.orders).toBe(mine);
   });
 
+  it('a partner whose balance differs from its open orders: the row figure is the sum of its buckets and the total is the sum of the rows', async () => {
+    // Staging case: ledger balance 2,320 against 2,150 of open delivered orders, and a partner with a balance but no open order
+    const a = (await mkPartner(tenantId, 'mismatchA', { daysToPay: 30 })).id;
+    const b = (await mkPartner(tenantId, 'mismatchB', { daysToPay: 30 })).id;
+    await setBalance(a, 2320);
+    await setBalance(b, 330);
+    await delivered(a, { daysAgo: 1, cod: 2030 });
+    await delivered(a, { daysAgo: 5, cod: 120 });
+
+    const body = (await agentAging()).body;
+    const rowA = partnerRow(body, a);
+    const sum = (r: any) => r.buckets.reduce((t: number, x: any) => t + Number(x.amount), 0);
+    expect(Number(rowA.cashHeld)).toBe(2320); // the ledger balance keeps its own number
+    expect(Number(rowA.unpaidAmount)).toBe(2150);
+    expect(sum(rowA)).toBe(Number(rowA.unpaidAmount));
+    const rowB = partnerRow(body, b);
+    expect([Number(rowB.cashHeld), Number(rowB.unpaidAmount), sum(rowB)]).toEqual([330, 0, 0]);
+    // the page total is the sum of the rows, and of the bucket totals
+    const rowsTotal = body.partners.reduce((t: number, r: any) => t + Number(r.unpaidAmount), 0);
+    expect(Number(body.summary.totalOutstandingAmount)).toBeCloseTo(rowsTotal, 2);
+    expect(body.summary.bucketTotals.reduce((t: number, x: any) => t + Number(x.amount), 0)).toBeCloseTo(rowsTotal, 2);
+  });
+
   it('negative cash held shows with a Finding, and the Finding closes when the balance recovers', async () => {
     const p = (await mkPartner(tenantId, 'negcash')).id;
     await setBalance(p, -75);

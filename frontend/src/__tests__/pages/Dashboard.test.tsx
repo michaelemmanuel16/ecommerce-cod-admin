@@ -81,6 +81,24 @@ describe('Dashboard data state (M3-T39, M3-T40)', () => {
     expect(screen.getByText('October target')).toBeInTheDocument();
   });
 
+  it('ladder: with no target set, the figure is labelled delivered and links to Targets', async () => {
+    const d = data();
+    d.ladder.year.target = null; d.ladder.year.percent = null; d.ladder.year.paceChip = null; d.ladder.year.tag = 'no_target';
+    for (const k of ['quarter', 'month', 'day']) { d.ladder[k].target = null; d.ladder[k].percent = null; d.ladder[k].tag = 'no_target'; }
+    useAuthStore.setState({ menu: ['dashboard', 'orders', 'finance', 'reports', 'deliveries', 'targets'] });
+    getOwner.mockResolvedValue(d);
+    renderPage();
+    expect(await screen.findByText('Q4 delivered')).toBeInTheDocument();
+    expect(screen.getByText('October delivered')).toBeInTheDocument();
+    expect(screen.getByText('Delivered today')).toBeInTheDocument();
+    expect(screen.queryByText('Q4 target')).toBeNull();
+    expect(screen.queryByText('October target')).toBeNull();
+    expect(screen.queryByText("Today's target")).toBeNull();
+    const links = screen.getAllByRole('link', { name: 'No target set' });
+    expect(links).toHaveLength(3);
+    links.forEach((l) => expect(l).toHaveAttribute('href', '/targets'));
+  });
+
   it('quests: Hit and progress, on-target days, no XP / level / streak', async () => {
     getOwner.mockResolvedValue(data());
     const { container } = renderPage();

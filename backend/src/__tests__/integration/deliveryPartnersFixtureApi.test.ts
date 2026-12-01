@@ -198,6 +198,7 @@ describe('GET /api/delivery-partners/summary (F-701)', () => {
     const res = await request(app).get(`/api/delivery-partners/summary?${RANGE}`).set(bearer(token.inventory_manager));
     expect(res.status).toBe(200);
     expect(res.body.delivered).toEqual({ orders: 376 });
+    expect(res.body.cash).toBeUndefined(); // the cash tile is money too
   });
 });
 

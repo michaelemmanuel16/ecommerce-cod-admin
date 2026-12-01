@@ -21,17 +21,22 @@ function Bar({ percent, tag, pace }: { percent: number | null; tag: ProgressTag;
   );
 }
 
-function RungView({ label, info, rung, currency }: { label: string; info: typeof INFO.quarter; rung: Rung; currency: string }) {
+/** "No target set", with a link to the Targets page when the person may open it. */
+function NoTarget() {
+  return <PageLink to={PATHS.targets} className="plain">No target set</PageLink>;
+}
+
+function RungView({ label, noTargetLabel, info, rung, currency }: { label: string; noTargetLabel: string; info: typeof INFO.quarter; rung: Rung; currency: string }) {
   const tag = PROGRESS_TAG[rung.tag];
   return (
     <div className="rung">
       <small>
-        <PageLink to={PATHS.targets} className="plain" tip={info}>{label}</PageLink>
+        <PageLink to={PATHS.targets} className="plain" tip={info}>{rung.target === null ? noTargetLabel : label}</PageLink>
       </small>
       {/* "No target" is already said by the line under the figure and the empty bar: no tag for it */}
       <div className="v num">{wholeMoney(rung.actual, currency)} {rung.tag !== 'no_target' && <Tag tone={tag.tone}>{tag.label}</Tag>}</div>
       <div className="t">
-        {rung.target === null ? 'No target set' : `of ${wholeMoney(rung.target, currency)} · ${plural(rung.daysLeft, 'day')} left`}
+        {rung.target === null ? <NoTarget /> : `of ${wholeMoney(rung.target, currency)} · ${plural(rung.daysLeft, 'day')} left`}
       </div>
       <Bar percent={rung.percent} tag={rung.tag} pace={rung.target === null ? undefined : rung.pace} />
     </div>
@@ -70,13 +75,13 @@ export function LadderCard({ ladder, asOfDate }: { ladder: Ladder; asOfDate: str
         {/* The margin chip (F-202) comes with the margin KPI in M5: the API sends no margin yet, so the chip is left out. */}
       </div>
       <div className="rungs">
-        <RungView label={asOfDate ? `Q${quarterOf(asOfDate)} target` : 'Quarter target'} info={INFO.quarter} rung={quarter} currency={currency} />
-        <RungView label={asOfDate ? `${monthName(asOfDate)} target` : 'Month target'} info={INFO.month} rung={month} currency={currency} />
+        <RungView label={asOfDate ? `Q${quarterOf(asOfDate)} target` : 'Quarter target'} noTargetLabel={asOfDate ? `Q${quarterOf(asOfDate)} delivered` : 'Quarter delivered'} info={INFO.quarter} rung={quarter} currency={currency} />
+        <RungView label={asOfDate ? `${monthName(asOfDate)} target` : 'Month target'} noTargetLabel={asOfDate ? `${monthName(asOfDate)} delivered` : 'Month delivered'} info={INFO.month} rung={month} currency={currency} />
         <div className="rung">
-          <small><Tip info={INFO.today}>Today's target</Tip></small>
+          <small><Tip info={INFO.today}>{day.target === null ? 'Delivered today' : "Today's target"}</Tip></small>
           <div className="v num">{wholeMoney(day.actual, currency)} {day.tag !== 'no_target' && <Tag tone={dayTag.tone}>{dayTag.label}</Tag>}</div>
           <div className="t">
-            {day.target === null ? 'No target set' : `of ${hundredsMoney(day.target, currency)}`} {'\u00B7'} {day.deliveredOrders} delivered so far
+            {day.target === null ? <NoTarget /> : `of ${hundredsMoney(day.target, currency)}`} {'\u00B7'} {day.deliveredOrders} delivered so far
           </div>
           <Bar percent={day.percent} tag={dayBar} />
         </div>

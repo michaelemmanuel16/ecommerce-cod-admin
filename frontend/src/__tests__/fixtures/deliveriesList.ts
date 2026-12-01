@@ -31,6 +31,7 @@ export const SUMMARY: PartnerSummary = {
   outNow: { orders: 148, partners: 5 },
   waiting: { orders: 100, oldestDays: 3 },
   delivered: { orders: 376, revenue: '92000.00', currency: 'GHS' },
+  cash: { value: '41250.00', currency: 'GHS', partners: 4, overdueOrders: 9 },
   deliverySuccess: { rate: rate(48.3, 376, 354, 48), target: 60, gapPoints: 11.7 },
 };
 

@@ -29,7 +29,8 @@ export function AgentAgingTab({ report, busyId, onRemind, onBlock, onUnblock, on
   const [overdueOnly, setOverdueOnly] = useState(false);
   const rows = useMemo(() => (overdueOnly ? report.partners.filter((p) => p.overdueOrders > 0) : report.partners), [report.partners, overdueOnly]);
   const { summary } = report;
-  const cashTotal = report.partners.reduce((sum, p) => sum + p.cashHeld, 0);
+  // Both totals add the rows of the same read, so the row figure is the sum of its four buckets and the total is the sum of the rows
+  const unpaidTotal = report.partners.reduce((sum, p) => sum + p.unpaidAmount, 0);
   // the oldest unpaid order across all partners
   const oldest = report.partners.reduce<number | null>((max, p) => (p.oldestUnpaidDays === null ? max : Math.max(max ?? 0, p.oldestUnpaidDays)), null);
 
@@ -50,11 +51,17 @@ export function AgentAgingTab({ report, busyId, onRemind, onBlock, onUnblock, on
       ),
     },
     {
-      key: 'cash',
-      header: 'Cash held',
+      key: 'unpaid',
+      header: 'Unpaid',
       right: true,
-      total: <b className="num">{formatCurrency(cashTotal)}</b>,
-      render: (p) => <b className={p.negativeCashHeld ? 'num neg' : 'num'}>{formatCurrency(p.cashHeld)}</b>,
+      total: <b className="num">{formatCurrency(unpaidTotal)}</b>,
+      // The partner's running balance is a ledger figure, not the orders: shown small, and only when it differs
+      render: (p) => (
+        <div>
+          <b className="num">{formatCurrency(p.unpaidAmount)}</b>
+          {Math.abs(p.cashHeld - p.unpaidAmount) >= 0.005 && <small className={p.negativeCashHeld ? 'neg' : 'mut'} style={{ display: 'block' }}>Balance {formatCurrency(p.cashHeld)}</small>}
+        </div>
+      ),
     },
     ...summary.bucketTotals.map((total): Column<AgingPartner> => ({
       key: `b${total.key}`,
