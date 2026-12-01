@@ -62,9 +62,11 @@ describe('Edit customer with legacy data (D4)', () => {
 
   it('every field has an accessible label, City/Town and Notes included', () => {
     renderModal(LEGACY);
-    for (const label of ['First name', 'Phone', 'State', 'City/Town', 'Street address', 'Internal notes']) {
+    for (const label of ['First name', 'Phone', 'State', 'City/Town', 'Street address']) {
       expect(screen.getByLabelText(label)).toBeTruthy();
     }
+    // the label also holds "(optional)"
+    expect(screen.getByLabelText(/^Internal notes/)).toBeTruthy();
   });
 
   it('an add still needs the town', async () => {

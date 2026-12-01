@@ -89,6 +89,8 @@ describe('orders on the delivery date basis', () => {
   });
 });
 
+const prisma_customer = (id: number) => prismaBase.customer.findUniqueOrThrow({ where: { id } });
+
 describe('customers imported with legacy data', () => {
   const edit = (id: number, body: Record<string, unknown>) =>
     request(app).put(`/api/customers/${id}`).send(body).set(bearer(owner));
@@ -104,7 +106,8 @@ describe('customers imported with legacy data', () => {
   it('saves a note while the old phone and empty town stay as they are, and reads it back', async () => {
     const res = await edit(ids.legacy, { phoneNumber: `+0001${tail}`, notes: 'called back' });
     expect(res.status).toBe(200);
-    const back = (await read(ids.legacy)).body.customer ?? (await read(ids.legacy)).body;
+    const body = (await read(ids.legacy)).body;
+    const back = body.customer ?? body;
     expect(back.notes).toBe('called back');
     expect(back.phoneNumber).toBe(`+0001${tail}`);
     expect(back.area).toBe('');
@@ -122,6 +125,21 @@ describe('customers imported with legacy data', () => {
       expect(res.status).toBe(400);
     }
     expect((await prisma_customer(ids.legacy)).phoneNumber).toBe(`+0001${tail}`);
+  });
+
+  it('refuses a blank phone even when the stored phone is blank too, and leaves the row as it was', async () => {
+    const blank = await prismaBase.customer.create({ data: customerData('Blank', 3, { phoneNumber: '', area: 'Accra' }) as any });
+    try {
+      for (const phoneNumber of ['', '  ', null]) {
+        const res = await edit(blank.id, { phoneNumber, notes: 'x' });
+        expect(res.status).toBe(400);
+      }
+      const row = await prisma_customer(blank.id);
+      expect(row.phoneNumber).toBe('');
+      expect(row.notes ?? null).toBe(blank.notes ?? null);
+    } finally {
+      await prismaBase.customer.delete({ where: { id: blank.id } });
+    }
   });
 
   it('refuses the phone 123', async () => {
@@ -148,8 +166,6 @@ describe('customers imported with legacy data', () => {
     expect(back.phoneNumber).toBe(`+233245${tail}`);
   });
 });
-
-const prisma_customer = (id: number) => prismaBase.customer.findUniqueOrThrow({ where: { id } });
 
 describe('town filter', () => {
   it('cleanTown trims the region suffix and the country, and collapses spacing', () => {

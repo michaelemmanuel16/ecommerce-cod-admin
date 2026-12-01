@@ -99,7 +99,7 @@ export class CustomerService {
   }
 
   /** The list filters as a `where`, shared by the list, the tiles and the export (F-361). */
-  private async listWhere(filters: CustomerFilters, requester?: Requester): Promise<Prisma.CustomerWhereInput> {
+  private async listWhere(filters: CustomerFilters, requester?: Requester, towns?: string[]): Promise<Prisma.CustomerWhereInput> {
     const { search, area, region, risk, blocked, flagged, segment, tags } = filters;
     const and: Prisma.CustomerWhereInput[] = [];
 
@@ -127,7 +127,7 @@ export class CustomerService {
     }
 
     // The filter holds clean town names; every stored spelling of that town matches
-    if (area) and.push({ area: { in: await this.spellingsOfTown(area, scope) } });
+    if (area) and.push({ area: { in: await this.spellingsOfTown(area, scope, towns) } });
     if (region) and.push({ state: region });
     if (tags && tags.length > 0) and.push({ tags: { hasSome: tags } });
 
@@ -228,9 +228,11 @@ export class CustomerService {
    */
   async getSummary(filters: CustomerFilters, requester?: Requester) {
     const base = { ...filters, segment: undefined };
-    const baseWhere = await this.listWhere(base, requester);
+    // The stored towns are read once for this call, not once per count
+    const towns = base.area ? await this.rawTowns(this.scopeWhere(requester)) : undefined;
+    const baseWhere = await this.listWhere(base, requester, towns);
     const count = async (extra: Partial<CustomerFilters>) =>
-      prisma.customer.count({ where: await this.listWhere({ ...base, ...extra }, requester) });
+      prisma.customer.count({ where: await this.listWhere({ ...base, ...extra }, requester, towns) });
 
     const zone = getStoreTimeZone(getTenantId());
     const monthStart = startOfDay(`${localDate(new Date(), zone).slice(0, 7)}-01`, zone);
@@ -273,9 +275,9 @@ export class CustomerService {
   }
 
   /** Every stored spelling that cleans to the same town as `town`; `town` itself when none does. */
-  private async spellingsOfTown(town: string, scope: Prisma.CustomerWhereInput | null): Promise<string[]> {
+  private async spellingsOfTown(town: string, scope: Prisma.CustomerWhereInput | null, towns?: string[]): Promise<string[]> {
     const key = cleanTown(town).toLowerCase();
-    const matches = (await this.rawTowns(scope)).filter((a) => cleanTown(a).toLowerCase() === key);
+    const matches = (towns ?? await this.rawTowns(scope)).filter((a) => cleanTown(a).toLowerCase() === key);
     return matches.length ? matches : [town];
   }
 
@@ -496,13 +498,13 @@ export class CustomerService {
       if (updateData[field] !== undefined) changes[field] = updateData[field];
     }
     // A phone that was sent and differs from the stored one must pass the rules; an unchanged legacy phone passes.
-    // The phone is required, so it cannot be blank or null. The alternate phone is optional, so blank clears it.
+    // The phone is required, so a blank or null one always fails (the form sends only changed fields). The alternate phone is optional, so blank clears it.
     const checkPhone = (field: 'phoneNumber' | 'alternatePhone', label: string, required: boolean) => {
       if (!(field in changes)) return;
       const value = changes[field];
       const blank = value === null || value === undefined || String(value).trim() === '';
       if (blank) {
-        if (required && customer[field] !== value) throw new AppError(`${label} is required`, 400);
+        if (required) throw new AppError(`${label} is required`, 400);
         return;
       }
       const stored = normalizePhoneForStorage(String(value));

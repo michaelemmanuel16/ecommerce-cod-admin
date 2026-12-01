@@ -117,7 +117,9 @@ const iso = (d: Date): string => d.toISOString().slice(0, 10);
 const utc = (y: number, m: number, d: number): Date => new Date(Date.UTC(y, m, d));
 
 /** "All time": a range wider than any order. It is a fixed pair, so a copied link keeps meaning every order. */
-const ALL_TIME = { from: '2000-01-01', to: '2099-12-31' };
+export const ALL_TIME_FROM = '2000-01-01';
+export const ALL_TIME_TO = '2099-12-31';
+const ALL_TIME = { from: ALL_TIME_FROM, to: ALL_TIME_TO };
 
 export function presetRange(preset: Exclude<RangePreset, 'custom'>, now: Date = new Date()): { from: string; to: string } {
   const y = now.getUTCFullYear();

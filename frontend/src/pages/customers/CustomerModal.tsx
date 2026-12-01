@@ -223,7 +223,7 @@ export function CustomerModal({ open, onClose, customer, onSaved }: CustomerModa
           <label htmlFor="cm-notes">
             Internal notes <span className="opt">(optional)</span>
           </label>
-          <textarea id="cm-notes" aria-label="Internal notes" rows={3} value={fields.notes} onChange={set('notes')} />
+          <textarea id="cm-notes" rows={3} value={fields.notes} onChange={set('notes')} />
         </div>
         <button type="submit" hidden />
       </form>
