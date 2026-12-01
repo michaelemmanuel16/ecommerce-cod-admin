@@ -85,8 +85,12 @@ export const orderDetailService = {
 
     return {
       ...row,
-      // The stored photo address is a public storage link: it must never leave the server (deliveryProof gives a signed link)
-      delivery: row.delivery && { ...row.delivery, proofImageUrl: null },
+      // The stored photo address is a public storage link: it must never leave the server (deliveryProof gives a signed link).
+      // proofData can hold the same link. A reader without proof access also gets no proof type or recipient.
+      delivery: row.delivery && {
+        ...row.delivery, proofImageUrl: null, proofData: null,
+        ...(canSeeProof ? {} : { proofType: null, recipientName: null, recipientPhone: null }),
+      },
       displayNumber: formatOrderNumber(order.id),
       sourceLabel: sourceLabelOf(order.source, formSubmissions[0]?.form.name),
       items: order.orderItems,

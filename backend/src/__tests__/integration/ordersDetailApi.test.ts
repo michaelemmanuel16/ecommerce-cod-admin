@@ -74,7 +74,7 @@ describe('GET /api/orders/:id delivery proof photo', () => {
     const id = await mkOrder('delivered', { deliveryAgentId: U.agent.id, customerRepId: U.rep.id, deliveryDate: new Date() });
     const when = new Date('2026-11-30T10:30:00.000Z');
     const d = await prismaBase.delivery.create({
-      data: { orderId: id, agentId: U.agent.id, actualDeliveryTime: when, proofType: 'photo', proofImageUrl: '/uploads/proof/secret-name.jpg', tenantId },
+      data: { orderId: id, agentId: U.agent.id, actualDeliveryTime: when, proofType: 'photo', proofImageUrl: '/uploads/proof/secret-name.jpg', proofData: '/uploads/proof/secret-name.jpg', recipientName: 'Door Recipient', tenantId },
     });
     const res = await detail('owner', id);
     expect(res.status).toBe(200);
@@ -90,6 +90,9 @@ describe('GET /api/orders/:id delivery proof photo', () => {
     expect(asRep.status).toBe(200);
     expect(asRep.body.order.deliveryProof).toBeNull();
     expect(JSON.stringify(asRep.body)).not.toContain('secret-name');
+    expect(asRep.body.order.delivery.recipientName).toBeNull();
+    expect(asRep.body.order.delivery.proofType).toBeNull();
+    expect(res.body.order.delivery.recipientName).toBe('Door Recipient');
   });
 
   it('is null when the delivery has no photo, or there is no delivery row', async () => {
