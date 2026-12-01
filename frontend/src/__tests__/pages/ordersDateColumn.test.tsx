@@ -23,4 +23,15 @@ describe('Orders Date column follows the date basis', () => {
     expect(screen.getByTestId('a')).toHaveTextContent('20 Oct');
     expect(screen.getByTestId('b')).toHaveTextContent(/^—$/);
   });
+
+  it('closing bases say the list is ordered by order date; created basis does not', () => {
+    render(<div>
+      <span data-testid='c'>{dateColumn('closed').header}</span>
+      <span data-testid='d'>{dateColumn('delivery').header}</span>
+      <span data-testid='o'>{dateColumn('created').header}</span>
+    </div>);
+    expect(screen.getByTestId('c')).toHaveTextContent(/Closed date.*listed by order date/);
+    expect(screen.getByTestId('d')).toHaveTextContent(/Delivery date.*listed by order date/);
+    expect(screen.getByTestId('o')).not.toHaveTextContent(/listed by order date/);
+  });
 });

@@ -504,7 +504,7 @@ export async function deliveryReport(tenantId: string, r: ReportRange, access: R
       ? await runInTenant(tenantId, () => prisma.user.findMany({ where: { id: { in: missing } }, select: { id: true, firstName: true, lastName: true } }))
       : [];
     const nameOf = new Map(users.map((u) => [u.id, `${u.firstName} ${u.lastName}`.trim()]));
-    const partnerIds = [...new Set([...ratedBy.keys(), ...closedBy.keys()])].sort((a, b) => a - b);
+    const partnerIds = [...new Set([...ratedBy.keys(), ...closedBy.keys()])];
     const rows: Array<{
       partnerId: number | null; name: string; assigned: number; delivered: number; failedOrReturned: number; outNow: number; closed: number;
       successRate: number | null; confirmedToDispatchedDays: number | null; dispatchedToDeliveredDays: number | null; cashHeld?: string; paysInDays: number | null;
@@ -525,6 +525,7 @@ export async function deliveryReport(tenantId: string, r: ReportRange, access: R
       };
     });
     rows.sort((a, b) => a.name.localeCompare(b.name));
+    // The "No partner" row is pushed after the sort on purpose: it always shows last
     // Closed orders with no partner: a row of their own, so the rows still sum to the total.
     const noneClosed = noPartner.delivered + noPartner.failed + noPartner.returned;
     if (noneClosed > 0) {
