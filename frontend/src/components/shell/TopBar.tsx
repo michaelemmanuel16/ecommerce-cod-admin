@@ -1,6 +1,7 @@
 import { Menu, Moon, Search, Sparkles } from 'lucide-react';
 import { useTheme } from '../../hooks/useTheme';
-import { useShellStore } from '../../stores/shellStore';
+import { AGENT_NOT_READY, useShellStore } from '../../stores/shellStore';
+import { useToast } from '../ui-v2';
 import { NotificationMenu } from './NotificationMenu';
 import { UserMenu } from './UserMenu';
 
@@ -14,6 +15,7 @@ export function TopBar({ mobileOpen, onToggleMobileMenu }: TopBarProps) {
   const [, toggleTheme] = useTheme();
   const setPaletteOpen = useShellStore((s) => s.setPaletteOpen);
   const setDrawerOpen = useShellStore((s) => s.setDrawerOpen);
+  const say = useToast();
 
   return (
     <header className="top">
@@ -33,7 +35,7 @@ export function TopBar({ mobileOpen, onToggleMobileMenu }: TopBarProps) {
       <div className="spacer" />
       <button type="button" className="ibtn" onClick={toggleTheme} aria-label="Toggle dark mode"><Moon /></button>
       <NotificationMenu />
-      <button type="button" className="agentbtn" onClick={() => setDrawerOpen(true)}>
+      <button type="button" className="agentbtn" onClick={() => { setDrawerOpen(true); say(AGENT_NOT_READY); }}>
         <Sparkles className="spark" /><span>Ask agent</span>
       </button>
       <UserMenu />

@@ -54,6 +54,10 @@ const VALID_ORDER_STATUSES = new Set(Object.values(OrderStatus));
  * In progress, or Finished. The frontend mirrors this in RepOrdersPage.tsx.
  * payment_pending and payment_failed are in In progress on purpose: the rep still watches them.
  */
+/** The name an order line shows: an add-on line points productId at the main product, its own name is in metadata.upsellName (as in the owner drawer). */
+const itemName = (i: { metadata?: unknown; product?: { name: string } | null }, fallback: string): string =>
+  (i.metadata as { upsellName?: string } | null)?.upsellName ?? i.product?.name ?? fallback;
+
 export const REP_ORDER_GROUPS = {
   pending: ['pending_confirmation'],
   in_progress: ['payment_pending', 'confirmed', 'preparing', 'ready_for_pickup', 'out_for_delivery', 'payment_failed'],
@@ -195,7 +199,7 @@ export async function getOrders(actor: Requester, query: RepOrdersQuery = {}) {
     } : null,
     items: o.orderItems.map((i) => ({
       productId: i.productId,
-      productName: i.product?.name ?? 'Product',
+      productName: itemName(i, 'Product'),
       quantity: i.quantity,
       unitPrice: Money.toApi(i.unitPrice),
       totalPrice: Money.toApi(i.totalPrice),
@@ -959,7 +963,7 @@ export async function getQueue(
       }
     }
 
-    const itemsSummary = o.orderItems.map((item) => `${item.quantity}x ${item.product.name}`).join(', ');
+    const itemsSummary = o.orderItems.map((item) => `${item.quantity}x ${itemName(item, 'Product')}`).join(', ');
     const customerName = fullName(o.customer);
     const area = o.deliveryArea || o.customer.area || o.deliveryState || o.customer.state || '';
 
@@ -1178,7 +1182,7 @@ export async function getCallCard(
     items: order.orderItems.map((item) => ({
       id: item.id,
       productId: item.productId,
-      productName: item.product?.name ?? 'Unknown',
+      productName: itemName(item, 'Unknown'),
       quantity: item.quantity,
       unitPrice: Money.toApi(item.unitPrice),
       totalPrice: Money.toApi(item.totalPrice),

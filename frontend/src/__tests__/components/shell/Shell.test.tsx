@@ -246,5 +246,7 @@ describe('Shell', () => {
     expect(useShellStore.getState().paletteOpen).toBe(true);
     await userEvent.click(screen.getByRole('button', { name: /Ask agent/ }));
     expect(useShellStore.getState().drawerOpen).toBe(true);
+    // nothing else opens yet, so the button says so instead of doing nothing
+    expect(await screen.findByText('The agent is not available yet.')).toBeInTheDocument();
   });
 });

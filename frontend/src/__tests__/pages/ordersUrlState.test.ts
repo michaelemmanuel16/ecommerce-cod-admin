@@ -39,6 +39,15 @@ describe('Orders URL state (M3-T43)', () => {
     expect(listParams(DEFAULT_VIEW, 25, NOW).failureReason).toBeUndefined();
   });
 
+  it('All time on a closing-date basis sends no dates, so the server lists closed orders with no date; other ranges and the order-date basis send them', () => {
+    const allDelivery = listParams(parseView(new URLSearchParams('from=2000-01-01&to=2099-12-31&basis=delivery')), 25, NOW);
+    expect(allDelivery.startDate).toBeUndefined();
+    expect(allDelivery.endDate).toBeUndefined();
+    expect(allDelivery.dateBasis).toBe('delivery');
+    expect(listParams(parseView(new URLSearchParams('from=2026-10-01&to=2026-10-31&basis=delivery')), 25, NOW).startDate).toBe('2026-10-01');
+    expect(listParams(parseView(new URLSearchParams('from=2000-01-01&to=2099-12-31')), 25, NOW).startDate).toBe('2000-01-01');
+  });
+
   it('basis=closed (the reasons card) is kept and sent as dateBasis; the default and delivery basis are unchanged', () => {
     const view = parseView(new URLSearchParams('failure=refused&from=2026-10-01&to=2026-10-17&basis=closed'));
     expect(view.basis).toBe('closed');

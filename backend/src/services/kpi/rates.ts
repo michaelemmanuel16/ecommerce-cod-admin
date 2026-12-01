@@ -104,7 +104,20 @@ export function closedOutcomeResult(
 
 /** The three outcomes of a delivery window, as order filters. One definition for `rates` and for the per-partner batch. */
 const deliveredIn = (window: { gte: Date; lt: Date }): Prisma.OrderWhereInput => ({ deletedAt: null, status: 'delivered', deliveryDate: window });
-export const returnedIn = (window: Prisma.DateTimeFilter): Prisma.OrderWhereInput => ({ deletedAt: null, status: 'returned', returnedAt: window });
+/**
+ * Returned by its return date (`returnedAt`). An order returned before the column was filled (an import or a move from before
+ * M1) has none: its last `returned` history row is the day, and updatedAt when it has no such row. The same fallback as
+ * `failedIn`, so a returned order is never dropped from a closed-in-range count for want of a date.
+ */
+export const returnedIn = (window: Prisma.DateTimeFilter): Prisma.OrderWhereInput => ({
+  deletedAt: null,
+  status: 'returned',
+  OR: [
+    { returnedAt: window },
+    { returnedAt: null, orderHistory: { some: { status: 'returned', createdAt: window } } },
+    { returnedAt: null, orderHistory: { none: { status: 'returned' } }, updatedAt: window },
+  ],
+});
 export const failedIn = (window: Prisma.DateTimeFilter): Prisma.OrderWhereInput => ({
   deletedAt: null,
   status: 'failed_delivery',
@@ -120,7 +133,7 @@ interface OutcomeCounts { delivered: number; failed: number; returned: number }
 async function countOutcomes(scope: Prisma.OrderWhereInput, window: { gte: Date; lt: Date }): Promise<OutcomeCounts> {
   const [delivered, returned, failed] = await Promise.all([
     prisma.order.count({ where: { ...scope, ...deliveredIn(window) } }),
-    prisma.order.count({ where: { ...scope, ...returnedIn(window) } }),
+    prisma.order.count({ where: { AND: [scope, returnedIn(window)] } }),
     prisma.order.count({ where: { AND: [scope, failedIn(window)] } }),
   ]);
   return { delivered, failed, returned };

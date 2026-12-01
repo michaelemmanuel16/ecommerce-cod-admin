@@ -497,6 +497,7 @@ model Order {
   @@index([orderType])
   @@index([tenantId])
   @@index([tenantId, deliveryAgentId, externalOrderId])
+  @@index([tenantId, createdAt, id])
   @@index([tenantId, confirmedAt])
   @@index([tenantId, dispatchedAt])
   @@index([tenantId, status, deliveryDate])

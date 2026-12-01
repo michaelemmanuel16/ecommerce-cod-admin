@@ -50,7 +50,7 @@ export function SalesTab({ report, ctl }: { report: SalesReport | null; ctl: Tab
               {cash && (
                 <Tile
                   icon={<Wallet />} tone="mint" value={compactMoney(cash.value, t.currency)} label="Cash received"
-                  footer={<span>{wholePercent(cash.percentOfDeliveredRevenue)} of delivered revenue</span>}
+                  footer={<span>Payouts received in these dates, for any delivery date</span>}
                   delta={compare ? percentChange(cash.deltaPercent, cash.previous === null ? null : compactMoney(cash.previous, t.currency)) : null}
                 />
               )}

@@ -157,16 +157,26 @@ function closedIn(range: Prisma.DateTimeFilter): Prisma.OrderWhereInput[] {
 
 /** The day each of these orders was closed (the Date column on the delivery basis). null for an order that is not closed. */
 async function closedDates(orders: Array<{ id: number; status: OrderStatus; deliveryDate: Date | null; returnedAt: Date | null; updatedAt: Date }>): Promise<Map<number, Date | null>> {
-  const failedIds = orders.filter((o) => o.status === 'failed_delivery').map((o) => o.id);
-  const history = failedIds.length
-    ? await prisma.orderHistory.findMany({ where: { orderId: { in: failedIds }, status: 'failed_delivery' }, select: { orderId: true, createdAt: true }, orderBy: { createdAt: 'desc' } })
+  // Failed and returned orders with no stored date read their last history row of that status.
+  const needsHistory = orders.filter((o) => o.status === 'failed_delivery' || (o.status === 'returned' && !o.returnedAt));
+  const history = needsHistory.length
+    ? await prisma.orderHistory.findMany({
+        where: { orderId: { in: needsHistory.map((o) => o.id) }, status: { in: ['failed_delivery', 'returned'] } },
+        select: { orderId: true, status: true, createdAt: true },
+        orderBy: { createdAt: 'desc' },
+      })
     : [];
-  const failedAt = new Map<number, Date>();
-  // The latest move to failed delivery wins, as in the rate. An order with no such history row (written straight to the table)
-  // falls back to updatedAt, the same rule `failedIn` uses to filter it, so a row in a date filter shows a date inside that range.
-  // History is newest first, so the first row seen for an order is its latest.
-  for (const h of history) if (!failedAt.has(h.orderId)) failedAt.set(h.orderId, h.createdAt);
-  return new Map(orders.map((o) => [o.id, o.status === 'failed_delivery' ? failedAt.get(o.id) ?? o.updatedAt : o.status === 'returned' ? o.returnedAt : o.deliveryDate]));
+  const movedAt = new Map<string, Date>();
+  // The latest move to failed delivery (or returned) wins, as in the rate. An order with no such history row (written straight to
+  // the table) falls back to updatedAt, the same rule `failedIn` and `returnedIn` use to filter it, so a row in a date filter
+  // shows a date inside that range. History is newest first, so the first row seen for an order is its latest.
+  for (const h of history) if (!movedAt.has(`${h.orderId}:${h.status}`)) movedAt.set(`${h.orderId}:${h.status}`, h.createdAt);
+  const dateOf = (o: (typeof orders)[number]): Date | null => {
+    if (o.status === 'failed_delivery') return movedAt.get(`${o.id}:failed_delivery`) ?? o.updatedAt;
+    if (o.status === 'returned') return o.returnedAt ?? movedAt.get(`${o.id}:returned`) ?? o.updatedAt;
+    return o.deliveryDate;
+  };
+  return new Map(orders.map((o) => [o.id, dateOf(o)]));
 }
 
 /** The list `where`: tenant comes from the client extension. `withStatus: false` is the tab counts. */
@@ -190,6 +200,12 @@ function listWhere(filters: OrderFilters, requester: Requester | undefined, with
   if (filters.area) and.push({ deliveryArea: filters.area });
   if (filters.productIds?.length) and.push({ orderItems: { some: { productId: { in: filters.productIds } } } });
   if (filters.flag) and.push(orderFlagService.where(filters.flag));
+
+  if (!filters.startDate && !filters.endDate && (filters.dateBasis === 'delivery' || filters.dateBasis === 'closed')) {
+    // "All time" on a closing-date basis: every closed order, even one with no closing date (its Date column shows a dash).
+    // Open orders are not closed, so they stay out as they do with a range.
+    and.push({ status: { in: filters.dateBasis === 'delivery' ? ['delivered', 'digital_delivered', 'returned', 'failed_delivery'] : ['returned', 'failed_delivery'] } });
+  }
 
   if (filters.startDate || filters.endDate) {
     const range = { ...(filters.startDate && { gte: filters.startDate }), ...(filters.endDate && { lte: filters.endDate }) };
