@@ -485,6 +485,7 @@ export class DeliveryService {
 
     // Active statuses are always shown (no date filter); terminal statuses are date-filtered
     const ACTIVE_STATUSES: OrderStatus[] = ['ready_for_pickup', 'out_for_delivery'];
+    // No 'returned': an agent's list ends at delivered or failed; a return happens later, at the warehouse
     const TERMINAL_STATUSES: OutcomeStatus[] = ['delivered', 'failed_delivery'];
 
     const hasDateFilter = !!(filters?.startDate || filters?.endDate);
