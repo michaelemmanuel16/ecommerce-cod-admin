@@ -26,7 +26,7 @@ let customerId: number;
 const delivered = async (agentId: number, cod: number, fee = 0) => {
   const at = new Date(Date.now() - 2 * DAY);
   const order = await prismaBase.order.create({
-    data: { customerId, status: 'delivered', subtotal: cod, totalAmount: cod, codAmount: cod, deliveryAgentId: agentId, deliveryDate: at, deliveryFee: fee, tenantId } as any,
+    data: { customerId, status: 'delivered', subtotal: cod, totalAmount: cod, codAmount: cod, deliveryAgentId: agentId, deliveryDate: at, deliveryFee: fee, tenantId },
   });
   await prismaBase.agentCollection.create({ data: { tenantId, orderId: order.id, agentId, amount: cod - fee, status: 'draft', allocatedAmount: 0, collectionDate: at } });
 };

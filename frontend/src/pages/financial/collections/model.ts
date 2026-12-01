@@ -50,8 +50,11 @@ export const receiptName = (url: string): string => decodeURIComponent(url.split
 export const partnerName = (d: { agentId: number; agent?: { firstName: string; lastName: string } }): string =>
   (d.agent ? `${d.agent.firstName} ${d.agent.lastName}`.trim() : '') || `Partner #${d.agentId}`;
 
+/** The deposit methods the API accepts. */
+type DepositMethodValue = 'mobile_money' | 'bank_transfer' | 'cash' | 'check';
+
 /** The deposit method as the person reads it; the stored value stays "check", Ghana says "Cheque".
  * The key order is the dropdown order in MobileCollections. */
 export const DEPOSIT_METHOD_LABELS: Record<string, string> = {
   mobile_money: 'Mobile money', bank_transfer: 'Bank transfer', cash: 'Cash', check: 'Cheque',
-};
+} satisfies Record<DepositMethodValue, string>;
