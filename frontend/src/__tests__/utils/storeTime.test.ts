@@ -23,9 +23,11 @@ describe('store time on agent screens', () => {
     expect(storeDateTime('nope')).toBe('');
     expect(storeDate('nope')).toBe('');
     expect(storeDayLabel(new Date('nope'))).toBe('');
+    expect(storeDay('nope')).toBe('');
   });
 
   it('a good value still gives a day label', () => {
     expect(storeDayLabel(new Date('2026-12-01T10:00:00Z'))).toMatch(/^Tue,? 1 Dec$/);
+    expect(storeDay('2026-12-01T10:00:00Z')).toBe('2026-12-01');
   });
 });

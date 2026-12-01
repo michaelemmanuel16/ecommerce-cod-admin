@@ -80,8 +80,11 @@ export function storeDate(iso: string | Date): string {
 }
 
 /** A day in store time: "2026-12-01" (the start of the store day is what the API reads for a date-only value). */
-export const storeDay = (d: string | Date = new Date()): string =>
-  new Intl.DateTimeFormat('en-CA', { timeZone: STORE_ZONE }).format(new Date(d));
+export function storeDay(d: string | Date = new Date()): string {
+  const dt = new Date(d);
+  if (Number.isNaN(dt.getTime())) return '';
+  return new Intl.DateTimeFormat('en-CA', { timeZone: STORE_ZONE }).format(dt);
+}
 
 /** "Tue, 1 Dec": the store day, for a screen header. */
 export function storeDayLabel(d: Date = new Date()): string {
