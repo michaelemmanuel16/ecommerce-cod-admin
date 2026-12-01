@@ -1,17 +1,25 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { Button, Input, Modal, Select } from '../ui-v2';
 import { apiErrorMessage } from '../../utils/apiError';
 import { DeliveryAgent } from '../../services/delivery-agents.service';
+import { deliveryPartnersService } from '../../services/delivery-partners.service';
+import { VEHICLE_TYPES } from '../../pages/deliveries/model';
 import { useDeliveryAgentsStore } from '../../stores/deliveryAgentsStore';
 
 interface AgentEditModalProps {
   onClose: () => void;
   agent: DeliveryAgent;
+  /** The partner's base town (the partner profile). It is the one place the town is kept; the Fees tab edits the same value. */
+  baseTown?: string | null;
+  /** Called when the partner save failed after the person save went through, so the drawer can reload what was saved. */
+  onPartialSave?: () => void;
 }
 
 export const AgentEditModal: React.FC<AgentEditModalProps> = ({
   onClose,
-  agent
+  agent,
+  baseTown,
+  onPartialSave
 }) => {
   const { updateAgent } = useDeliveryAgentsStore();
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -22,26 +30,11 @@ export const AgentEditModal: React.FC<AgentEditModalProps> = ({
     phoneNumber: agent.phoneNumber || '',
     vehicleType: agent.vehicleType || '',
     vehicleId: agent.vehicleId || '',
-    deliveryRate: (agent.deliveryRate ?? (agent as any).commissionAmount)?.toString() || '',
-    location: agent.location || '',
+    baseTown: baseTown || '',
     isActive: agent.isActive
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saveError, setSaveError] = useState<string | null>(null);
-
-  useEffect(() => {
-    setFormData({
-      firstName: agent.firstName,
-      lastName: agent.lastName,
-      email: agent.email,
-      phoneNumber: agent.phoneNumber || '',
-      vehicleType: agent.vehicleType || '',
-      vehicleId: agent.vehicleId || '',
-      deliveryRate: (agent.deliveryRate ?? (agent as any).commissionAmount)?.toString() || '',
-      location: agent.location || '',
-      isActive: agent.isActive
-    });
-  }, [agent]);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     const { name, value, type } = e.target;
@@ -73,9 +66,6 @@ export const AgentEditModal: React.FC<AgentEditModalProps> = ({
     } else if (!/\S+@\S+\.\S+/.test(formData.email)) {
       newErrors.email = 'Email is invalid';
     }
-    if (formData.deliveryRate && isNaN(Number(formData.deliveryRate))) {
-      newErrors.deliveryRate = 'Delivery rate must be a number';
-    }
 
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
@@ -93,16 +83,25 @@ export const AgentEditModal: React.FC<AgentEditModalProps> = ({
         firstName: formData.firstName,
         lastName: formData.lastName,
         email: formData.email,
-        phoneNumber: formData.phoneNumber || undefined,
-        vehicleType: formData.vehicleType || undefined,
-        vehicleId: formData.vehicleId || undefined,
-        deliveryRate: formData.deliveryRate ? Number(formData.deliveryRate) : undefined,
-        commissionAmount: formData.deliveryRate ? Number(formData.deliveryRate) : undefined,
-        location: formData.location || undefined,
+        phoneNumber: formData.phoneNumber.trim() || null,
         isActive: formData.isActive
       };
 
       await updateAgent(agent.id, updateData);
+      // Vehicle and base town belong to the partner profile (the drawer reads them from there), so they save through the partner route.
+      // The delivery fee is not here: the Fees tab owns it.
+      try {
+        await deliveryPartnersService.update(Number(agent.id), {
+          vehicleType: formData.vehicleType || null,
+          vehicleId: formData.vehicleId.trim() || null,
+          baseTown: formData.baseTown.trim() || null,
+        });
+      } catch (error) {
+        // The person part is saved: the drawer reloads, and the message says what did not save
+        onPartialSave?.();
+        setSaveError(`Name, email, phone and status were saved. The vehicle and base town were not: ${apiErrorMessage(error, 'the change could not be saved.')}`);
+        return;
+      }
       onClose();
     } catch (error) {
       setSaveError(apiErrorMessage(error, 'The changes could not be saved.'));
@@ -132,15 +131,10 @@ export const AgentEditModal: React.FC<AgentEditModalProps> = ({
         <Input label="Phone number" name="phoneNumber" type="tel" value={formData.phoneNumber} onChange={handleChange} />
         <Select label="Vehicle type" name="vehicleType" value={formData.vehicleType} onChange={handleChange}>
           <option value="">Select vehicle type</option>
-          <option value="Motorcycle">Motorcycle</option>
-          <option value="Bicycle">Bicycle</option>
-          <option value="Van">Van</option>
-          <option value="Truck">Truck</option>
-          <option value="Car">Car</option>
+          {VEHICLE_TYPES.map((v) => <option key={v} value={v}>{v}</option>)}
         </Select>
         <Input label="Vehicle ID" name="vehicleId" value={formData.vehicleId} onChange={handleChange} placeholder="e.g., NG456789" />
-        <Input label="Delivery rate (per delivery)" name="deliveryRate" type="number" step="0.01" value={formData.deliveryRate} onChange={handleChange} error={errors.deliveryRate} placeholder="0.00" />
-        <Input label="Location" name="location" value={formData.location} onChange={handleChange} placeholder="e.g., GH, Accra" />
+        <Input label="Base town" name="baseTown" value={formData.baseTown} onChange={handleChange} placeholder="e.g., Accra" />
         <label className="chk span2">
           <input type="checkbox" name="isActive" checked={formData.isActive} onChange={handleChange} />
           Active

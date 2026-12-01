@@ -4,6 +4,7 @@ import { Button, EmptyState, Table, Tag, type Column } from '../../components/ui
 import type { StockRow } from '../../services/inventory.service';
 import { ACTION_META, countTag, HOLDER_ACTIONS, SOURCE_LABEL, TYPE_LABEL, type ModalKind } from './model';
 import { count } from '../deliveries/model';
+import { OnHandCount } from './OnHandCount';
 
 interface StockTableProps {
   rows: StockRow[];
@@ -30,7 +31,7 @@ export function StockTable({ rows, canMove, onAction }: StockTableProps) {
   const columns = useMemo<Column<StockRow>[]>(() => [
     { key: 'product', header: 'Product', render: (r) => <><b>{r.productName}</b><small className="sub">{r.sku}</small></> },
     { key: 'location', header: 'Location', render: (r) => <>{r.locationName}<small className="sub">{TYPE_LABEL[r.locationType]}</small></> },
-    { key: 'onHand', header: 'On hand', right: true, render: (r) => <b className="num">{count(r.onHand)}</b> },
+    { key: 'onHand', header: 'On hand', right: true, render: (r) => <b className="num"><OnHandCount value={r.onHand} /></b> },
     { key: 'reserved', header: 'Reserved', right: true, render: (r) => <span className="num">{count(r.reserved)}</span> },
     {
       key: 'inTransit',

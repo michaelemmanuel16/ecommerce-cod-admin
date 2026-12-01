@@ -131,9 +131,11 @@ export function cardNote(latest: { source: CountSource; date: string } | null): 
 }
 
 /** The place at one end of a move. The ends the move does not have read as what they are. */
-export function placeName(t: Pick<Transfer, 'transferType' | 'fromLocation' | 'toLocation'>, side: 'from' | 'to'): string {
+export function placeName(t: Pick<Transfer, 'transferType' | 'fromLocation' | 'toLocation'> & Partial<Pick<Transfer, 'fromName' | 'toName'>>, side: 'from' | 'to'): string {
   const place = side === 'from' ? t.fromLocation : t.toLocation;
   if (place) return place.name;
+  const named = side === 'from' ? t.fromName : t.toName;
+  if (named) return named;
   if (side === 'from') return t.transferType === 'receipt' ? 'Supplier' : '—';
   return t.transferType === 'order_fulfillment' ? 'Customer' : '—';
 }

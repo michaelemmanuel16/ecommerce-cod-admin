@@ -93,6 +93,9 @@ export interface Transfer {
   product: { id: number; name: string; sku: string };
   fromLocation: TransferPlace | null;
   toLocation: TransferPlace | null;
+  /** The name of an end that has no location (old rows): the agent, or "Store stock". */
+  fromName?: string | null;
+  toName?: string | null;
   createdBy: { id: number; firstName: string; lastName: string };
   shortQuantity: number;
   overdue: boolean;

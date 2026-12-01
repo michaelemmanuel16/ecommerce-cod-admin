@@ -7,6 +7,7 @@
  */
 import { PartnerDataSource, Prisma, UserKind } from '@prisma/client';
 import prisma from '../utils/prisma';
+import { withSoftDeleted } from '../utils/prismaExtensions';
 import { AppError } from '../middleware/errorHandler';
 import { Requester, isManagerUp } from '../utils/authUtils';
 import { resolveTenantId } from '../utils/tenantContext';
@@ -125,12 +126,14 @@ export interface UpdatePartnerInput {
   isTrial?: boolean;
   dataSource?: PartnerDataSource;
   baseTown?: string | null;
-  vehicleType?: string;
+  /** null clears the vehicle type. */
+  vehicleType?: string | null;
   vehicleId?: string | null;
 }
 
-export async function loadPartner(partnerId: number) {
-  const user = await prisma.user.findFirst({
+/** `anyStatus`: the Staff screens also edit an invited or deactivated partner, which the soft-delete filter would hide. */
+export async function loadPartner(partnerId: number, opts: { anyStatus?: boolean } = {}) {
+  const find = () => prisma.user.findFirst({
     where: { id: partnerId, role: 'delivery_agent', kind: { in: ['person', 'company'] } },
     select: {
       id: true, firstName: true, lastName: true, email: true, phoneNumber: true, kind: true, isActive: true, isAvailable: true,
@@ -139,6 +142,7 @@ export async function loadPartner(partnerId: number) {
       stockLocations: { select: { id: true, name: true, type: true, isActive: true }, take: 1 },
     },
   });
+  const user = await (opts.anyStatus ? withSoftDeleted(find) : find());
   if (!user) throw new AppError('Delivery partner not found', 404);
   return user;
 }
@@ -174,9 +178,9 @@ export async function getPartner(partnerId: number, opts: { showMoney: boolean; 
 }
 
 /** Profile fields and the vehicle. Name, phone, pay and login are edited in the Staff modal. A partner with no profile gets one. */
-export async function updatePartner(requester: Requester, partnerId: number, input: UpdatePartnerInput) {
-  const before = await loadPartner(partnerId);
-  const vehicleType = input.vehicleType === undefined ? undefined : requireVehicleType(input.vehicleType);
+export async function updatePartner(requester: Requester, partnerId: number, input: UpdatePartnerInput, opts: { anyStatus?: boolean } = {}) {
+  const before = await loadPartner(partnerId, opts);
+  const vehicleType = input.vehicleType === undefined ? undefined : input.vehicleType === null ? null : requireVehicleType(input.vehicleType);
   const tenantId = resolveTenantId();
 
   const profileData = {

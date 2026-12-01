@@ -372,6 +372,8 @@ registerToolDef(defineTool({
       deliveryAgent: plan.next.deliveryAgent ?? plan.before.deliveryAgent,
     };
     trace.after = after;
+    // A new delivery agent moves the agent dashboard counts, as in the order controller
+    if (agentChange) clearCache('/api/analytics');
     return { assigned: Boolean(repChange || agentChange), orderId: input.orderId, ...after, ...(repChange || agentChange ? {} : { message: 'Already assigned; no change made.' }) };
   },
 }));

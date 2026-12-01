@@ -158,7 +158,8 @@ export interface PartnerPatch {
   isTrial?: boolean;
   dataSource?: PartnerDataSource;
   baseTown?: string | null;
-  vehicleType?: string;
+  /** null clears the vehicle type. */
+  vehicleType?: string | null;
   vehicleId?: string | null;
 }
 

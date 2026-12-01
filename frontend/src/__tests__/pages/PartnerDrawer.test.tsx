@@ -17,6 +17,11 @@ const listOrders = vi.fn();
 const stockLevels = vi.fn();
 const feeRules = vi.fn();
 const addFeeRules = vi.fn();
+const updateAgent = vi.fn();
+vi.mock('../../services/delivery-agents.service', async (orig) => ({
+  ...(await orig<typeof import('../../services/delivery-agents.service')>()),
+  deliveryAgentsService: { updateAgent: (...a: unknown[]) => updateAgent(...a) },
+}));
 vi.mock('../../services/delivery-partners.service', async (orig) => ({
   ...(await orig<typeof import('../../services/delivery-partners.service')>()),
   deliveryPartnersService: {
@@ -58,7 +63,7 @@ function open(props: Partial<React.ComponentProps<typeof PartnerDrawer>> = {}) {
 }
 
 beforeEach(() => {
-  [get, update, setAvailability, orderProof, orderProofs, listOrders, stockLevels, feeRules, addFeeRules, onChanged, onFeeRulesSaved].forEach((m) => m.mockReset());
+  [get, update, setAvailability, orderProof, orderProofs, listOrders, stockLevels, feeRules, addFeeRules, updateAgent, onChanged, onFeeRulesSaved].forEach((m) => m.mockReset());
   get.mockResolvedValue(KOFI);
   const rule = (id: number, outcome: string, amount: string) => ({ id, outcome, basis: 'flat', amount, validFrom: '2026-01-01', createdAt: '2026-01-01T00:00:00Z' });
   feeRules.mockResolvedValue({
@@ -104,6 +109,23 @@ describe('Partner drawer (M4-T32)', () => {
     await userEvent.click(within(list).getByRole('button', { name: '1 attempt' }));
     expect(await within(list).findByText(/Not reachable/)).toBeInTheDocument();
     expect(within(list).getByText('Recipient', { exact: false })).toBeInTheDocument();
+  });
+
+  it('Orders tab: a closed row with no photo and no attempts has no thumb slot and no Proof link; a row with a photo keeps both', async () => {
+    listOrders.mockResolvedValue({ rows: [ORDER, { ...ORDER, id: 24118 }], pagination: { page: 1, limit: 10, total: 2, pages: 1 } });
+    orderProofs.mockResolvedValue([
+      { orderId: 24117, photoUrl: '/api/deliveries/proof-photo/1?sig=x', attemptCount: 0 },
+      { orderId: 24118, photoUrl: null, attemptCount: 0 },
+    ]);
+    open();
+    await userEvent.click(await screen.findByRole('tab', { name: 'Orders' }));
+    const list = await screen.findByRole('list', { name: 'Orders of this partner' });
+    await within(list).findByRole('button', { name: 'Open the delivery proof photo' });
+    const [withPhoto, without] = within(list).getAllByRole('listitem');
+    expect(withPhoto.querySelector('.dothumb')).not.toBeNull();
+    expect(within(withPhoto).getByRole('button', { name: 'Proof' })).toBeInTheDocument();
+    expect(without.querySelector('.dothumb')).toBeNull();
+    expect(within(without).queryByRole('button', { name: /Proof|attempt/ })).toBeNull();
   });
 
   it('Fees tab: the delivery fee rules show, a save sends the profile fields', async () => {
@@ -180,6 +202,16 @@ describe('Partner drawer (M4-T32)', () => {
     expect(screen.getByRole('link', { name: 'See Kofi Appiah in Inventory' })).toHaveAttribute('href', '/inventory?location=9');
   });
 
+  it('Stock tab shows negative on hand as 0 with a Short note', async () => {
+    stockLevels.mockResolvedValue([{ locationId: 9, productId: 1, productName: 'Copybook set', sku: 'MG-COPYBOOK-SET', onHand: -2, reserved: 0, inTransit: 0 }]);
+    open();
+    await userEvent.click(await screen.findByRole('tab', { name: 'Stock' }));
+    const list = await screen.findByLabelText('Stock at Kofi Appiah');
+    expect(list).toHaveTextContent('0Short 2 on hand');
+    expect(document.querySelector('.dstock .dfig')).toHaveTextContent('On hand0Short 2');
+    expect(document.body.textContent).not.toContain('-2');
+  });
+
   it('Stock tab says so when the role may not read stock (403)', async () => {
     stockLevels.mockResolvedValue(null);
     open();
@@ -217,5 +249,48 @@ describe('Partner drawer (M4-T32)', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit delivery agent' })).not.toBeInTheDocument());
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByText('Kofi Appiah', { selector: 'h2' })).toBeInTheDocument();
+  });
+
+  it('Edit person: Base town and vehicle save to the partner profile and the Summary shows them after the reload; no second delivery rate', async () => {
+    let saved: PartnerDetail = { ...KOFI, profile: { ...KOFI.profile, baseTown: null }, vehicleType: 'Motorbike', vehicleId: null };
+    get.mockImplementation(() => Promise.resolve(saved));
+    update.mockImplementation((_id: number, patch: { baseTown?: string | null; vehicleType?: string; vehicleId?: string | null }) => {
+      saved = { ...saved, vehicleType: patch.vehicleType ?? saved.vehicleType, vehicleId: patch.vehicleId ?? null, profile: { ...saved.profile, baseTown: patch.baseTown ?? null } };
+      return Promise.resolve(saved);
+    });
+    updateAgent.mockResolvedValue({ id: '2', firstName: 'Kofi', lastName: 'Appiah', email: 'kofi@x.test', name: 'Kofi Appiah' });
+    open();
+    expect(await screen.findByText('Base town')).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: /Edit person/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit delivery agent' });
+    // the saved vehicle is selected, not "Select vehicle type"; the delivery fee is not in this dialog
+    expect(within(dialog).getByLabelText(/Vehicle type/)).toHaveValue('Motorbike');
+    expect(within(dialog).queryByLabelText(/Delivery rate/)).toBeNull();
+    expect(within(dialog).queryByLabelText(/^Location/)).toBeNull();
+    await userEvent.type(within(dialog).getByLabelText('Base town'), 'Greater Accra');
+    await userEvent.selectOptions(within(dialog).getByLabelText(/Vehicle type/), 'Car');
+    await userEvent.type(within(dialog).getByLabelText(/Vehicle ID/), 'GR-1234');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(update).toHaveBeenCalledWith(2, { vehicleType: 'Car', vehicleId: 'GR-1234', baseTown: 'Greater Accra' }));
+    expect(updateAgent).toHaveBeenCalledWith('2', expect.not.objectContaining({ location: expect.anything(), deliveryRate: expect.anything(), commissionAmount: expect.anything() }));
+    const kv = document.querySelector('.dsummary .kv') as HTMLElement;
+    await waitFor(() => expect(kv).toHaveTextContent('Base townGreater Accra'));
+    expect(kv).toHaveTextContent('VehicleCar GR-1234');
+  });
+
+  it('Edit person: a failed partner save still reloads the drawer and says which part did not save; an empty vehicle type is sent as null', async () => {
+    get.mockResolvedValue({ ...KOFI, vehicleType: 'Motorbike' });
+    update.mockRejectedValue(new Error('boom'));
+    updateAgent.mockResolvedValue({ id: '2', firstName: 'Kofi', lastName: 'Appiah', email: 'kofi@x.test', name: 'Kofi Appiah' });
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: /Edit person/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit delivery agent' });
+    const loads = get.mock.calls.length;
+    await userEvent.selectOptions(within(dialog).getByLabelText(/Vehicle type/), '');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(update).toHaveBeenCalledWith(2, expect.objectContaining({ vehicleType: null })));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Name, email, phone and status were saved. The vehicle and base town were not');
+    await waitFor(() => expect(get.mock.calls.length).toBeGreaterThan(loads));
+    expect(screen.getByRole('dialog', { name: 'Edit delivery agent' })).toBeInTheDocument();
   });
 });

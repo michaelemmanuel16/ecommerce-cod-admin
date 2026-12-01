@@ -6,6 +6,7 @@ import { ReceiveDialog } from './inventory/TransferDialogs';
 import { count } from './deliveries/model';
 import { Button, Card, EmptyState, Skeleton, Tag, Tile } from '../components/ui-v2';
 import { useV2Page } from '../components/shell/useV2Page';
+import { OnHandCount } from './inventory/OnHandCount';
 import { moveLabel, placeName, shortDateTime, signedQuantity, statusView } from './inventory/model';
 
 const HISTORY_LIMIT = 20;
@@ -83,7 +84,7 @@ export default function AgentMyInventory() {
 
       <div className="grid kpis three">
         <Tile label="Products" value={count(levels.length)} />
-        <Tile label="On hand" value={count(onHand)} />
+        <Tile label="On hand" value={<OnHandCount value={onHand} />} />
         <Tile label="On the way to you" value={count(coming)} />
       </div>
 
@@ -136,7 +137,7 @@ export default function AgentMyInventory() {
                       <b>{l.productName}</b>
                       <small className="assub">{l.sku}</small>
                     </td>
-                    <td className="r num"><b>{count(l.onHand)}</b></td>
+                    <td className="r num"><b><OnHandCount value={l.onHand} /></b></td>
                     <td className="r num">{count(l.reserved)}</td>
                     <td className="r num">{count(l.inTransit)}</td>
                   </tr>

@@ -92,3 +92,12 @@ describe('move label', () => {
     expect(moveLabel(undefined)).toBe('');
   });
 });
+
+describe('place names of old rows', () => {
+  it('uses the name the API gives for an end with no location', () => {
+    const t = { transferType: 'allocation' as const, fromLocation: null, toLocation: null, fromName: 'Store stock', toName: 'Ama Mensah' };
+    expect(placeName(t, 'from')).toBe('Store stock');
+    expect(placeName(t, 'to')).toBe('Ama Mensah');
+    expect(placeName({ ...t, fromName: null, toName: null }, 'to')).toBe('—');
+  });
+});

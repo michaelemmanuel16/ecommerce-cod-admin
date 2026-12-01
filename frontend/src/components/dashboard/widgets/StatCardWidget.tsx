@@ -43,9 +43,10 @@ export const StatCardWidget: React.FC<StatCardWidgetProps> = ({
     }
   }
 
-  // Resolve subtitle template
+  // Resolve subtitle template. An empty value shows no sub-line, so it never names a source for a dash.
   let subtitleText = '';
-  if (config.subtitle && fullDashboardData) {
+  const hasValue = data !== undefined && data !== null && data !== '';
+  if (config.subtitle && fullDashboardData && hasValue) {
     subtitleText = resolveTemplate(
       config.subtitle.template,
       fullDashboardData,

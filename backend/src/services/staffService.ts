@@ -7,6 +7,7 @@ import { resolveTenantId } from '../utils/tenantContext';
 import { fullName } from '../utils/nameUtils';
 import { isForeignKeyViolation } from '../utils/prismaErrors';
 import { Requester, assertMayManage } from '../utils/authUtils';
+import { updatePartner } from './deliveryPartnerAdminService';
 import { AppError } from '../middleware/errorHandler';
 import { adminService } from './adminService';
 import { holderStatus } from './roleService';
@@ -45,6 +46,8 @@ export const staffSelect = {
   id: true, firstName: true, lastName: true, email: true, phoneNumber: true, kind: true, role: true, isActive: true,
   invitedAt: true, deletedAt: true, lastLogin: true, createdAt: true, commissionAmount: true, vehicleType: true, vehicleId: true, location: true, preferences: true,
   roleAssignments: { where: { toDate: null }, select: { role: { select: { id: true, name: true } } } },
+  // The base town of a delivery partner lives on the partner profile; the Staff screens show it, not `location`
+  partnerProfile: { select: { baseTown: true } },
 } satisfies Prisma.UserSelect;
 
 export type StaffRow = Prisma.UserGetPayload<{ select: typeof staffSelect }>;
@@ -78,8 +81,10 @@ interface StaffExtras { deliveredFee?: DeliveredFee; lastKeyUse?: Date | null }
 const feeRuleOf = (u: { id: number; role: UserRole }, deliveredFee: DeliveredFee) =>
   payPolicyFor(u.role).amountEditable ? null : { editable: false, url: `/api/delivery-partners/${u.id}/fee-rules`, delivered: deliveredFee };
 
-export const staffView = ({ roleAssignments, commissionAmount, preferences, ...u }: StaffRow, extras: StaffExtras = {}) => ({
+export const staffView = ({ roleAssignments, commissionAmount, preferences, partnerProfile, ...u }: StaffRow, extras: StaffExtras = {}) => ({
   ...u,
+  /** The partner profile's base town (a delivery partner's one town); null for anyone else. */
+  baseTown: partnerProfile?.baseTown ?? null,
   /** When the person was last active: the last sign-in, or for an AI agent the last use of its key. */
   lastActiveAt: u.kind === 'ai_agent' ? extras.lastKeyUse ?? null : u.lastLogin,
   /** How the person is paid; null until one is set (an older user). */
@@ -184,7 +189,15 @@ export async function updateStaff(actor: Requester, id: number, input: UpdateSta
   const policy = payPolicyFor(input.role ?? target.role);
   if (!policy.amountEditable && input.commissionAmount !== undefined) throw feeNotEditable();
   if (input.payMethod !== undefined && !(policy.methods as readonly string[]).includes(input.payMethod)) throw payMethodNotAllowed();
-  return staffView(await adminService.updateUser(actor, id, input, { select: staffSelect }) as StaffRow);
+  // A delivery partner has one town: the base town of the partner profile, the same field the drawer and the Fees tab edit.
+  // So `location` goes to the profile for them, and `user.location` stays for every other role.
+  const { location, ...userInput } = input;
+  if (policy.amountEditable || location === undefined) {
+    return staffView(await adminService.updateUser(actor, id, input, { select: staffSelect }) as StaffRow);
+  }
+  await adminService.updateUser(actor, id, userInput, { select: staffSelect });
+  await updatePartner(actor, id, { baseTown: location || null }, { anyStatus: true });
+  return staffView(await findStaff(id));
 }
 
 /** An admin sets a new password; every session of the person ends. A company, an invited or a deleted person has no login to reset. */

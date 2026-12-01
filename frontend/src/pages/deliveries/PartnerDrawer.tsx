@@ -136,6 +136,8 @@ export function PartnerDrawer({ id, row, target, canEdit, canSwitch, startTab = 
       {editing && partner && (
         <AgentEditModal
           agent={agentOf(partner)}
+          baseTown={partner.profile.baseTown}
+          onPartialSave={() => { void load(); onChanged(); }}
           onClose={() => {
             setEditing(false);
             void load();

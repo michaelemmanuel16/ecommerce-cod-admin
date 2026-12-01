@@ -97,12 +97,14 @@ export function DrawerOrders({ partnerId }: { partnerId: number }) {
             const closed = isClosed(r.status);
             const summary = summaries[r.id];
             const attempts = summary?.attemptCount ?? 0;
+            // The thumb slot and the link exist only when there is something to show or open, so rows line up and the link never opens an empty proof
+            const hasProof = !!summary?.photoUrl || attempts > 0;
             return (
               <li key={r.id}>
                 <OrderRow
                   row={r}
-                  lead={closed && <div className="dothumb">{summary?.photoUrl ? <ProofThumb url={summary.photoUrl} onOpen={() => setOpenId(r.id)} /> : null}</div>}
-                  aside={closed && (
+                  lead={closed && summary?.photoUrl && <div className="dothumb"><ProofThumb url={summary.photoUrl} onOpen={() => setOpenId(r.id)} /></div>}
+                  aside={closed && hasProof && (
                     <button type="button" className="linkbtn" aria-expanded={openId === r.id} onClick={() => toggle(r.id)}>
                       {attempts > 0 ? `${attempts} ${attempts === 1 ? 'attempt' : 'attempts'}` : 'Proof'}
                     </button>

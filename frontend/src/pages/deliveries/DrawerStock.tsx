@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { deliveryPartnersService, type PartnerDetail, type StockLevelRow } from '../../services/delivery-partners.service';
 import { ListSkeleton } from './ListSkeleton';
 import { count } from './model';
+import { OnHandCount } from '../inventory/OnHandCount';
 
 interface DrawerStockProps {
   location: PartnerDetail['stockLocation'];
@@ -41,7 +42,7 @@ export function DrawerStock({ location }: DrawerStockProps) {
   return (
     <div className="dstock">
       <div className="dfig">
-        <div><span>On hand</span><b className="num">{count(sum((l) => l.onHand))}</b></div>
+        <div><span>On hand</span><b className="num"><OnHandCount value={sum((l) => l.onHand)} /></b></div>
         <div><span>Reserved</span><b className="num">{count(sum((l) => l.reserved))}</b></div>
         <div><span>In transit to them</span><b className="num">{count(sum((l) => l.inTransit))}</b></div>
       </div>
@@ -53,7 +54,7 @@ export function DrawerStock({ location }: DrawerStockProps) {
             <li key={l.productId}>
               <div className="dorow">
                 <div className="domain"><b>{l.productName}</b><small>{l.sku}</small></div>
-                <div className="doside"><span className="num">{count(l.onHand)} on hand</span><small>{count(l.reserved)} reserved</small></div>
+                <div className="doside"><span className="num"><OnHandCount value={l.onHand} /> on hand</span><small>{count(l.reserved)} reserved</small></div>
               </div>
             </li>
           ))}

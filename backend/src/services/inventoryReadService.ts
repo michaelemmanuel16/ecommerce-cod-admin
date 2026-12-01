@@ -6,6 +6,7 @@ import { withSoftDeleted } from '../utils/prismaExtensions';
 import * as Money from '../utils/money';
 import { RESERVING } from './stockService';
 import { TRANSFER_INCLUDE, present as presentTransfer } from './transferService';
+import { LEGACY_ENDS, legacyEndNames } from '../utils/transferEnds';
 import { getStoreTimeZone, parseBound } from './kpi/dates';
 
 /**
@@ -350,7 +351,7 @@ export async function transfers(f: TransferFilters) {
   const base = baseWhere(f);
   const where: Prisma.InventoryTransferWhereInput = { ...base, ...(f.type ? { transferType: f.type } : {}) };
   const [rows, counted] = await Promise.all([
-    prisma.inventoryTransfer.findMany({ where, include: TRANSFER_INCLUDE, orderBy: [...NEWEST_FIRST], skip: (f.page - 1) * f.limit, take: f.limit }),
+    prisma.inventoryTransfer.findMany({ where, include: { ...TRANSFER_INCLUDE, ...LEGACY_ENDS }, orderBy: [...NEWEST_FIRST], skip: (f.page - 1) * f.limit, take: f.limit }),
     f.includeCounts
       ? Promise.all([
         prisma.inventoryTransfer.groupBy({ by: ['transferType'], where: base, _count: { _all: true } }),
@@ -360,7 +361,7 @@ export async function transfers(f: TransferFilters) {
       : null,
   ]);
   const now = new Date();
-  const body = { transfers: rows.map((r) => presentTransfer(r, now)) };
+  const body = { transfers: rows.map(({ fromAgent, toAgent, ...r }) => ({ ...presentTransfer(r, now), ...legacyEndNames({ ...r, fromAgent, toAgent }) })) };
   if (!counted) return { ...body, pagination: { page: f.page, limit: f.limit } };
   const [groups, typed] = counted;
   const total = typed ?? groups.reduce((sum, g) => sum + g._count._all, 0);
@@ -377,6 +378,7 @@ const EXPORT_SELECT = {
   product: { select: { name: true, sku: true } },
   fromLocation: { select: { name: true } },
   toLocation: { select: { name: true } },
+  ...LEGACY_ENDS,
   createdBy: { select: { firstName: true, lastName: true } },
 } satisfies Prisma.InventoryTransferSelect;
 
