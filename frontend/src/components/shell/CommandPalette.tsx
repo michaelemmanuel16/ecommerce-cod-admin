@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Search, ShoppingBag, Sparkles, User, type LucideIcon } from 'lucide-react';
 import clsx from 'clsx';
 import { useAuthStore } from '../../stores/authStore';
+import { usePermissions } from '../../hooks/usePermissions';
 import { useShellStore } from '../../stores/shellStore';
 import { searchService, type SearchResults } from '../../services/search.service';
 import { formatCurrency, formatPhoneLocal } from '../../utils/format';
@@ -50,9 +51,12 @@ export function CommandPalette({ actions = ACTIONS }: { actions?: PaletteAction[
   const menu = useAuthStore((s) => s.menu);
   const navigate = useNavigate();
 
+  const { can } = usePermissions();
+  const permissions = useAuthStore((s) => s.permissions);
   const pages = useMemo(
-    () => goPages(menu, user?.role ?? '', !!user?.isPlatformAdmin),
-    [menu, user?.role, user?.isPlatformAdmin],
+    () => goPages(menu, user?.role ?? '', !!user?.isPlatformAdmin, can),
+    // `can` is rebuilt every render and reads `permissions`, so `permissions` is the dependency
+    [menu, user?.role, user?.isPlatformAdmin, permissions],
   );
 
   useEffect(() => {

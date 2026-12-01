@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import * as Money from '../utils/money';
 import { parseYmd, utcDateOfYmd } from '../services/kpi/dates';
+import { isUploadedFileUrl } from '../utils/uploadedFileUrl';
 
 /**
  * Input of "record partner payout" (F-906), one format for the API route and the MCP tool `partner_payout_record`.
@@ -103,6 +104,8 @@ export const manualPayoutSchema = z.object({
   payoutDate: ymdDay.optional(),
   reference,
   notes: z.string().trim().max(500).optional(),
+  /** A receipt photo or PDF from POST /api/upload (a local upload path or our own storage). Any other link is a 400 (stored XSS guard). */
+  receiptUrl: z.string().trim().refine(isUploadedFileUrl, 'receiptUrl must be a file uploaded through the receipt upload (JPEG, PNG, WebP, GIF or PDF)').optional(),
 });
 export type ManualPayoutInput = z.infer<typeof manualPayoutSchema>;
 

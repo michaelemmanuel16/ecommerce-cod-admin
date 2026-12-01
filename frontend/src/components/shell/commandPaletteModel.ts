@@ -1,5 +1,5 @@
 import { Banknote, ClipboardCheck, type LucideIcon } from 'lucide-react';
-import { PLATFORM_GROUP, visibleGroups, type NavItem } from './navModel';
+import { PLATFORM_GROUP, visibleGroups, type CanFn, type NavItem } from './navModel';
 
 // What the command palette (M3-T35, F-105) offers besides search. Pure functions, so the rules are testable without a screen.
 
@@ -18,9 +18,9 @@ export const shortcutHint = (navKey: string): string | null => {
 };
 
 /** Pages the person may open from the palette: the sidebar's items (menu keys, existing pages), flat. */
-export function goPages(menu: string[] | null, role: string, isPlatformAdmin: boolean): NavItem[] {
+export function goPages(menu: string[] | null, role: string, isPlatformAdmin: boolean, can?: CanFn): NavItem[] {
   if (isPlatformAdmin) return PLATFORM_GROUP.items;
-  return visibleGroups(menu ?? [], role).flatMap((g) => g.items);
+  return visibleGroups(menu ?? [], role, can).flatMap((g) => g.items);
 }
 
 /** The page a shortcut letter opens, or null when it has none for this person. */

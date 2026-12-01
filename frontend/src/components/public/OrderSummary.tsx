@@ -64,6 +64,18 @@ const SIZE_CLASS: Record<NonNullable<OrderSummaryProps['buttonSize']>, string> =
   lg: 'py-4 text-xl',
 };
 
+/** The product row above the summary. An image that fails to load leaves no empty frame: the whole row goes. Display only. */
+export const SummaryProduct: React.FC<{ imageUrl: string; name: string }> = ({ imageUrl, name }) => {
+  const [failed, setFailed] = useState(false);
+  if (failed) return null;
+  return (
+    <div className="flex items-center gap-3 mb-4" data-testid="summary-product">
+      <img src={imageUrl} alt="" width={64} height={64} loading="lazy" decoding="async" onError={() => setFailed(true)} className="w-16 h-16 rounded-[10px] border border-[#E4EAE8] object-cover flex-none" />
+      <p className="font-medium text-[#14211F] min-w-0">{name}</p>
+    </div>
+  );
+};
+
 /** The terms note: one line and an in-page section that opens on tap. No link, no new tab (the Facebook in-app browser loses the page). */
 const TermsNote: React.FC<{ isDigital: boolean; hasCod: boolean; supportWhatsapp?: string | null }> = ({ isDigital, hasCod, supportWhatsapp }) => {
   const [open, setOpen] = useState(false);
@@ -148,12 +160,7 @@ export const OrderSummary: React.FC<OrderSummaryProps> = ({
 
   return (
     <div className="bg-white rounded-[14px] border border-[#E4EAE8] p-4 sm:p-6">
-      {isWide && product?.imageUrl && (
-        <div className="flex items-center gap-3 mb-4" data-testid="summary-product">
-          <img src={product.imageUrl} alt="" width={64} height={64} loading="lazy" decoding="async" className="w-16 h-16 rounded-[10px] border border-[#E4EAE8] object-cover flex-none" />
-          <p className="font-medium text-[#14211F] min-w-0">{product.name}</p>
-        </div>
-      )}
+      {isWide && product?.imageUrl && <SummaryProduct imageUrl={product.imageUrl} name={product.name} />}
       {showSummary && (
         <>
       <h2 className="text-base font-medium text-[#14211F] mb-4" style={textColor ? { color: textColor } : undefined}>Order summary</h2>

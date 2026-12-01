@@ -3,6 +3,7 @@ import { useAuthStore } from '../../stores/authStore';
 import { roleAppRoute } from '../../config/features';
 import { Skeleton } from '../ui-v2';
 import { NoAccess } from '../../pages/NoAccess';
+import { usePermissions } from '../../hooks/usePermissions';
 import { canOpenPath } from './navModel';
 
 /**
@@ -14,6 +15,7 @@ export function AccessGate({ as }: { /** Check this path instead of the current 
   const user = useAuthStore((s) => s.user);
   const menu = useAuthStore((s) => s.menu);
   const homeRoute = useAuthStore((s) => s.homeRoute);
+  const { can } = usePermissions();
 
   if (!user) return null;
   // Platform admins have no store menu; their routes use PlatformGuard.
@@ -36,5 +38,5 @@ export function AccessGate({ as }: { /** Check this path instead of the current 
     );
   }
 
-  return canOpenPath(as ?? pathname, menu, user.role, homeRoute) ? <Outlet /> : <NoAccess />;
+  return canOpenPath(as ?? pathname, menu, user.role, homeRoute, can) ? <Outlet /> : <NoAccess />;
 }

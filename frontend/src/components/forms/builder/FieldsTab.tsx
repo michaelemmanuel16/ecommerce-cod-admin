@@ -55,10 +55,10 @@ const FieldRow: React.FC<FieldRowProps> = ({ field, standardKey, isFirst, isLast
       <Button size="mini" aria-pressed={field.required} title={field.required ? 'Make optional' : 'Make required'} onClick={onToggleRequired}>
         {field.required ? 'Required' : 'Optional'}
       </Button>
-      <Button size="icon-sm" aria-label={`Move ${field.label} up`} disabled={isFirst} onClick={() => onMove(-1)}>
+      <Button size="icon-sm" aria-label={`Move ${field.label} up`} title="Move up" disabled={isFirst} onClick={() => onMove(-1)}>
         <ArrowUp />
       </Button>
-      <Button size="icon-sm" aria-label={`Move ${field.label} down`} disabled={isLast} onClick={() => onMove(1)}>
+      <Button size="icon-sm" aria-label={`Move ${field.label} down`} title="Move down" disabled={isLast} onClick={() => onMove(1)}>
         <ArrowDown />
       </Button>
       <Button size="icon-sm" aria-label={`Edit ${field.label}`} title="Edit field" onClick={onEdit}>

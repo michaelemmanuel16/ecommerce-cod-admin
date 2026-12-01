@@ -45,6 +45,7 @@ describe('Finance Overview (M5-T34)', () => {
     expect(await tile('Delivered revenue')).toHaveTextContent('376 orders');
     expect(await tile('Cash received')).toHaveTextContent('GH₵13,016');
     expect(await tile('Cash outstanding')).toHaveTextContent('GH₵23,400');
+    expect(await tile('Cash outstanding')).toHaveTextContent('As of today');
     expect(await tile('Net margin')).toHaveTextContent('-16%');
     expect(await tile('Profit per delivered order')).toHaveTextContent('-GH₵37.95');
     expect(await tile('Cash runway, in days of ads')).toHaveTextContent('9 days');

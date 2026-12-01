@@ -16,6 +16,13 @@ const recordManual = vi.fn();
 vi.mock('../../services/partner-settlements.service', () => ({
   partnerSettlementsService: { previewManual: (...a: unknown[]) => previewManual(...a), recordManual: (...a: unknown[]) => recordManual(...a) },
 }));
+const uploadReceipt = vi.fn();
+vi.mock('../../services/financial.service', () => ({
+  financialService: {
+    getExpenseCategories: () => Promise.resolve({ categories: [], paidFrom: [], closedBefore: '2026-12-01', closedNotice: '', receipt: { maxBytes: 5_000_000, mimeTypes: ['image/jpeg', 'image/png'] } }),
+    uploadReceipt: (...a: unknown[]) => uploadReceipt(...a),
+  },
+}));
 const get = vi.fn();
 vi.mock('../../services/delivery-partners.service', async (orig) => ({
   ...(await orig<typeof import('../../services/delivery-partners.service')>()),
@@ -41,7 +48,7 @@ const saveButton = () => screen.getByRole('button', { name: 'Record payout' });
 const refuse = (message: string, status = 409) => Object.assign(new axios.AxiosError('refused'), { response: { status, data: { error: message } } });
 
 beforeEach(() => {
-  [previewManual, recordManual, onClose, onRecorded].forEach((m) => m.mockReset());
+  [previewManual, recordManual, onClose, onRecorded, uploadReceipt].forEach((m) => m.mockReset());
   canCreate = true;
   useConfigStore.setState({ currency: 'GHS' });
   previewManual.mockImplementation((_id: number, amount: string) => Promise.resolve(planFor(Number(amount))));
@@ -151,5 +158,32 @@ describe('Record payout button on the partner drawer', () => {
     drawer();
     await userEvent.click(await screen.findByRole('button', { name: 'Record payout' }));
     expect(await screen.findByRole('dialog', { name: /Record partner payout: Kofi Appiah/ })).toBeInTheDocument();
+  });
+});
+
+describe('PartnerPayoutModal receipt photo', () => {
+  const fill = async () => {
+    await type(/^Amount/, '300');
+    await type('Reference or receipt number', 'MM-9');
+  };
+
+  it('uploads the photo and sends its link with the payout', async () => {
+    uploadReceipt.mockResolvedValue('/uploads/slip-1700000000000-1.jpg');
+    modal();
+    await fill();
+    await userEvent.upload(screen.getByLabelText('Receipt photo'), new File(['x'], 'slip.jpg', { type: 'image/jpeg' }));
+    await waitFor(() => expect(screen.getByText('slip.jpg')).toBeInTheDocument());
+    await waitFor(() => expect(saveButton()).toBeEnabled());
+    await userEvent.click(saveButton());
+    await waitFor(() => expect(recordManual).toHaveBeenCalledWith(expect.objectContaining({ partnerId: 2, receiptUrl: '/uploads/slip-1700000000000-1.jpg' })));
+  });
+
+  it('sends no receiptUrl when no photo is attached', async () => {
+    modal();
+    await fill();
+    await waitFor(() => expect(saveButton()).toBeEnabled());
+    await userEvent.click(saveButton());
+    await waitFor(() => expect(recordManual).toHaveBeenCalledTimes(1));
+    expect(recordManual.mock.calls[0][0]).not.toHaveProperty('receiptUrl');
   });
 });

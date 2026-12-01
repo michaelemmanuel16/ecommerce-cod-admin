@@ -27,3 +27,22 @@ describe('menu per role (F-1163)', () => {
     expect(canOpenPath('/orders', DASHBOARD_ONLY, 'manager', '/')).toBe(false);
   });
 });
+
+describe('Staff & roles needs the users:view cell (pre-launch QA)', () => {
+  const menu = ['dashboard', 'orders', 'staff'];
+  const keys = (can: (r: string, a: string) => boolean) =>
+    visibleGroups(menu, 'manager', can as never).flatMap((g) => g.items.map((i) => i.key));
+
+  it('hides Staff from a manager whose saved grid has no users:view', () => {
+    expect(keys((r, a) => r === 'orders' && a === 'view')).not.toContain('staff');
+  });
+
+  it('keeps Staff when the person holds users:view', () => {
+    expect(keys((r, a) => r === 'users' && a === 'view')).toContain('staff');
+  });
+
+  it('closes the Staff page for the same person (the route guard uses the same rule)', () => {
+    expect(canOpenPath('/staff', menu, 'manager', '/', (() => false) as never)).toBe(false);
+    expect(canOpenPath('/staff', menu, 'manager', '/', (() => true) as never)).toBe(true);
+  });
+});

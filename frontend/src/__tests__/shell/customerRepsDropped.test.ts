@@ -17,4 +17,17 @@ describe('Customer reps is dropped', () => {
     expect(app).toMatch(/<Route path="customer-reps" element=\{<Navigate to="\/staff" replace \/>\} \/>/);
     expect(app).not.toContain("pages/CustomerReps");
   });
+
+  it('the old URLs redirect outside the AccessGate, so the owner is not stopped by "no access" before the redirect', () => {
+    const app = read('App.tsx');
+    const gate = app.indexOf('<Route element={<AccessGate />}>');
+    for (const re of [
+      /<Route path="customer-reps" element=\{<Navigate to="\/staff" replace \/>\} \/>/,
+      /<Route path="deliveries" element=\{<Navigate to="\/delivery-agents" replace \/>\} \/>/,
+    ]) {
+      const at = app.search(re);
+      expect(at).toBeGreaterThan(-1);
+      expect(at).toBeLessThan(gate);
+    }
+  });
 });

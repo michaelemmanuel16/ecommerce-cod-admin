@@ -38,8 +38,17 @@ function axisTicks(chart: Chart): string[] {
 
 /**
  * The dark callout the mockup pins at today's point (index.html, the <g> with rect rx=10 fill var(--ink)):
- * "Today, 17 Oct" over "GH₵92k · −7k vs pace", 13px right and 7px below the point. It flips to the left near the right edge.
+ * "Today, 17 Oct" over "GH₵92k · −7k vs pace", 13px right and 7px below the point (above it near the x-axis). It flips to the left near the right edge.
  */
+const PLOT_HEIGHT = 230;
+const AXIS_HEIGHT = 30; // the x-axis labels sit in the bottom 30px of the chart
+const CALLOUT_HEIGHT = 44;
+
+/** Top of the callout: 7px below the point, or above it when that would run into the x-axis labels (a point near zero). */
+export function calloutTop(cy: number): number {
+  return cy + 7 + CALLOUT_HEIGHT > PLOT_HEIGHT - AXIS_HEIGHT ? Math.max(0, cy - 7 - CALLOUT_HEIGHT) : cy + 7;
+}
+
 function Callout({ cx, cy, title, text, width }: { cx?: number; cy?: number; title: string; text: string; width: number }) {
   if (cx === undefined || cy === undefined) return null;
   const boxW = Math.max(150, Math.round(text.length * 7.4 + 24));
@@ -47,8 +56,8 @@ function Callout({ cx, cy, title, text, width }: { cx?: number; cy?: number; tit
   return (
     <g>
       <circle cx={cx} cy={cy} r={6} fill="var(--card)" stroke="var(--pine)" strokeWidth={3} />
-      <g transform={`translate(${x} ${cy + 7})`}>
-        <rect width={boxW} height={44} rx={10} fill="var(--ink)" />
+      <g transform={`translate(${x} ${calloutTop(cy)})`}>
+        <rect width={boxW} height={CALLOUT_HEIGHT} rx={10} fill="var(--ink)" />
         <text x={12} y={19} fill="var(--bg)" fontSize={11} fontFamily="Plus Jakarta Sans">{title}</text>
         <text x={12} y={35} fill="var(--bg)" fontSize={13} fontWeight={700} fontFamily="Plus Jakarta Sans">{text}</text>
       </g>
@@ -70,7 +79,7 @@ function Plot({ chart, asOfDate }: { chart: Chart; asOfDate: string | null }) {
   return (
     <>
       <div role="img" aria-label={chartSummary(chart, asOfDate)} className="chartbox">
-        <ResponsiveContainer width="100%" height={230} onResize={(w) => setWidth(w)}>
+        <ResponsiveContainer width="100%" height={PLOT_HEIGHT} onResize={(w) => setWidth(w)}>
           <ComposedChart data={data} margin={{ top: 12, right: 10, bottom: 0, left: 0 }}>
             <defs>
               <linearGradient id="dashRevenueFill" x1="0" x2="0" y1="0" y2="1">
