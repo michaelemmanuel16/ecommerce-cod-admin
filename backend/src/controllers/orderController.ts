@@ -302,8 +302,8 @@ export const bulkAssignOrders = async (req: AuthRequest, res: Response): Promise
   const { orderIds, customerRepId, deliveryAgentId, confirmBlocked, unassign } = req.body;
   const result = await orderService.bulkAssign({ orderIds, customerRepId, deliveryAgentId, confirmBlocked: confirmBlocked === true, unassign }, req.user!);
 
-  // A new delivery agent moves the agent dashboard counts (active deliveries)
-  clearCache('/api/analytics');
+  // A new delivery agent, or an unassign, moves the agent dashboard counts (active deliveries); a rep-only assign does not
+  if (deliveryAgentId || unassign) clearCache('/api/analytics');
 
   res.json(result);
 };

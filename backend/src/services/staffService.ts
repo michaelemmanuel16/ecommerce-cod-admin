@@ -195,6 +195,7 @@ export async function updateStaff(actor: Requester, id: number, input: UpdateSta
   if (policy.amountEditable || location === undefined) {
     return staffView(await adminService.updateUser(actor, id, input, { select: staffSelect }) as StaffRow);
   }
+  // The returned row is discarded: the partner profile is updated next and the view is read again after it.
   await adminService.updateUser(actor, id, userInput, { select: staffSelect });
   await updatePartner(actor, id, { baseTown: location || null }, { anyStatus: true });
   return staffView(await findStaff(id));

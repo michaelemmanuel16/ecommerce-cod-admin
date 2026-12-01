@@ -130,6 +130,15 @@ describe('Deliveries page (M4-T30)', () => {
     expect(within(screen.getByRole('tab', { name: /3PLs/ })).getByText('2')).toBeInTheDocument();
   });
 
+  it('a partner row opens by keyboard: the name is a labelled button, Enter opens the drawer for that partner', async () => {
+    renderPage();
+    const table = await screen.findByRole('table', { name: 'Delivery partners' });
+    const open = within(table).getByRole('button', { name: `Open ${PARTNERS[0].name}` });
+    open.focus();
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent(`partner=${PARTNERS[0].partnerId}`));
+  });
+
   it('a tab asks the API for that type and keeps it in the URL', async () => {
     renderPage();
     await screen.findByRole('table', { name: 'Delivery partners' });

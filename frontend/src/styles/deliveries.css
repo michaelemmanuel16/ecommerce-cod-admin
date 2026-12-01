@@ -22,6 +22,8 @@
 .v2 .dtwrap .dt .who .a{width:28px;height:28px;font-size:12px;flex:none}
 .v2 .dtwrap .dt .who > div:last-child{display:flex;align-items:center;gap:4px;min-width:0}
 .v2 .dtwrap .dt .who .pname{display:block;min-width:0;max-width:176px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
+.v2 .dtwrap .dt .who button.pname{background:none;border:0;padding:0;text-align:left;color:inherit;font:inherit;font-weight:500;cursor:pointer}
+.v2 .dtwrap .dt .who button.pname:hover{text-decoration:underline}
 .v2 .dtwrap .dt .who .tag{flex:none;white-space:nowrap}
 /* Partner column stays in view while the rest scrolls; the card surface sits behind it */
 .v2 .dtwrap .dt :is(th,td):first-child{position:sticky;left:0;z-index:1;background:var(--card);box-shadow:inset -1px 0 0 var(--line)}
@@ -39,8 +41,9 @@
 .v2 .hd-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 
 /* reasons, waiting and out-for-delivery cards */
-.v2 .deliveries .two{align-items:start}
-.v2 .deliveries .stack > * + *{margin-top:16px}
+/* the two columns share one height; the right column stacks its cards with one 16px gap (the shared .stack rule gives it, so no extra margin) */
+.v2 .deliveries .two{align-items:stretch}
+.v2 .deliveries .stack{display:grid;gap:16px;align-content:start}
 .v2 .reasonfig{display:flex;gap:22px;padding:12px 20px 0;color:var(--ink-3);font-size:13px}
 .v2 .reasonfig b{color:var(--ink);font-size:14px;margin-left:4px}
 /* a bar row that is a link to Orders: the shared .bar-row link rule is in components.css */

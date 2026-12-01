@@ -97,6 +97,13 @@ describe('Partner drawer (M4-T32)', () => {
     expect(screen.getByRole('button', { name: /Edit person/ })).toBeInTheDocument();
   });
 
+  it('Orders tab says it lists all orders of the partner, whatever the period', async () => {
+    open();
+    await userEvent.click(await screen.findByRole('tab', { name: 'Orders' }));
+    expect(await screen.findByText('All orders given to this partner, whatever the period on the Deliveries page.')).toBeInTheDocument();
+    expect(await screen.findByText(/orders, all dates/)).toBeInTheDocument();
+  });
+
   it('Orders tab shows the proof photo and the attempt count of a delivered order', async () => {
     open();
     await userEvent.click(await screen.findByRole('tab', { name: 'Orders' }));
@@ -138,6 +145,14 @@ describe('Partner drawer (M4-T32)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(update).toHaveBeenCalledWith(2, expect.objectContaining({ daysToPay: 5, dataSource: 'app', isTrial: false, vehicleType: 'Motorbike' })));
     expect(onChanged).toHaveBeenCalled();
+  });
+
+  it('Fees tab: "Not set" on Vehicle type sends null, so the saved vehicle is cleared', async () => {
+    open();
+    await userEvent.click(await screen.findByRole('tab', { name: 'Fees' }));
+    await userEvent.selectOptions(await screen.findByLabelText('Vehicle type'), '');
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(update).toHaveBeenCalledWith(2, expect.objectContaining({ vehicleType: null })));
   });
 
   it('saving delivery fees updates the table row from the response; a profile save does not reload the fee rules', async () => {

@@ -29,7 +29,7 @@ export function LocationCards({ cards, canMove, offerOwnStore, onAction, onSetUp
         const { Icon, tone } = ICON[card.type];
         const latest = card.latestCount;
         const tag = latest ? countTag({ isOld: latest.isOld, difference: -latest.unitsOff, wording: 'off' }) : null;
-        const stats: Array<[string, number]> = [['On hand', card.onHand], ['Reserved', card.reserved], ['Products', card.products], ['In transit', card.inTransit]];
+        const stats: Array<{ label: string; value: number; onHand?: true }> = [{ label: 'On hand', value: card.onHand, onHand: true }, { label: 'Reserved', value: card.reserved }, { label: 'Products', value: card.products }, { label: 'In transit', value: card.inTransit }];
         return (
           <article key={card.id} className={tag?.tone === 'bad' ? 'card loc gap' : 'card loc'} aria-label={card.name}>
             <div className="top2">
@@ -41,8 +41,8 @@ export function LocationCards({ cards, canMove, offerOwnStore, onAction, onSetUp
               {tag && <Tag tone={tag.tone}>{tag.text}</Tag>}
             </div>
             <div className="stats">
-              {stats.map(([label, value]) => (
-                <div key={label} className="drv"><small>{label}</small><b className="num">{label === 'On hand' ? <OnHandCount value={value} /> : count(value)}</b></div>
+              {stats.map(({ label, value, onHand }) => (
+                <div key={label} className="drv"><small>{label}</small><b className="num">{onHand ? <OnHandCount value={value} /> : count(value)}</b></div>
               ))}
             </div>
             <div className="note"><Clock aria-hidden="true" />{cardNote(latest)}</div>

@@ -131,7 +131,10 @@ export interface UpdatePartnerInput {
   vehicleId?: string | null;
 }
 
-/** `anyStatus`: the Staff screens also edit an invited or deactivated partner, which the soft-delete filter would hide. */
+/**
+ * `anyStatus: true` is passed by inviteService (sets the base town of a person just invited) and staffService.updateStaff (edits a
+ * partner who may be invited or deactivated). Both reach people the soft-delete filter would hide.
+ */
 export async function loadPartner(partnerId: number, opts: { anyStatus?: boolean } = {}) {
   const find = () => prisma.user.findFirst({
     where: { id: partnerId, role: 'delivery_agent', kind: { in: ['person', 'company'] } },

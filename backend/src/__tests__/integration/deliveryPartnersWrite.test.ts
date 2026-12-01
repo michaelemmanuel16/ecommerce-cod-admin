@@ -205,6 +205,15 @@ describe('GET and PATCH /api/delivery-partners/:id (F-707)', () => {
     expect((audit.metadata as any).changes).toEqual(expect.arrayContaining(['daysToPay', 'isTrial', 'dataSource', 'baseTown', 'vehicleType', 'vehicleId']));
   });
 
+  it('PATCH with vehicleType null clears the vehicle, and a later read shows none', async () => {
+    const own = await mkUser('clearveh', 'delivery_agent', { vehicleType: 'Motorbike' });
+    const res = await request(app).patch(`/api/delivery-partners/${own.id}`).set(bearer(U.admin.token)).send({ vehicleType: null });
+    expect(res.status).toBe(200);
+    const read = await request(app).get(`/api/delivery-partners/${own.id}`).set(bearer(U.admin.token));
+    expect(read.body.partner.vehicleType).toBeNull();
+    expect((await prismaBase.user.findUniqueOrThrow({ where: { id: own.id } })).vehicleType).toBeNull();
+  });
+
   it('PATCH: a stored legacy vehicle type reads back mapped; a partner with no profile gets one', async () => {
     const legacy = await mkUser('legacy', 'delivery_agent', { vehicleType: 'Motorcycle' });
     const get = await request(app).get(`/api/delivery-partners/${legacy.id}`).set(bearer(U.admin.token));

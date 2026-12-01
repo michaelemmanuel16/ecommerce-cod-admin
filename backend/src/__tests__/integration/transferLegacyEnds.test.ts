@@ -46,4 +46,12 @@ describe('transfer history ends of old rows', () => {
     const line = res.text.split('\r\n').find((l: string) => l.includes('Legacy copybook'));
     expect(line).toContain('"Allocation","Store stock","Ama Mensah"');
   });
+
+  it('a finished order fulfilment reads "Sent out" in the CSV, like the table, and a plain receipt reads "Received"', async () => {
+    await prismaBase.inventoryTransfer.create({ data: { tenantId, transferType: 'order_fulfillment', productId, quantity: 3, createdById: admin.id, status: 'received', receivedQuantity: 3 } });
+    const res = await request(app).get('/api/inventory/transfers/export.csv').set(bearer(admin.token));
+    const lines = res.text.split('\r\n').filter((l: string) => l.includes('Legacy copybook'));
+    expect(lines.find((l: string) => l.includes('"Order fulfillment"'))).toContain('"Sent out"');
+    expect(lines.find((l: string) => l.includes('"Allocation"'))).toContain('"Received"');
+  });
 });

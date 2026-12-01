@@ -17,6 +17,7 @@ const FILTERS: Array<{ id: string; label: string; status?: OrderStatus }> = [
 
 /**
  * The orders of one partner with status, date, amount, a proof thumbnail and the attempt count (F-707, F-711, F-713).
+ * It lists every order of the partner, not the period of the page, and says so (D5).
  * The photo link and attempt count of the closed orders come in one call per page (GET /api/delivery-partners/:id/order-proofs).
  * The full proof of a row (recipient, time, cash) comes from GET /api/deliveries/by-order/:orderId when it is opened.
  */
@@ -81,6 +82,7 @@ export function DrawerOrders({ partnerId }: { partnerId: number }) {
 
   return (
     <div className="dorders">
+      <p className="note">All orders given to this partner, whatever the period on the Deliveries page.</p>
       <Select compact label="Status" value={filter} onChange={(e) => setFilter(e.target.value)}>
         {FILTERS.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
       </Select>
@@ -119,7 +121,7 @@ export function DrawerOrders({ partnerId }: { partnerId: number }) {
 
       {rows.length > 0 && (
         <div className="domore">
-          <span>Showing {rows.length} of {total.toLocaleString('en-GB')}</span>
+          <span>Showing {rows.length} of {total.toLocaleString('en-GB')} orders, all dates</span>
           {rows.length < total && <Button size="mini" disabled={loading} onClick={() => void load(page + 1, filter)}>Show more</Button>}
         </div>
       )}
