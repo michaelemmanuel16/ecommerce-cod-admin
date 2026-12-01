@@ -52,6 +52,7 @@ describe('agent outcome cache and day edge', () => {
     expect(fail.status).toBe(200);
 
     const after = await request(app).get(url).set(bearer(agent.token));
+    expect(after.status).toBe(200);
     expect(after.body.performance[0].failed).toBe(1);
   });
 
@@ -64,8 +65,10 @@ describe('agent outcome cache and day edge', () => {
 
     for (const [d, expected] of [['2026-11-20', lastMs.id], ['2026-11-21', firstMs.id]] as const) {
       const perf = await request(app).get(`/api/analytics/agent-performance?${day(d)}`).set(bearer(agent.token));
+      expect(perf.status).toBe(200);
       expect(perf.body.performance[0].completed).toBe(1);
       const list = await request(app).get(`/api/deliveries/agent-orders?${day(d)}&status=delivered`).set(bearer(agent.token));
+      expect(list.status).toBe(200);
       expect(list.body.deliveries.map((x: any) => x.orderId)).toEqual([expected]);
     }
   });
