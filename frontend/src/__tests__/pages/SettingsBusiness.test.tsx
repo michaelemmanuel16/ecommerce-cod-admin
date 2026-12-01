@@ -76,6 +76,14 @@ describe('Business details tab (M3-T65, F-1230)', () => {
     await waitFor(() => expect(updateSystemConfig).toHaveBeenCalledWith(expect.objectContaining({ contactPerson: null, supportWhatsapp: null })));
   });
 
+  it('a blank business name is not sent: the form says so', async () => {
+    renderTab();
+    await userEvent.clear(screen.getByLabelText('Business name'));
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Enter your business name');
+    expect(updateSystemConfig).not.toHaveBeenCalled();
+  });
+
   it('an invalid WhatsApp number shows the server message and does not reload', async () => {
     updateSystemConfig.mockRejectedValue({ response: { data: { message: 'Support WhatsApp must be an international number' } } });
     renderTab();

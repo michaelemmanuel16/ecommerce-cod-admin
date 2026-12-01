@@ -1,4 +1,6 @@
 import rateLimit from 'express-rate-limit';
+import * as jwt from 'jsonwebtoken';
+import type { Request } from 'express';
 
 const isDevelopment = !process.env.NODE_ENV || process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test';
 const trustProxy = process.env.NODE_ENV === 'production';
@@ -40,9 +42,32 @@ export const changePasswordLimiter = rateLimit({
   ...commonSettings
 });
 
+/** The user id of a valid access token on the request, else null (the same check `authenticate` makes, only to pick a budget). */
+const signedInUserId = (req: Request): number | null => {
+  const header = req.headers.authorization;
+  const secret = process.env.JWT_SECRET;
+  if (!header?.startsWith('Bearer ') || !secret) return null;
+  try {
+    const decoded = jwt.verify(header.substring(7), secret) as { id?: unknown };
+    return typeof decoded.id === 'number' ? decoded.id : null;
+  } catch {
+    return null;
+  }
+};
+
+/** A signed-in person's budget: 6000 calls per 15 minutes (400 a minute). One page opens 20 to 40 calls, so fast clicking never reaches it. */
+export const SIGNED_IN_API_LIMIT = 6000;
+/** A caller with no valid token (public pages, bots): 500 per 15 minutes per client IP. */
+export const ANONYMOUS_API_LIMIT = 500;
+
+// Signed-in calls are counted per person, not per IP: people behind one office or carrier IP do not share a budget.
 export const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: isDevelopment ? 50000 : 500, // Increased to 500 in production
+  max: (req) => (isDevelopment ? 50000 : signedInUserId(req) !== null ? SIGNED_IN_API_LIMIT : ANONYMOUS_API_LIMIT),
+  keyGenerator: (req) => {
+    const id = signedInUserId(req);
+    return id !== null ? `user:${id}` : `ip:${req.ip ?? 'unknown'}`;
+  },
   message: { message: 'Too many requests, please try again later' },
   ...commonSettings
 });

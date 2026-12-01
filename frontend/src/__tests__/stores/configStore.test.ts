@@ -42,6 +42,27 @@ describe('Config store', () => {
     expect(useConfigStore.getState()).toMatchObject({ loaded: true, isLoading: false, currency: 'USD' });
   });
 
+  it('a 429 does not settle on the defaults: it asks again and then shows the real name and currency', async () => {
+    vi.useFakeTimers();
+    useAuthStore.setState({ accessToken: 'tok' });
+    vi.mocked(adminService.getTenantConfig)
+      .mockRejectedValueOnce({ response: { status: 429 } })
+      .mockResolvedValue({ businessName: 'Magic Groove', currency: 'GHS' } as never);
+    await useConfigStore.getState().fetchConfig();
+    expect(useConfigStore.getState()).toMatchObject({ loaded: false, businessName: 'COD Admin' });
+    await vi.advanceTimersByTimeAsync(3100);
+    expect(useConfigStore.getState()).toMatchObject({ loaded: true, businessName: 'Magic Groove', currency: 'GHS' });
+    vi.useRealTimers();
+  });
+
+  it('a 429 after the store is loaded keeps its name and currency', async () => {
+    useAuthStore.setState({ accessToken: 'tok' });
+    useConfigStore.setState({ businessName: 'Magic Groove', currency: 'GHS', loaded: true });
+    vi.mocked(adminService.getTenantConfig).mockRejectedValue({ response: { status: 429 } });
+    await useConfigStore.getState().fetchConfig();
+    expect(useConfigStore.getState()).toMatchObject({ businessName: 'Magic Groove', currency: 'GHS', loaded: true });
+  });
+
   it('reset (sign out) returns to the defaults', async () => {
     useConfigStore.setState({ businessName: 'Old store', currency: 'GHS', loaded: true });
     useConfigStore.getState().reset();

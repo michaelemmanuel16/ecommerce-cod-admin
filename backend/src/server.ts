@@ -122,6 +122,8 @@ import { handleOAuthCallback, stopCleanupInterval } from './controllers/whatsapp
 import { callback as metaAdsOAuthCallback } from './controllers/metaAdsController';
 import { scheduleTokenRefresh } from './services/whatsappTokenRefreshService';
 import { seedTenantDefaults } from './services/tenantDefaultsService';
+import { TRUSTED_PROXIES } from './config/trustedProxies';
+import { assignUsersToPositionRoles } from './services/systemRoleService';
 import { GLAccountService } from './services/glAccountService';
 import cron from 'node-cron';
 
@@ -210,9 +212,9 @@ app.use('/api/public', (_req, res, next) => {
 
 // CORS for protected routes - restricted to frontend URL only
 // Trust proxy - we are behind nginx reverse proxy
-// SECURITY: Trust only the first proxy (nginx). Using `true` trusts ALL proxies,
-// allowing attackers to spoof X-Forwarded-For and bypass rate limiting.
-app.set("trust proxy", 1);
+// SECURITY: Trust only our own nginx and Cloudflare's edge ranges. Using `true` trusts ALL proxies,
+// allowing attackers to spoof X-Forwarded-For and bypass rate limiting. `req.ip` is the address Cloudflare saw.
+app.set("trust proxy", TRUSTED_PROXIES);
 
 // M0-T24: money in API responses is a string with 2 decimals. Every Prisma.Decimal in a res.json body goes
 // through Money.jsonReplacer, so no route formats money by hand.
@@ -505,6 +507,9 @@ if (process.env.NODE_ENV !== 'test') {
     try {
       await forEachTenant('startup seed', async (tenantId) => {
         await seedTenantDefaults(tenantId);
+        // A person made outside the app (a seed script, a copied database) holds no role: the role cards read Vacant and the
+        // people table shows none. Give each the role of their base role (F-1155). Adds missing rows only; idempotent.
+        await assignUsersToPositionRoles(tenantId);
       });
     } catch (error: any) {
       logger.error('Startup seed finished with failures:', error?.message ?? error);

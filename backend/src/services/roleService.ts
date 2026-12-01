@@ -87,7 +87,8 @@ export function isCustomGrid(role: { name: string; presetRole: UserRole | null }
  */
 export const roleView = ({ tools, permissions, ...role }: RoleRow, holderCount: number, matrix: Matrix, confirmLocked: readonly string[] | null) => {
   const grid = gridOfRole({ permissions, presetRole: role.presetRole, name: role.name }, matrix);
-  const list = role.isSystem ? roleToolList(tools) : switchesOn(grid);
+  // The Owner always has every tool, whatever the saved grid says
+  const list = role.isSystem ? roleToolList(tools) : isOwnerRole(role) ? ROLE_TOOL_CATALOG.map((t) => t.key) : switchesOn(grid);
   return {
     ...role, ...(confirmLocked && { tools: list, toolCatalog: ROLE_TOOL_CATALOG, confirmLocked, adminAgent: isAdminAgentRole(role) }), toolCount: list.length, toolTotal: ROLE_TOOL_TOTAL, holderCount,
     // How a person in this role can be paid (a custom role pays like the base role the invite falls back to, a manager)

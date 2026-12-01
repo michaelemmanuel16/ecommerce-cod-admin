@@ -43,7 +43,7 @@ const WORKLOAD_KINDS: Prisma.UserWhereInput = { kind: { in: ['person', 'company'
 const CLOSED_ORDER_STATUSES: OrderStatus[] = ['delivered', 'digital_delivered', 'cancelled', 'returned'];
 
 export const staffSelect = {
-  id: true, firstName: true, lastName: true, email: true, phoneNumber: true, kind: true, role: true, isActive: true,
+  id: true, firstName: true, lastName: true, displayName: true, email: true, phoneNumber: true, kind: true, role: true, isActive: true,
   invitedAt: true, deletedAt: true, lastLogin: true, createdAt: true, commissionAmount: true, vehicleType: true, vehicleId: true, location: true, preferences: true,
   roleAssignments: { where: { toDate: null }, select: { role: { select: { id: true, name: true } } } },
   // The base town of a delivery partner lives on the partner profile; the Staff screens show it, not `location`

@@ -2,6 +2,8 @@ import { AuthRequest } from '../types';
 import { auditService } from '../services/auditService';
 import * as targetService from '../services/targetService';
 import * as northStar from '../services/northStarService';
+import { clearDashboardCache } from '../services/dashboardService';
+import { resolveTenantId } from '../utils/tenantContext';
 import { handler, idParam, parse } from './helpers';
 import {
   calculatorsQuerySchema, childrenSchema, previewQuerySchema, dailyQuerySchema, driversQuerySchema, driversSchema, northStarSchema, poolQuerySchema,
@@ -9,6 +11,9 @@ import {
 } from '../validators/targetSchema';
 
 /** M6-T08: the target API. Routes -> this file -> targetService / northStarService. */
+
+/** The dashboard keeps a body for 30 seconds; a changed target must show on it at once, not after the cache runs out. */
+const freshDashboard = () => clearDashboardCache(resolveTenantId());
 
 const audit = (req: AuthRequest, action: string, resourceId: string, metadata: Record<string, unknown> = {}) =>
   auditService.recordFromRequest(req, { action, resource: 'target', resourceId, metadata });
@@ -36,6 +41,7 @@ export const save = handler(async (req, res) => {
   if (input.scope === 'north_star') throw northStar.NORTH_STAR_ONLY();
   const target = await targetService.saveTarget(input);
   await audit(req, 'target_save', String(target.id), { scope: target.scope, metric: target.metric, value: target.value.toString() });
+  freshDashboard();
   res.status(201).json({ target });
 });
 
@@ -45,6 +51,7 @@ export const saveBatch = handler(async (req, res) => {
   if (inputs.some((i) => i.scope === 'north_star')) throw northStar.NORTH_STAR_ONLY();
   const targets = await targetService.saveTargets(inputs);
   for (const target of targets) await audit(req, 'target_save', String(target.id), { scope: target.scope, metric: target.metric, value: target.value.toString() });
+  freshDashboard();
   res.status(201).json({ targets });
 });
 
@@ -54,6 +61,7 @@ export const update = handler(async (req, res) => {
   const body = parse(updateTargetSchema, req.body);
   const target = await northStar.updateTargetValue(id, body.value, body.unit);
   await audit(req, 'target_update', String(id), { value: target.value.toString() });
+  freshDashboard();
   res.json({ target });
 });
 
@@ -62,6 +70,7 @@ export const children = handler(async (req, res) => {
   const id = idParam(req.params.id, 'target');
   const saved = await targetService.setChildren(id, parse(childrenSchema, req.body).children);
   await audit(req, 'target_set_children', String(id), { count: saved.length });
+  freshDashboard();
   res.json({ children: saved });
 });
 
@@ -70,6 +79,7 @@ export const remove = handler(async (req, res) => {
   const id = idParam(req.params.id, 'target');
   await northStar.removeTarget(id);
   await audit(req, 'target_delete', String(id));
+  freshDashboard();
   res.json({ message: 'Target deleted' });
 });
 
@@ -78,6 +88,7 @@ export const saveNorthStar = handler(async (req, res) => {
   const input = parse(northStarSchema, req.body);
   const result = await northStar.saveNorthStar(input);
   await audit(req, 'north_star_save', String(result.northStar?.id ?? input.year), { year: input.year, annual: input.annual, mode: input.mode, pastMonthsKept: result.pastMonthsKept });
+  freshDashboard();
   res.status(201).json(result);
 });
 
@@ -91,6 +102,7 @@ export const saveDrivers = handler(async (req, res) => {
   const { year, ...input } = parse(driversSchema, req.body);
   const result = await northStar.saveDrivers(year, input);
   await audit(req, 'drivers_save', String(year), { fields: Object.keys(input) });
+  freshDashboard();
   res.json(result);
 });
 

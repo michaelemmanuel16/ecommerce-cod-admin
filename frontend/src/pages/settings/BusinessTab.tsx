@@ -51,10 +51,12 @@ export function BusinessTab({ systemConfig, onSaved, onOpenCurrencies }: Busines
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setError(undefined);
+    if (!form.businessName.trim()) return setError('Enter your business name');
     setSaving(true);
     try {
       await adminService.updateSystemConfig({
         ...form,
+        businessName: form.businessName.trim(),
         contactPerson: form.contactPerson.trim() || null,
         supportWhatsapp: form.supportWhatsapp.trim() || null,
       });

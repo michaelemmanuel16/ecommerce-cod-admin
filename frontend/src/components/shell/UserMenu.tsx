@@ -2,15 +2,24 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../../stores/authStore';
 import { useConfigStore } from '../../stores/configStore';
 import { photoSrc } from '../../utils/photoSrc';
-import { initials, personName } from '../../utils/people';
+import { accountName, initials } from '../../utils/people';
 import { platformLoginPath } from '../../utils/platformDomain';
 import { usePopover } from './usePopover';
+
+/** Where Profile and Security open: Settings for who has it in their menu, else the page of their own app (a rep and a delivery agent have their own shell). */
+export function accountPath(role: string | undefined, menu: string[] | null): string {
+  if (role === 'sales_rep') return '/rep/account';
+  if (role === 'delivery_agent') return '/m/settings';
+  return menu?.includes('settings') ? '/settings' : '/account';
+}
 
 /** The avatar and its menu (F-104): Profile, Security, Sign out. Profile and Security open those Settings tabs. */
 export function UserMenu() {
   const navigate = useNavigate();
   const user = useAuthStore((s) => s.user);
   const roles = useAuthStore((s) => s.roles);
+  const menu = useAuthStore((s) => s.menu);
+  const account = accountPath(user?.role, menu);
   const { open, toggle, close, wrapRef, triggerRef } = usePopover();
 
   const signOut = () => {
@@ -33,16 +42,16 @@ export function UserMenu() {
         aria-haspopup="menu"
         aria-expanded={open}
       >
-        {user?.photoUrl ? <img src={photoSrc(user.photoUrl)} alt="" className="avatar-img" /> : initials(personName({ firstName: user?.firstName ?? '', lastName: user?.lastName ?? '' }))}
+        {user?.photoUrl ? <img src={photoSrc(user.photoUrl)} alt="" className="avatar-img" /> : initials(user ? accountName(user) : '')}
       </button>
       {open && (
         <div className="sx-menu" role="menu">
           <div className="sx-who">
-            <b>{user ? `${user.firstName} ${user.lastName}` : ''}</b>
+            <b>{user ? accountName(user) : ''}</b>
             <small>{roles?.map((r) => r.name).join(' · ')}</small>
           </div>
-          <Link to="/settings?tab=profile" role="menuitem" onClick={close}>Profile</Link>
-          <Link to="/settings?tab=security" role="menuitem" onClick={close}>Security</Link>
+          <Link to={`${account}?tab=profile`} role="menuitem" onClick={close}>Profile</Link>
+          <Link to={`${account}?tab=security`} role="menuitem" onClick={close}>Security</Link>
           <button type="button" role="menuitem" onClick={signOut}>Sign out</button>
         </div>
       )}

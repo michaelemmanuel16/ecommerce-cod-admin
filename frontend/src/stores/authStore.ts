@@ -169,8 +169,12 @@ export const useAuthStore = create<AuthState>()(
             return;
           }
 
-          const { permissions, menu, homeRoute, roles } = await authService.getMe();
-          set({ permissions: permissions || null, menu: menu ?? null, homeRoute: homeRoute ?? null, roles: roles ?? null });
+          const { user: me, permissions, menu, homeRoute, roles } = await authService.getMe();
+          // The sign-in answer has no display name or photo; /me does, so the menu, the sidebar and the greeting can use them.
+          set({
+            permissions: permissions || null, menu: menu ?? null, homeRoute: homeRoute ?? null, roles: roles ?? null,
+            user: { ...user, displayName: me?.displayName ?? user.displayName, photoUrl: me?.photoUrl ?? user.photoUrl },
+          });
           console.log('[AuthStore] Permissions refreshed successfully');
         } catch (error) {
           console.error('[AuthStore] Failed to refresh permissions:', error);
