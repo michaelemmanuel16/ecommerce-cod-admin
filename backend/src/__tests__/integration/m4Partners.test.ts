@@ -163,11 +163,10 @@ describe('partner row with every kind of order', () => {
     const DAY = 86_400_000;
     const now = new Date();
     const old = new Date(now.getTime() - 40 * DAY);
-    const failedToday = await mkOrder('failed_delivery', p.id, { createdAt: old, failureReason: 'refused' }); // placed long ago, failed today
+    await mkOrder('failed_delivery', p.id, { createdAt: old, failureReason: 'refused' }); // placed long ago, failed today
     await mkOrder('returned', p.id, { createdAt: old, failureReason: 'not_reachable', returnedAt: now });
     const failedBefore = await mkOrder('failed_delivery', p.id, { createdAt: now, failureReason: 'refused' }); // placed today, failed 40 days ago
     await prismaBase.order.update({ where: { id: failedBefore }, data: { updatedAt: old } });
-    void failedToday;
     // two open delivered orders, 6 and 2 days old
     for (const daysAgo of [6, 2]) {
       const orderId = await mkOrder('delivered', p.id, { deliveryDate: new Date(now.getTime() - daysAgo * DAY) });

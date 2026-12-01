@@ -123,7 +123,7 @@ export async function listPartners(
   const successRate = (counts: { delivered: number; failed: number; returned: number }) =>
     closedOutcomeResult('Delivery success rate', 'partner.deliverySuccess.delivery.v1', 'delivery', counts, meta);
 
-  const [rated, users, outGroups, waitGroups, feeRules, feeGroups, balances, unpaid] = await Promise.all([
+  const [rated, users, closedBy, outGroups, waitGroups, feeRules, feeGroups, balances, oldestBy] = await Promise.all([
     partnerRates(tenantId, from, to),
     runInTenant(tenantId, () => withSoftDeleted(() => prisma.user.findMany({
       where: { role: 'delivery_agent', kind: { in: ['person', 'company'] } },
@@ -133,6 +133,7 @@ export async function listPartners(
       },
       orderBy: [{ firstName: 'asc' }, { id: 'asc' }],
     }))),
+    outcomesByPartner(tenantId, from, to),
     runInTenant(tenantId, () => prisma.order.groupBy({
       by: ['deliveryAgentId'],
       where: { deletedAt: null, status: 'out_for_delivery', deliveryAgentId: { not: null } },
@@ -152,12 +153,9 @@ export async function listPartners(
       _sum: { deliveryFee: true },
     })) : Promise.resolve([]),
     opts.showMoney ? cashHeldByPartner(tenantId) : Promise.resolve(null),
-    runInTenant(tenantId, () => agingService.getUnpaidOrdersOf(undefined)),
+    runInTenant(tenantId, () => agingService.oldestUnpaidDaysByPartner()),
   ]);
-  const oldestBy = new Map<number, number>();
-  for (const o of unpaid) oldestBy.set(o.agentId, Math.max(oldestBy.get(o.agentId) ?? 0, o.ageDays));
 
-  const closedBy = await outcomesByPartner(tenantId, from, to, users.map((u) => u.id));
   const ratedBy = new Map(rated.map((r) => [r.partnerId, r]));
   const waitBy = new Map(waitGroups.map((g) => [g.deliveryAgentId as number, g._count._all]));
   const outBy = new Map(outGroups.map((g) => [g.deliveryAgentId as number, g._count._all]));
@@ -344,7 +342,6 @@ export async function failureReasonBreakdown(tenantId: string, from: Date, to: D
   const groups = await runInTenant(tenantId, () => prisma.order.groupBy({
     by: ['failureReason', 'status'],
     where: {
-      status: { notIn: DIGITAL },
       // Closed in the range: the same basis as the partner table and the delivered tile
       OR: [failedIn({ gte: from, lt: to }), returnedIn({ gte: from, lt: to })],
       ...(partnerId !== undefined ? { deliveryAgentId: partnerId } : {}),
