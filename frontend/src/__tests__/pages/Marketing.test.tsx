@@ -178,12 +178,19 @@ describe('Marketing page', () => {
   });
 
   it('asks again for the new dates when the period changes', async () => {
-    renderPage();
-    await screen.findByText('Ad spend');
-    await userEvent.selectOptions(screen.getByLabelText('Period'), 'Today');
-    await waitFor(() => expect(svc.summary).toHaveBeenCalledTimes(2));
-    const [a, b] = svc.summary.mock.calls.map((c) => c[0]);
-    expect(b.from).toBe(b.to);
-    expect(a.from).not.toBe(b.from);
+    // Mid-month, so "This month" and "Today" are different ranges (on the 1st they are the same and no new call is made).
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-15T12:00:00'));
+    try {
+      renderPage();
+      await screen.findByText('Ad spend');
+      await userEvent.selectOptions(screen.getByLabelText('Period'), 'Today');
+      await waitFor(() => expect(svc.summary).toHaveBeenCalledTimes(2));
+      const [a, b] = svc.summary.mock.calls.map((c) => c[0]);
+      expect(b.from).toBe(b.to);
+      expect(a.from).not.toBe(b.from);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
