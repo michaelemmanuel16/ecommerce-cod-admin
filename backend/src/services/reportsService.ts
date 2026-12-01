@@ -513,7 +513,7 @@ export async function deliveryReport(tenantId: string, r: ReportRange, access: R
       const d = closedBy.get(id) ?? { delivered: 0, failed: 0, returned: 0 };
       const closed = d.delivered + d.failed + d.returned;
       return {
-        partnerId: id, name: x?.name ?? nameOf.get(id) ?? `Partner ${id}`, assigned: x?.assigned ?? 0,
+        partnerId: id, name: x?.name ?? nameOf.get(id) ?? 'Unknown partner', assigned: x?.assigned ?? 0,
         delivered: d.delivered, failedOrReturned: d.failed + d.returned, outNow: out.byPartner.get(id) ?? 0,
         closed,
         /** Null when the partner has no closed order yet ("No closed orders yet"). */
@@ -524,6 +524,7 @@ export async function deliveryReport(tenantId: string, r: ReportRange, access: R
         paysInDays: pays.get(id) ?? null,
       };
     });
+    rows.sort((a, b) => a.name.localeCompare(b.name));
     // Closed orders with no partner: a row of their own, so the rows still sum to the total.
     const noneClosed = noPartner.delivered + noPartner.failed + noPartner.returned;
     if (noneClosed > 0) {

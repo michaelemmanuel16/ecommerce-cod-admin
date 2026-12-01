@@ -20,8 +20,7 @@ const RANGE = 'from=2025-03-01&to=2025-03-31';
 const placed = new Date('2025-02-05T10:00:00Z');
 const closedAt = new Date('2025-03-05T10:00:00Z');
 
-async function order(withPartner: boolean, status: 'delivered' | 'failed_delivery' | 'returned', failureReason?: 'refused' | 'not_reachable') {
-  const t = pair.a;
+async function order(withPartner: boolean, status: 'delivered' | 'failed_delivery' | 'returned', failureReason?: 'refused' | 'not_reachable', t = pair.a) {
   const own = await prismaBase.order.findUniqueOrThrow({ where: { id: t.ids.order } });
   const created = await prismaBase.order.create({
     data: {
@@ -41,6 +40,8 @@ beforeAll(async () => {
   await order(true, 'delivered'); await order(true, 'delivered'); await order(false, 'delivered');
   await order(true, 'failed_delivery', 'refused'); await order(false, 'failed_delivery');
   await order(true, 'returned', 'not_reachable'); await order(false, 'returned', 'refused');
+  // Tenant B closes orders in the same window: tenant A's exact counts below prove they never leak in.
+  await order(true, 'delivered', undefined, pair.b); await order(false, 'failed_delivery', 'refused', pair.b);
 }, 60000);
 
 afterAll(async () => {
