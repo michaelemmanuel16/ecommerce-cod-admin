@@ -3,7 +3,7 @@
  * (2) an outcome at 23:59:59.999 store time is counted once, on its own day, by both the dashboard (agentOutcomes, [from, to))
  * and the Done list (deliveryService, [gte, lte]). 00:00:00.000 of the next day belongs to the next day.
  */
-import { describe, it, expect, beforeAll, afterAll } from '@jest/globals';
+import { describe, it, expect, beforeAll, beforeEach, afterAll } from '@jest/globals';
 import '../mocks/logger.mock';
 import '../mocks/socketInstance.mock';
 import request from 'supertest';
@@ -29,6 +29,9 @@ describe('agent outcome cache and day edge', () => {
     admin = await mkUser(tenantId, 'edgeadmin', 'admin');
     customerId = (await makeCustomer(tenantId)).id;
   });
+
+  // Each test reads the analytics API, so each one starts with an empty cache
+  beforeEach(() => clearCache());
 
   afterAll(async () => {
     clearCache();
