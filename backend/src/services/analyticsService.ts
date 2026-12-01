@@ -9,6 +9,7 @@ import { OPEN, rates } from './kpi/rates';
 import { repRates } from './kpi/reps';
 import { partnerRates } from './kpi/partners';
 import { productDeliveredUnits } from './kpi/products';
+import { outcomeIn } from '../utils/outcomeDate';
 
 interface DateFilters {
   startDate?: Date;
@@ -63,6 +64,21 @@ async function withTimeout<T>(
   } finally {
     clearTimeout(timeoutId!);
   }
+}
+
+/** Delivered and failed (failed attempt or returned) orders of one agent that finished inside `range`. */
+async function agentOutcomes(agentId: number, range: Prisma.DateTimeFilter): Promise<{ delivered: number; failed: number }> {
+  const groups = await prisma.order.groupBy({
+    by: ['status'],
+    where: {
+      deletedAt: null,
+      deliveryAgentId: agentId,
+      OR: (['delivered', 'failed_delivery', 'returned'] as const).map((s) => outcomeIn(s, range)),
+    },
+    _count: { _all: true },
+  });
+  const n = (status: string) => groups.find((g) => g.status === status)?._count._all ?? 0;
+  return { delivered: n('delivered'), failed: n('failed_delivery') + n('returned') };
 }
 
 export class AnalyticsService {
@@ -389,6 +405,12 @@ export class AnalyticsService {
       })
     ]);
 
+    // A delivery agent's own numbers count what finished in the range (by outcome day), not orders placed in it:
+    // an order placed yesterday and delivered today is today's delivery. The staff view keeps the placed-in-range cohort.
+    const outcomes = partnerId !== undefined
+      ? await agentOutcomes(partnerId, { gte: from, lt: to })
+      : null;
+
     const partnerById = new Map(partners.map((p) => [p.partnerId, p]));
     const activeByAgent = new Map(activeGroups.map((g) => [g.deliveryAgentId, g._count._all]));
     const countsByAgent = new Map<number, Map<string, number>>();
@@ -406,7 +428,11 @@ export class AnalyticsService {
       const inStatus = (statuses: string[]) =>
         statuses.reduce((sum, status) => sum + (mine?.get(status) ?? 0), 0);
       const total = partner?.assigned ?? 0;
-      const failed = detail.failed + detail.returned;
+      const delivered = outcomes ? outcomes.delivered : detail.delivered;
+      const failed = outcomes ? outcomes.failed : detail.failed + detail.returned;
+      const successRate = outcomes
+        ? (delivered + failed > 0 ? Math.round((delivered / (delivered + failed)) * 1000) / 10 : null)
+        : partner?.deliverySuccessRate.value ?? null;
 
       // Calculate on-time delivery rate
       let onTimeDeliveries = 0;
@@ -423,11 +449,11 @@ export class AnalyticsService {
         userId: agent.id,
         userName: `${agent.firstName} ${agent.lastName}`,
         totalAssigned: total,
-        completed: detail.delivered,
+        completed: delivered,
         pending: inStatus(OPEN),
         active: activeByAgent.get(agent.id) ?? 0,
         failed,
-        deliverySuccessRate: partner?.deliverySuccessRate.value ?? null,
+        deliverySuccessRate: successRate,
         onTimeRate,
         totalDeliveries: agent.deliveries.length
       };
@@ -710,10 +736,21 @@ export class AnalyticsService {
 
     const userFilter = buildUserScopeFilter(userId, userRole);
 
+    // A delivery agent sees the orders in their hands now, plus the ones that finished in the range (by outcome day)
+    const range = dateFilter.createdAt;
+    const agentDateFilter: Prisma.OrderWhereInput = 'deliveryAgentId' in userFilter
+      ? {
+        OR: [
+          { status: { in: ['ready_for_pickup', 'out_for_delivery'] } },
+          ...(['delivered', 'failed_delivery', 'returned'] as const).map((s) => outcomeIn(s, range)),
+        ]
+      }
+      : dateFilter;
+
     const statusCounts = await prisma.order.groupBy({
       by: ['status'],
       where: {
-        ...dateFilter,
+        ...agentDateFilter,
         ...userFilter,
         deletedAt: null
       },

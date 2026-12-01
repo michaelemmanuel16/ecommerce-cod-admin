@@ -34,6 +34,8 @@ describe('transfer status text (F-654)', () => {
   });
   it('received in full, and a resolved dispute', () => {
     expect(statusView(transfer({ id: 3, status: 'received', quantity: 30, receivedQuantity: 30 }))).toMatchObject({ tone: 'ok', text: 'Received', sub: 'Counted 30 of 30' });
+    // an order fulfilment leaves the agent: it is sent out, never "received"
+    expect(statusView(transfer({ id: 6, status: 'received', quantity: 1, receivedQuantity: 1, transferType: 'order_fulfillment' }))).toEqual({ tone: 'ok', text: 'Sent out', sub: null });
     expect(statusView(transfer({ id: 4, status: 'received', quantity: 10, receivedQuantity: 8, reason: 'damaged' }))).toMatchObject({ tone: 'n', text: 'Resolved' });
     expect(statusView(transfer({ id: 5, status: 'cancelled' })).text).toBe('Cancelled');
   });

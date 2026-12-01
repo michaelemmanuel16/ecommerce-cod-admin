@@ -1,6 +1,5 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { format, startOfMonth } from 'date-fns';
 import { Phone, MapPin, RefreshCw, Package, Search, X, ChevronDown } from 'lucide-react';
 import clsx from 'clsx';
 import { useAuthStore } from '../../stores/authStore';
@@ -10,7 +9,7 @@ import { STATUS_TONE } from '../orders/model';
 import { ORDER_STATUS_CONFIG } from '../../utils/constants';
 import { ORDER_STATUS_LABELS } from '../../utils/orderStatus';
 import { OrderStatus } from '../../types';
-import { formatCurrency } from '../../utils/format';
+import { formatCurrency, storeClock, storeDay, storeDayLabel } from '../../utils/format';
 import toast from 'react-hot-toast';
 
 type Tab = 'all' | 'pending' | 'transit' | 'done';
@@ -47,8 +46,8 @@ export default function MobileDeliveries() {
 
   const isAuthenticated = !!user;
 
-  // MTD date range for filtering terminal statuses
-  const mtdStartDate = useMemo(() => format(startOfMonth(new Date()), 'yyyy-MM-dd'), []);
+  // Done means finished today (store day). Orders in hand show whatever day they were placed.
+  const today = useMemo(() => storeDay(), []);
 
   const fetchDeliveries = useCallback(async (opts: { page?: number; append?: boolean; refresh?: boolean } = {}) => {
     if (!isAuthenticated) return;
@@ -72,8 +71,8 @@ export default function MobileDeliveries() {
         page,
         limit: PAGE_SIZE,
         search: search || undefined,
-        startDate: mtdStartDate,
-        endDate: new Date().toISOString(),
+        startDate: today,
+        endDate: today,
       });
 
       if (append) {
@@ -90,7 +89,7 @@ export default function MobileDeliveries() {
       setRefreshing(false);
       setLoadingMore(false);
     }
-  }, [isAuthenticated, activeTab, search, mtdStartDate]);
+  }, [isAuthenticated, activeTab, search, today]);
 
   useEffect(() => {
     fetchDeliveries();
@@ -141,10 +140,7 @@ export default function MobileDeliveries() {
 
   const hasMore = pagination ? pagination.page < pagination.pages : false;
 
-  const formatTime = (dateStr: string | null) => {
-    if (!dateStr) return '';
-    return new Date(dateStr).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  };
+  const formatTime = (dateStr: string | null) => (dateStr ? storeClock(dateStr) : '');
 
   const tabCounts: Record<Tab, number | undefined> = {
     all: statusCounts.all,
@@ -167,7 +163,7 @@ export default function MobileDeliveries() {
         <div className="m-headrow">
           <h1>My deliveries</h1>
           <span className="m-date">
-            {new Date().toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}
+            {storeDayLabel()}
           </span>
         </div>
 
@@ -313,7 +309,7 @@ export default function MobileDeliveries() {
                           </a>
                         )}
                         <span className="m-time">
-                          {formatTime(delivery.scheduledTime || delivery.createdAt)}
+                          {formatTime(delivery.actualDeliveryTime || delivery.scheduledTime || delivery.createdAt)}
                         </span>
                       </div>
                     </div>

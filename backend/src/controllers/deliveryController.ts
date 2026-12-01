@@ -2,6 +2,7 @@ import { Response } from 'express';
 import { AuthRequest } from '../types';
 import deliveryService from '../services/deliveryService';
 import { proofAndAttempts } from '../services/deliveryProofService';
+import { clearCache } from '../middleware/cache';
 
 const isAgent = (req: AuthRequest) => req.user!.role === 'delivery_agent';
 const requesterOf = (req: AuthRequest) => ({ id: req.user!.id, role: req.user!.role });
@@ -49,6 +50,9 @@ export const completeDelivery = async (req: AuthRequest, res: Response): Promise
     req.user?.id?.toString(),
     requesterOf(req)
   );
+
+  // The analytics answers (agent dashboard counts) change with a delivery
+  clearCache('/api/analytics');
 
   res.json(result);
 };

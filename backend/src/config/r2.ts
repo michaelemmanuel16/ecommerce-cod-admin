@@ -61,12 +61,19 @@ export const sanitizeFilename = (filename: string): string => {
     .replace(/^-|-$/g, '');
 };
 
-// Build a unique, tenant-scoped object key: products/<tenant>/<name>-<suffix>.<ext>
-export const buildImageKey = (originalName: string, tenantId?: string | null): string => {
+/** Folders an upload can ask for besides product images (field `kind` of POST /api/upload). */
+export const UPLOAD_KINDS = ['proofs', 'deposits', 'receipts'] as const;
+export type UploadKind = (typeof UPLOAD_KINDS)[number];
+export const uploadKindOf = (value: unknown): UploadKind | undefined =>
+  UPLOAD_KINDS.find((k) => k === value);
+
+// Build a unique, tenant-scoped object key: <folder>/<tenant>/<name>-<suffix>.<ext> (folder is products unless a kind is given)
+export const buildImageKey = (originalName: string, tenantId?: string | null, kind?: UploadKind): string => {
   const ext = path.extname(originalName);
   const suffix = `${Date.now()}-${Math.round(Math.random() * 1e9)}`;
   const name = sanitizeFilename(originalName) || 'image';
-  const prefix = tenantId ? `products/${tenantId}` : 'products/shared';
+  const folder = kind ?? 'products';
+  const prefix = tenantId ? `${folder}/${tenantId}` : `${folder}/shared`;
   return `${prefix}/${name}-${suffix}${ext}`;
 };
 
