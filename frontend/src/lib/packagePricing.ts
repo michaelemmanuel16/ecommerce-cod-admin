@@ -68,3 +68,12 @@ export function packageSaving(pkg: PublicPriced, currency: string): { hasDiscoun
   if (pkg.discountType === 'fixed') return { hasDiscount, saveLabel: `Save ${formatMoney(money(pkg.originalPrice! - pkg.price), currency)}` };
   return { hasDiscount, saveLabel: null };
 }
+
+/** The one rule for "this add-on is discounted" on the public page, and the text of its label ("50% off", "GH₵20 off"). */
+export function addonSaving(addon: PublicPriced, currency: string): { hasDiscount: boolean; offLabel: string | null } {
+  const hasDiscount = !!addon.originalPrice && addon.originalPrice > addon.price && !!addon.discountType && addon.discountType !== 'none';
+  if (!hasDiscount) return { hasDiscount: false, offLabel: null };
+  if (addon.discountType === 'percentage' && addon.discountValue) return { hasDiscount, offLabel: `${addon.discountValue}% off` };
+  if (addon.discountType === 'fixed') return { hasDiscount, offLabel: `${formatMoney(money(addon.originalPrice! - addon.price), currency)} off` };
+  return { hasDiscount, offLabel: null };
+}

@@ -4,6 +4,7 @@ import { PublicCheckoutForm } from '../../services/public-orders.service';
 import { cn } from '../../utils/cn';
 import { formatMoney } from '../../utils/money';
 import { selectedTint } from './PackageSelector';
+import { addonSaving } from '../../lib/packagePricing';
 
 type Upsell = PublicCheckoutForm['upsells'][number];
 
@@ -56,6 +57,7 @@ export const AddOnSelector: React.FC<AddOnSelectorProps> = ({
           const isExpanded = expandedAddons.has(addon.id);
           const expandable = hasExpandableContent(addon);
           const qty = addon.items?.quantity ?? 1;
+          const { hasDiscount, offLabel } = addonSaving(addon, currency);
 
           return (
             <div
@@ -122,9 +124,21 @@ export const AddOnSelector: React.FC<AddOnSelectorProps> = ({
                   </div>
 
                   <div className="flex items-center gap-2 ml-4">
-                    <p className="text-base font-semibold text-[#14211F]" style={priceColor ? { color: priceColor } : undefined}>
-                      {formatMoney(addon.price, currency)}
-                    </p>
+                    <div className="flex flex-col items-end text-right">
+                      {hasDiscount && (
+                        <p className="text-xs leading-[14px] text-[#4A5A57] line-through" data-testid="addon-original-price">
+                          {formatMoney(addon.originalPrice!, currency)}
+                        </p>
+                      )}
+                      <p className="text-base font-semibold text-[#14211F]" style={priceColor ? { color: priceColor } : undefined}>
+                        {formatMoney(addon.price, currency)}
+                      </p>
+                      {offLabel && (
+                        <span className="mt-0.5 text-xs leading-4 text-[#4A5A57] font-medium" data-testid="addon-saving">
+                          {offLabel}
+                        </span>
+                      )}
+                    </div>
                     {expandable && (
                       <ChevronDown
                         className={cn(
