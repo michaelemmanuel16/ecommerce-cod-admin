@@ -74,3 +74,36 @@ describe('apiLimiter budgets', () => {
     expect((await get(app, token(1, 1), '192.0.2.51')).status).toBe(200);
   });
 });
+
+describe('live session cache trimming', () => {
+  const fill = (n: number, at: number, prefix: string) => {
+    const m = new Map<string, { live: boolean; at: number }>();
+    for (let i = 0; i < n; i++) m.set(`${prefix}${i}`, { live: true, at });
+    return m;
+  };
+
+  it('does nothing while under the cap', () => {
+    const { mod } = load({ signedIn: 5, anonymous: 2, ipCeiling: 20000 });
+    const cache = fill(3, 0, 'a');
+    mod.trimLiveCache(cache, 1_000_000, 5);
+    expect(cache.size).toBe(3);
+  });
+
+  it('drops only the expired entries first and keeps the fresh ones (no stampede)', () => {
+    const { mod } = load({ signedIn: 5, anonymous: 2, ipCeiling: 20000 });
+    const now = 1_000_000;
+    const cache = fill(4, now - 31_000, 'old'); // expired (age >= 30s)
+    for (const [k, v] of fill(4, now - 1_000, 'new')) cache.set(k, v);
+    mod.trimLiveCache(cache, now, 6);
+    expect([...cache.keys()]).toEqual(['new0', 'new1', 'new2', 'new3']);
+  });
+
+  it('when still over the cap after the expired are gone, drops the oldest until under it', () => {
+    const { mod } = load({ signedIn: 5, anonymous: 2, ipCeiling: 20000 });
+    const now = 1_000_000;
+    const cache = fill(8, now - 1_000, 'f'); // none expired
+    mod.trimLiveCache(cache, now, 5);
+    expect(cache.size).toBe(5);
+    expect([...cache.keys()]).toEqual(['f3', 'f4', 'f5', 'f6', 'f7']);
+  });
+});

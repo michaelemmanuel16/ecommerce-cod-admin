@@ -10,9 +10,11 @@ import { PAST_MONTHS_NOTE, quarterChanges } from '../northStar/model';
 import { useNorthStarDraft } from '../northStar/useNorthStarDraft';
 
 /**
- * Settings, North Star and targets, the one place the North Star is edited (Targets and the dashboard read what is saved here) (M6-T17, F-1112, F-1114): the inputs of the North Star, the split with its months, the drivers and
- * the calculator tiles. Everyone who may see Targets sees it; the Owner edits. A save shows what it will change first. It shows no
- * reward tiers: one line sends the person to Rewards (S1).
+ * Settings, North Star and targets (M6-T17, F-1112, F-1114).
+ * This is the one place the North Star is edited. Targets and the dashboard read what is saved here.
+ * It holds the inputs of the North Star, the split with its months, the drivers and the calculator tiles.
+ * Everyone who may see Targets sees it; the Owner edits. A save shows what it will change first.
+ * It shows no reward tiers: one line sends the person to Rewards (S1).
  */
 export function NorthStarTab({ editable }: { editable: boolean }) {
   const say = useToast();

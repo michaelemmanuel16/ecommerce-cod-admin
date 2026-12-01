@@ -55,6 +55,19 @@ describe('Config store', () => {
     vi.useRealTimers();
   });
 
+  it('five 429s in a row stop the retries: the ceiling holds and the store settles on the defaults', async () => {
+    vi.useFakeTimers();
+    useAuthStore.setState({ accessToken: 'tok' });
+    vi.mocked(adminService.getTenantConfig).mockReset();
+    vi.mocked(adminService.getTenantConfig).mockRejectedValue({ response: { status: 429 } });
+    await useConfigStore.getState().fetchConfig();
+    await vi.advanceTimersByTimeAsync(60000);
+    // the first call plus 5 retries, then no more
+    expect(adminService.getTenantConfig).toHaveBeenCalledTimes(6);
+    expect(useConfigStore.getState()).toMatchObject({ loaded: true, isLoading: false, businessName: 'COD Admin' });
+    vi.useRealTimers();
+  });
+
   it('a 429 after the store is loaded keeps its name and currency', async () => {
     useAuthStore.setState({ accessToken: 'tok' });
     useConfigStore.setState({ businessName: 'Magic Groove', currency: 'GHS', loaded: true });

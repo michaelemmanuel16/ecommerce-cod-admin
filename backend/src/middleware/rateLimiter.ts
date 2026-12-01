@@ -47,6 +47,21 @@ export const changePasswordLimiter = rateLimit({
 const LIVE_CACHE_MS = 30_000;
 const liveCache = new Map<string, { live: boolean; at: number }>();
 
+export const LIVE_CACHE_MAX = 5000;
+
+/**
+ * Keeps the cache under its cap without a stampede: drop the expired entries first, and only when it is still over the cap
+ * drop the oldest ones (Map keeps insertion order, oldest first) until it is back under.
+ */
+export function trimLiveCache(cache: Map<string, { live: boolean; at: number }>, now: number, max = LIVE_CACHE_MAX): void {
+  if (cache.size <= max) return;
+  for (const [key, entry] of cache) if (now - entry.at >= LIVE_CACHE_MS) cache.delete(key);
+  for (const key of cache.keys()) {
+    if (cache.size <= max) break;
+    cache.delete(key);
+  }
+}
+
 /**
  * The user id behind the request when it carries a valid access token for a LIVE session of an ACTIVE user, else null.
  * A token that passes `jwt.verify` alone is not enough (a logged-out or revoked session, a deactivated user, or a token without a
@@ -77,7 +92,7 @@ async function liveUserId(req: Request): Promise<number | null> {
   } catch {
     live = false; // a database problem never widens a budget
   }
-  if (liveCache.size > 5000) liveCache.clear();
+  trimLiveCache(liveCache, Date.now());
   liveCache.set(key, { live, at: Date.now() });
   return live ? claims.id : null;
 }

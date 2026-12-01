@@ -2,6 +2,7 @@ import { AuthRequest } from '../types';
 import { auditService } from '../services/auditService';
 import * as targetService from '../services/targetService';
 import * as northStar from '../services/northStarService';
+import logger from '../utils/logger';
 import { clearDashboardCache } from '../services/dashboardService';
 import { resolveTenantId } from '../utils/tenantContext';
 import { handler, idParam, parse } from './helpers';
@@ -13,7 +14,12 @@ import {
 /** M6-T08: the target API. Routes -> this file -> targetService / northStarService. */
 
 /** The dashboard keeps a body for 30 seconds; a changed target must show on it at once, not after the cache runs out. */
-const freshDashboard = () => clearDashboardCache(resolveTenantId());
+// Fire and forget: the answer never waits for it, but a failure is logged.
+const freshDashboard = () => {
+  Promise.resolve()
+    .then(() => clearDashboardCache(resolveTenantId()))
+    .catch((err) => logger.warn('Dashboard cache clear failed after a target change', { error: err instanceof Error ? err.message : String(err) }));
+};
 
 const audit = (req: AuthRequest, action: string, resourceId: string, metadata: Record<string, unknown> = {}) =>
   auditService.recordFromRequest(req, { action, resource: 'target', resourceId, metadata });

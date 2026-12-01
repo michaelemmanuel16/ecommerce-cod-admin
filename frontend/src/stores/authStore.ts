@@ -175,7 +175,6 @@ export const useAuthStore = create<AuthState>()(
             permissions: permissions || null, menu: menu ?? null, homeRoute: homeRoute ?? null, roles: roles ?? null,
             user: { ...user, displayName: me?.displayName ?? user.displayName, photoUrl: me?.photoUrl ?? user.photoUrl },
           });
-          console.log('[AuthStore] Permissions refreshed successfully');
         } catch (error) {
           console.error('[AuthStore] Failed to refresh permissions:', error);
         }
