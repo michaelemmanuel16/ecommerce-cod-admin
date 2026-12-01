@@ -207,3 +207,5 @@
 .v2 label.sw input:checked+.tg{background:var(--pine)}
 .v2 label.sw input:checked+.tg::after{transform:translateX(16px)}
 .v2 label.sw input:focus-visible+.tg{outline:2px solid var(--pine);outline-offset:2px}
+
+.v2 .oh-short{display:block;font-size:12px;font-weight:400;color:var(--warn-ink)}

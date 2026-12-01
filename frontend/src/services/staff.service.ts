@@ -31,6 +31,8 @@ export interface StaffRow {
   vehicleType: string | null;
   vehicleId: string | null;
   location: string | null;
+  /** The partner profile's base town of a delivery partner: the one town the Staff screens show for them. */
+  baseTown: string | null;
   payMethod: PayMethod | null;
   positions: Array<{ id: number; name: string }>;
   /** A delivery partner's fee is a rule, not a field of the person. `delivered` is the rule in force today for a delivered order. */

@@ -323,6 +323,7 @@ export const assignCustomerRep = async (req: AuthRequest, res: Response): Promis
     const { customerRepId, unassign } = req.body;
     if (unassign === 'both') {
       const unassigned = await orderService.unassignOrder(Number(id), req.user!);
+      // Unassigning both roles can change the agent's active count
       clearCache('/api/analytics');
       res.json({ order: unassigned });
       return;
@@ -340,6 +341,7 @@ export const assignDeliveryAgent = async (req: AuthRequest, res: Response): Prom
     const { deliveryAgentId, confirmBlocked, unassign } = req.body;
     if (unassign === 'both') {
       const unassigned = await orderService.unassignOrder(Number(id), req.user!);
+      // Unassigning both roles can change the agent's active count
       clearCache('/api/analytics');
       res.json({ order: unassigned });
       return;

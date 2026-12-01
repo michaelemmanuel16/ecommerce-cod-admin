@@ -277,4 +277,20 @@ describe('Partner drawer (M4-T32)', () => {
     await waitFor(() => expect(kv).toHaveTextContent('Base townGreater Accra'));
     expect(kv).toHaveTextContent('VehicleCar GR-1234');
   });
+
+  it('Edit person: a failed partner save still reloads the drawer and says which part did not save; an empty vehicle type is sent as null', async () => {
+    get.mockResolvedValue({ ...KOFI, vehicleType: 'Motorbike' });
+    update.mockRejectedValue(new Error('boom'));
+    updateAgent.mockResolvedValue({ id: '2', firstName: 'Kofi', lastName: 'Appiah', email: 'kofi@x.test', name: 'Kofi Appiah' });
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: /Edit person/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit delivery agent' });
+    const loads = get.mock.calls.length;
+    await userEvent.selectOptions(within(dialog).getByLabelText(/Vehicle type/), '');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(update).toHaveBeenCalledWith(2, expect.objectContaining({ vehicleType: null })));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Name, email, phone and status were saved. The vehicle and base town were not');
+    await waitFor(() => expect(get.mock.calls.length).toBeGreaterThan(loads));
+    expect(screen.getByRole('dialog', { name: 'Edit delivery agent' })).toBeInTheDocument();
+  });
 });

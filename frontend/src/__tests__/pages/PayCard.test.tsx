@@ -92,7 +92,7 @@ describe('Staff Pay card (M6-T22, F-1164)', () => {
     renderCard();
     await userEvent.click(await screen.findByRole('tab', { name: 'Delivery agents' }));
     const table = await screen.findByRole('table', { name: 'Delivery agents pay' });
-    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Delivery agent', 'Vehicle', 'Location', 'Fee rule', 'Delivered', 'Failed', 'Fees kept', 'Cash held']);
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Delivery agent', 'Vehicle', 'Base town', 'Fee rule', 'Delivered', 'Failed', 'Fees kept', 'Cash held']);
     const cells = within(within(table).getByText('Kofi Appiah').closest('tr')!).getAllByRole('cell').map((c) => c.textContent);
     expect(cells.slice(1)).toEqual(['MotorbikeGR 1-23', 'Kumasi', 'GH₵25 delivered · GH₵5 failed', '82', '70', 'GH₵2,400', 'GH₵2,900']);
     expect(within(table).queryByRole('button')).toBeNull();

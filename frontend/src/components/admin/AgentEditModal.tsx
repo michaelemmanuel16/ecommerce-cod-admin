@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { Button, Input, Modal, Select } from '../ui-v2';
 import { apiErrorMessage } from '../../utils/apiError';
 import { DeliveryAgent } from '../../services/delivery-agents.service';
@@ -11,12 +11,15 @@ interface AgentEditModalProps {
   agent: DeliveryAgent;
   /** The partner's base town (the partner profile). It is the one place the town is kept; the Fees tab edits the same value. */
   baseTown?: string | null;
+  /** Called when the partner save failed after the person save went through, so the drawer can reload what was saved. */
+  onPartialSave?: () => void;
 }
 
 export const AgentEditModal: React.FC<AgentEditModalProps> = ({
   onClose,
   agent,
-  baseTown
+  baseTown,
+  onPartialSave
 }) => {
   const { updateAgent } = useDeliveryAgentsStore();
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -32,19 +35,6 @@ export const AgentEditModal: React.FC<AgentEditModalProps> = ({
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saveError, setSaveError] = useState<string | null>(null);
-
-  useEffect(() => {
-    setFormData({
-      firstName: agent.firstName,
-      lastName: agent.lastName,
-      email: agent.email,
-      phoneNumber: agent.phoneNumber || '',
-      vehicleType: agent.vehicleType || '',
-      vehicleId: agent.vehicleId || '',
-      baseTown: baseTown || '',
-      isActive: agent.isActive
-    });
-  }, [agent, baseTown]);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     const { name, value, type } = e.target;
@@ -93,18 +83,25 @@ export const AgentEditModal: React.FC<AgentEditModalProps> = ({
         firstName: formData.firstName,
         lastName: formData.lastName,
         email: formData.email,
-        phoneNumber: formData.phoneNumber || undefined,
+        phoneNumber: formData.phoneNumber.trim() || null,
         isActive: formData.isActive
       };
 
       await updateAgent(agent.id, updateData);
       // Vehicle and base town belong to the partner profile (the drawer reads them from there), so they save through the partner route.
       // The delivery fee is not here: the Fees tab owns it.
-      await deliveryPartnersService.update(Number(agent.id), {
-        ...(formData.vehicleType && { vehicleType: formData.vehicleType }),
-        vehicleId: formData.vehicleId.trim() || null,
-        baseTown: formData.baseTown.trim() || null,
-      });
+      try {
+        await deliveryPartnersService.update(Number(agent.id), {
+          vehicleType: formData.vehicleType || null,
+          vehicleId: formData.vehicleId.trim() || null,
+          baseTown: formData.baseTown.trim() || null,
+        });
+      } catch (error) {
+        // The person part is saved: the drawer reloads, and the message says what did not save
+        onPartialSave?.();
+        setSaveError(`Name, email, phone and status were saved. The vehicle and base town were not: ${apiErrorMessage(error, 'the change could not be saved.')}`);
+        return;
+      }
       onClose();
     } catch (error) {
       setSaveError(apiErrorMessage(error, 'The changes could not be saved.'));

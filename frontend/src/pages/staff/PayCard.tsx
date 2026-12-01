@@ -147,7 +147,7 @@ export function PayCard({ company }: PayCardProps) {
             <div className="tablewrap">
               <table className="dt paytbl" aria-label="Delivery agents pay">
                 <thead>
-                  <tr><th>Delivery agent</th><th>Vehicle</th><th>Location</th><th>Fee rule</th><th className="r">Delivered</th><th className="r">Failed</th><th className="r">Fees kept</th><th className="r">Cash held</th></tr>
+                  <tr><th>Delivery agent</th><th>Vehicle</th><th>Base town</th><th>Fee rule</th><th className="r">Delivered</th><th className="r">Failed</th><th className="r">Fees kept</th><th className="r">Cash held</th></tr>
                 </thead>
                 <tbody>
                   {partners.data.rows.map((p) => <AgentRow key={p.partnerId} partner={p} person={profile.get(p.partnerId)} cash={cash.data ?? null} />)}
@@ -185,7 +185,7 @@ function AgentRow({ partner, person, cash }: { partner: PartnerRow; person: Staf
     <tr>
       <td><div className="who"><div className={avatarClass('person', partner.partnerId)} aria-hidden="true">{initials(partner.name)}</div><div><b>{partner.name}</b><small>Delivery</small></div></div></td>
       <td>{person?.vehicleType ?? '—'}{person?.vehicleId && <span className="sub2">{person.vehicleId}</span>}</td>
-      <td>{partner.baseTown ?? person?.location ?? '—'}</td>
+      <td>{partner.baseTown ?? '—'}</td>
       <td>{feeRuleLine(partner.feeRule)}</td>
       <td className="r num">{partner.delivered.toLocaleString('en-GB')}</td>
       <td className="r num">{partner.failedOrReturned.toLocaleString('en-GB')}</td>

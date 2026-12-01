@@ -9,7 +9,7 @@ export function OnHandCount({ value }: { value: number }) {
   return (
     <>
       0
-      <small className="oh-short" style={{ display: 'block', color: 'var(--warn, var(--ink-3))', fontSize: 12, fontWeight: 400 }}>
+      <small className="oh-short">
         Short {count(-value)}
       </small>
     </>

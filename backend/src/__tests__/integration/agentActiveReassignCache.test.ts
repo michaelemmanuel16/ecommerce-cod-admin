@@ -14,7 +14,7 @@ import { clearCache } from '../../middleware/cache';
 
 jest.setTimeout(120_000);
 
-const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Accra' }).format(new Date());
+let today: string;
 let tenantId: string;
 let agentA: { id: number; token: string };
 let agentB: { id: number; token: string };
@@ -31,6 +31,8 @@ const activeOf = async (agent: { token: string }) => {
 
 describe('agent active count after reassign', () => {
   beforeAll(async () => {
+    // Read on the run day, not when the module loads
+    today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Accra' }).format(new Date());
     clearCache();
     tenantId = (await createTenant('Reassign cache')).id;
     agentA = await mkUser(tenantId, 'reassigna', 'delivery_agent');

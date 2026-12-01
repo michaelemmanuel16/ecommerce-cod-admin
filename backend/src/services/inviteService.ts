@@ -16,7 +16,7 @@ import { smsService } from './smsService';
 import { whatsappService } from './whatsappService';
 import { assertMayTouchRole, findRole } from './roleService';
 import { StaffRow, findStaff, payMethodNotAllowed, payPolicyFor, staffSelect, staffStatus, staffView } from './staffService';
-import { VEHICLE_TYPES, normalizeVehicleType } from './deliveryPartnerAdminService';
+import { VEHICLE_TYPES, normalizeVehicleType, updatePartner } from './deliveryPartnerAdminService';
 import type { RequestMeta } from './sessionService';
 import type { InviteChannel, inviteStaffSchema } from '../validators/staffSchema';
 import type { z } from 'zod';
@@ -119,13 +119,15 @@ export async function inviteStaff(actor: Requester, input: InviteStaffInput) {
     commissionAmount: payMethod === 'per_order' ? (input.amount ?? DEFAULT_PER_ORDER_AMOUNT) : 0,
     vehicleType: vehicleType ?? undefined,
     vehicleId: input.vehicleId || undefined,
-    location: input.city || undefined,
+    // A delivery partner's town is the base town of its profile (set below); `location` is for the other roles
+    location: !policy.amountEditable ? undefined : input.city || undefined,
     preferences: { payMethod },
     access: 'invite',
     select: staffSelect,
     skipAudit: true,
   }) as unknown as StaffRow & { inviteToken: string; inviteExpiresAt: Date };
 
+  if (!policy.amountEditable && input.city) await updatePartner(actor, person.id, { baseTown: input.city }, { anyStatus: true });
   return sendLink(inviter, person, { raw: inviteToken, expiresAt: inviteExpiresAt }, input.channel);
 }
 

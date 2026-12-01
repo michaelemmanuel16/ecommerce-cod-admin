@@ -253,7 +253,7 @@ describe('Staff page: invite', () => {
     await user.selectOptions(within(screen.getByRole('dialog')).getByLabelText('Role'), '2');
     expect(screen.getByLabelText('Vehicle')).toBeInTheDocument();
     expect(screen.getByLabelText(/Vehicle number/)).toBeInTheDocument();
-    expect(screen.getByLabelText(/Location/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Base town/)).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'On foot' })).toBeInTheDocument();
     expect(screen.queryByLabelText('Commission per delivered confirmed order')).toBeNull();
   });
@@ -311,10 +311,12 @@ describe('Staff page: edit', () => {
     expect(within(dialog).queryByRole('radio')).toBeNull();
     expect(within(dialog).queryByLabelText('Amount per order')).toBeNull();
     expect(within(dialog).getByLabelText('Vehicle')).toHaveValue('Motorbike');
-    expect(within(dialog).getByLabelText(/Location/)).toHaveValue('Kumasi');
+    expect(within(dialog).getByLabelText(/Base town/)).toHaveValue('Kumasi');
     expect(within(dialog).getByLabelText('Role')).toHaveValue('2');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(svc.update).toHaveBeenCalledWith(12, expect.not.objectContaining({ commissionAmount: expect.anything() })));
+    // The town comes from the partner profile's base town and goes back as `location`, which the server saves as the base town
+    expect(svc.update).toHaveBeenCalledWith(12, expect.objectContaining({ location: 'Kumasi' }));
   });
 });
 

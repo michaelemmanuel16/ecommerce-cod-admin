@@ -219,7 +219,9 @@ describe('who may invite what', () => {
     const rep = await prismaBase.role.findFirstOrThrow({ where: { tenantId: pair.a.id, name: 'Delivery' } });
     const ok = await invite({ role: undefined, roleId: rep.id, vehicleType: 'motorcycle', vehicleId: 'GR-123-24', city: 'Tema' });
     expect(ok.status).toBe(201);
-    expect(await dbUser(ok.body.staff.id)).toMatchObject({ role: 'delivery_agent', vehicleType: 'Motorbike', vehicleId: 'GR-123-24', location: 'Tema', preferences: { payMethod: 'fee_rule' } });
+    expect(await dbUser(ok.body.staff.id)).toMatchObject({ role: 'delivery_agent', vehicleType: 'Motorbike', vehicleId: 'GR-123-24', location: null, preferences: { payMethod: 'fee_rule' } });
+    // A delivery partner's city is the base town of its partner profile, not user.location
+    expect((await prismaBase.deliveryPartnerProfile.findUniqueOrThrow({ where: { userId: ok.body.staff.id } })).baseTown).toBe('Tema');
     expect(ok.body.staff.feeRule.editable).toBe(false);
     const perOrder = await invite({ role: 'delivery_agent', payMethod: 'per_order', amount: 8 });
     expect(perOrder.status).toBe(400);

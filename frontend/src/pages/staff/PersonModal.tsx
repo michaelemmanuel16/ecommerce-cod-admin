@@ -43,7 +43,7 @@ function formOf(row: StaffRow, roles: StaffRole[], company: PersonModalProps['co
     payMethod: row.payMethod ?? (row.role === 'sales_rep' ? 'per_order' : 'none'),
     amount: row.commissionAmount && row.commissionAmount !== base ? String(row.commissionAmount) : '',
     custom: row.commissionAmount !== null && row.commissionAmount > 0 && row.commissionAmount !== base,
-    vehicleType: row.vehicleType ?? VEHICLES[0], vehicleId: row.vehicleId ?? '', city: row.location ?? '',
+    vehicleType: row.vehicleType ?? VEHICLES[0], vehicleId: row.vehicleId ?? '', city: (row.role === 'delivery_agent' ? row.baseTown : row.location) ?? '',
   };
 }
 
@@ -154,7 +154,7 @@ export function PersonModal({ row, roles, roleId, company, currency, onClose, on
             </Select>
             <Input label="Vehicle number" value={form.vehicleId} onChange={(e) => set({ vehicleId: e.target.value })} placeholder="e.g. GR 4821-23" optional />
           </div>
-          <Input label="Location" value={form.city} onChange={(e) => set({ city: e.target.value })} placeholder="City, e.g. Kumasi" hint="Orders in this city can be assigned to them." optional />
+          <Input label="Base town" value={form.city} onChange={(e) => set({ city: e.target.value })} placeholder="Town, e.g. Kumasi" hint="The same town the Deliveries drawer shows." optional />
         </>
       )}
       {!editing && (

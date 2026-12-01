@@ -1,6 +1,7 @@
 import { TransferStatus, TransferType } from '@prisma/client';
 import { fullName } from '../utils/nameUtils';
-import { legacyEndNames, transferBatches, type TransferFilters } from './inventoryReadService';
+import { transferBatches, type TransferFilters } from './inventoryReadService';
+import { legacyEndNames } from '../utils/transferEnds';
 import { FORMULA_START } from './exportStream';
 import { auditService } from './auditService';
 

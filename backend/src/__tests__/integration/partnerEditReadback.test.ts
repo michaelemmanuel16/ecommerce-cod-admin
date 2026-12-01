@@ -56,6 +56,36 @@ describe('partner edit read-back', () => {
     await request(app).patch(`/api/delivery-partners/${agent.id}`).set(bearer(admin.token)).send({ baseTown: null, vehicleId: null });
     got = await request(app).get(`/api/delivery-partners/${agent.id}`).set(bearer(admin.token));
     expect(got.body.partner.vehicleId).toBeNull();
+    const cleared = await request(app).patch(`/api/delivery-partners/${agent.id}`).set(bearer(admin.token)).send({ vehicleType: null });
+    expect(cleared.status).toBe(200);
+    got = await request(app).get(`/api/delivery-partners/${agent.id}`).set(bearer(admin.token));
+    expect(got.body.partner.vehicleType).toBeNull();
     expect(got.body.partner.profile.baseTown).toBeNull();
+  });
+
+  // Staff screens: one town for a delivery partner (same tenant and agent)
+  it('a Staff edit of a delivery partner saves `location` as the base town of the partner profile; the drawer API and the Staff row agree', async () => {
+    const res = await request(app).put(`/api/staff/${agent.id}`).set(bearer(admin.token)).send({ location: 'Takoradi' });
+    expect(res.status).toBe(200);
+    expect(res.body.staff?.baseTown ?? res.body.baseTown ?? res.body.user?.baseTown).toBe('Takoradi');
+    const got = await request(app).get(`/api/delivery-partners/${agent.id}`).set(bearer(admin.token));
+    expect(got.body.partner.profile.baseTown).toBe('Takoradi');
+    const { prismaBase } = await import('../../utils/prisma');
+    expect((await prismaBase.user.findUniqueOrThrow({ where: { id: agent.id }, select: { location: true } })).location).toBeNull();
+  });
+
+  it('another role keeps user.location', async () => {
+    const rep = await mkUser(tenantId, 'perep', 'sales_rep');
+    const res = await request(app).put(`/api/staff/${rep.id}`).set(bearer(admin.token)).send({ location: 'Kumasi' });
+    expect(res.status).toBe(200);
+    const { prismaBase } = await import('../../utils/prisma');
+    expect((await prismaBase.user.findUniqueOrThrow({ where: { id: rep.id }, select: { location: true } })).location).toBe('Kumasi');
+  });
+
+  it('the drawer dialog can clear the phone (null)', async () => {
+    const u = await request(app).put(`/api/users/${agent.id}`).set(bearer(admin.token)).send({ phoneNumber: null });
+    expect(u.status).toBe(200);
+    const got = await request(app).get(`/api/delivery-partners/${agent.id}`).set(bearer(admin.token));
+    expect(got.body.partner.phoneNumber).toBeNull();
   });
 });

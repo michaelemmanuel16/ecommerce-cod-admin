@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import MobileDeliveries from '../../pages/mobile/MobileDeliveries';
@@ -50,6 +50,20 @@ describe('/m deliveries list', () => {
 
     await userEvent.click(screen.getByRole('tab', { name: 'Done (2)' }));
     await waitFor(() => expect(getAgentOrders).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'delivered,failed_delivery', startDate: today })));
+  });
+});
+
+describe('/m deliveries tabs at phone width', () => {
+  it('shows four tabs, All / Pickup / Transit / Done, in the equal-width `fit` container', async () => {
+    getAgentOrders.mockResolvedValue({
+      deliveries: [], pagination: { page: 1, limit: 20, total: 0, pages: 0 }, statusCounts: { all: 0 },
+    });
+    render(<MemoryRouter><MobileDeliveries /></MemoryRouter>);
+    const list = await screen.findByRole('tablist', { name: 'Filter deliveries' });
+    expect(list).toHaveClass('m-chips', 'fit');
+    const tabs = within(list).getAllByRole('tab');
+    expect(tabs).toHaveLength(4);
+    expect(tabs.map((t) => (t.textContent ?? '').replace(/\s*\(\d+\)$/, ''))).toEqual(['All', 'Pickup', 'Transit', 'Done']);
   });
 });
 

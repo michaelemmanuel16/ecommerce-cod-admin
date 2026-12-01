@@ -26,7 +26,7 @@ const profileFields = [
   body('isTrial').optional().isBoolean().withMessage('isTrial must be true or false').toBoolean(),
   body('dataSource').optional().isIn(['app', 'connector', 'csv']).withMessage('dataSource must be app, connector or csv'),
   body('baseTown').optional({ nullable: true }).isString().isLength({ max: 100 }),
-  body('vehicleType').optional().isString().isLength({ max: 40 }),
+  body('vehicleType').optional({ nullable: true }).isString().isLength({ max: 40 }),
   body('vehicleId').optional({ nullable: true }).isString().isLength({ max: 60 }),
 ];
 
