@@ -4,7 +4,7 @@ import { useAuthStore } from '../../stores/authStore';
 import { financialService, CollectionRecord } from '../../services/financial.service';
 import { deliveriesService } from '../../services/deliveries.service';
 import { resizeImage } from '../../utils/imageResize';
-import { currencySymbol, formatCurrency } from '../../utils/format';
+import { currencySymbol, formatCurrency, storeDate, storeDayLabel } from '../../utils/format';
 import { EmptyState, Select, Skeleton, Tag, type TagTone } from '../../components/ui-v2';
 import clsx from 'clsx';
 import toast from 'react-hot-toast';
@@ -126,7 +126,7 @@ export default function MobileCollections() {
   );
 
   const todayStr = useMemo(
-    () => new Date().toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }),
+    () => storeDayLabel(),
     []
   );
 
@@ -254,7 +254,7 @@ export default function MobileCollections() {
     try {
       let receiptUrl: string | undefined;
       if (photo) {
-        const uploadResult = await deliveriesService.uploadImage(photo);
+        const uploadResult = await deliveriesService.uploadImage(photo, 'deposits');
         receiptUrl = uploadResult.imageUrl;
       }
 
@@ -388,7 +388,7 @@ export default function MobileCollections() {
                     )}
                     <div className="m-row">
                       <Tag tone={statusConfig.tone} dot>{statusConfig.label}</Tag>
-                      <span className="m-time">{new Date(c.collectionDate).toLocaleDateString()}</span>
+                      <span className="m-time">{storeDate(c.collectionDate)}</span>
                     </div>
                   </div>
                 );
@@ -424,7 +424,7 @@ export default function MobileCollections() {
                             <FileText aria-hidden="true" />
                           </a>
                         )}
-                        <span className="m-time">{new Date(d.depositDate).toLocaleDateString()}</span>
+                        <span className="m-time">{storeDate(d.depositDate)}</span>
                       </div>
                     </div>
                   </div>

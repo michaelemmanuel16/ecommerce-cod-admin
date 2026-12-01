@@ -4,7 +4,7 @@ import { ArrowLeft, Phone, MapPin, Camera, Check, X, AlertTriangle, RotateCcw } 
 import { deliveriesService, DeliveryListItem, formatDeliveryAddress } from '../../services/deliveries.service';
 import { ordersService } from '../../services/orders.service';
 import { resizeImage } from '../../utils/imageResize';
-import { currencySymbol, formatCurrency } from '../../utils/format';
+import { currencySymbol, formatCurrency, storeDateTime } from '../../utils/format';
 import { EmptyState, Input, Select, Skeleton } from '../../components/ui-v2';
 import clsx from 'clsx';
 import { OrderStatus, FailureReason } from '../../types';
@@ -150,7 +150,7 @@ export default function MobileDeliveryDetail() {
     try {
       let proofData = '';
       if (photo) {
-        const result = await deliveriesService.uploadImage(photo);
+        const result = await deliveriesService.uploadImage(photo, 'proofs');
         proofData = result.imageUrl;
       }
       const parsedAmount = parseFloat(codAmount);
@@ -317,7 +317,7 @@ export default function MobileDeliveryDetail() {
               <b>Delivery completed</b>
               <small>
                 {delivery.actualDeliveryTime
-                  ? `Completed ${new Date(delivery.actualDeliveryTime).toLocaleString()}`
+                  ? `Completed ${storeDateTime(delivery.actualDeliveryTime)}`
                   : 'Successfully delivered'}
               </small>
             </div>

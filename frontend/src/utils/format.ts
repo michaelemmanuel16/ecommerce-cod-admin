@@ -55,6 +55,35 @@ export const formatDate = (date: string | Date, formatStr: string = 'MMM dd, yyy
 /** Today as YYYY-MM-DD in the viewer's own zone (toISOString is UTC and gives tomorrow after 23:00 in Lagos). */
 export const todayYmd = (now: Date = new Date()): string => format(now, 'yyyy-MM-dd');
 
+/** The store's time zone, as the order timeline and drawer show it (the backend store zone is Africa/Accra too). */
+export const STORE_ZONE = 'Africa/Accra';
+
+/** "04:46" in store time, never the browser's zone, so a screen and the order timeline show the same minute. */
+export function storeClock(iso: string | Date): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleTimeString('en-GB', { timeZone: STORE_ZONE, hour: '2-digit', minute: '2-digit', hour12: false });
+}
+
+/** "1 Dec 2026, 04:46" in store time. */
+export function storeDateTime(iso: string | Date): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleString('en-GB', { timeZone: STORE_ZONE, day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+}
+
+/** "1 Dec 2026" in store time. */
+export const storeDate = (iso: string | Date): string =>
+  new Date(iso).toLocaleDateString('en-GB', { timeZone: STORE_ZONE, day: 'numeric', month: 'short', year: 'numeric' });
+
+/** A day in store time: "2026-12-01" (the start of the store day is what the API reads for a date-only value). */
+export const storeDay = (d: string | Date = new Date()): string =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: STORE_ZONE }).format(new Date(d));
+
+/** "Tue, 1 Dec": the store day, for a screen header. */
+export const storeDayLabel = (d: Date = new Date()): string =>
+  d.toLocaleDateString('en-GB', { timeZone: STORE_ZONE, weekday: 'short', day: 'numeric', month: 'short' });
+
 /** "14 Oct, 09:42": day, short month and 24-hour time, for a log row, a bubble time or an activity line. */
 export function formatStamp(iso: string): string {
   const d = new Date(iso);

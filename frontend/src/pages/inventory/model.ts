@@ -3,7 +3,7 @@ import type { TagTone } from '../../components/ui-v2';
 import type {
   AdjustReason, CountReason, CountSource, DisputeReason, ReturnReason, StockLocationType, Transfer, TransferReason, TransferType,
 } from '../../services/inventory.service';
-import { formatDate } from '../../utils/format';
+import { formatDate, STORE_ZONE } from '../../utils/format';
 import { count } from '../deliveries/model';
 
 export const TYPE_LABEL: Record<StockLocationType, string> = { own_store: 'Own store', partner_3pl: '3PL', agent: 'Agent' };
@@ -109,7 +109,9 @@ export const COUNT_REASONS: CountReason[] = ['physical_count_correction', 'damag
 
 /** "15 Oct" from a YYYY-MM-DD day or an ISO time. A bare day is read as local midnight, so no time zone moves it. */
 export const shortDate = (iso: string): string => formatDate(iso.length === 10 ? `${iso}T00:00:00` : iso, 'd MMM');
-export const shortDateTime = (iso: string): string => formatDate(iso, 'd MMM, HH:mm');
+/** "15 Oct, 14:02" in store time, as the order timeline shows it (not the browser's zone). */
+export const shortDateTime = (iso: string): string =>
+  new Date(iso).toLocaleString('en-GB', { timeZone: STORE_ZONE, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
 
 /**
  * The tag for a count against our records. `difference` is counted minus our records, the sign of a count line: -12 is 12
@@ -175,6 +177,8 @@ export function statusView(t: Transfer): StatusView {
       if (counted !== null && counted < t.quantity) {
         return { tone: 'n', text: 'Resolved', sub: `Counted ${count(counted)} of ${count(t.quantity)}${reason ? ` · ${reason}` : ''}` };
       }
+      // An order fulfilment leaves the holder (outgoing); only the other moves are received somewhere
+      if (t.transferType === 'order_fulfillment') return { tone: 'ok', text: 'Sent out', sub: null };
       return { tone: 'ok', text: 'Received', sub: counted !== null ? `Counted ${count(counted)} of ${count(t.quantity)}` : null };
     }
   }

@@ -51,7 +51,7 @@
 .v2 .m-search input::placeholder{color:var(--ink-3)}
 .v2 .m-search .m-clear{position:absolute;right:0;top:0;display:grid;place-items:center;width:44px;height:44px;color:var(--ink-3)}
 .v2 .m-search .m-clear svg.lucide{width:16px;height:16px}
-.v2 .m-chips{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;scrollbar-width:none}
+.v2 .m-chips{display:flex;gap:8px;overflow-x:auto;padding:0 28px 4px 0;scrollbar-width:none;-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 28px),transparent)}
 .v2 .m-chips::-webkit-scrollbar{display:none}
 .v2 .m-chip{flex:none;min-height:44px;padding:0 12px;border-radius:var(--r);border:1px solid var(--line);background:var(--card);font-size:13px;font-weight:500;color:var(--ink-2)}
 .v2 .m-chip.on{background:var(--pine-soft);border-color:var(--pine);color:var(--pine)}

@@ -121,6 +121,7 @@ export const financialService = {
   /** POST /api/upload: the stored receipt's URL. The types and size it accepts are the `receipt` limits of `getExpenseCategories`. */
   async uploadReceipt(file: File): Promise<string> {
     const form = new FormData();
+    form.append('kind', 'receipts');
     form.append('image', file);
     const response = await apiClient.post('/api/upload', form, { headers: { 'Content-Type': 'multipart/form-data' } });
     return response.data.url;
