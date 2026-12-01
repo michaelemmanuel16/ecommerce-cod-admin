@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { OrderStatus } from '@prisma/client';
 import { defineTool, registerToolDef } from './registry';
 import { AppError } from '../middleware/errorHandler';
+import { clearCache } from '../middleware/cache';
 import { resolveTenantId } from '../utils/tenantContext';
 import * as Money from '../utils/money';
 import orderService from '../services/orderService';
@@ -201,6 +202,8 @@ registerToolDef(defineTool({
       actor: { kind: 'integration' },
     });
     trace.after = { status: input.status };
+    // A status change moves the dashboard counts, as in the order controller
+    clearCache('/api/analytics');
 
     return {
       updated: true,
