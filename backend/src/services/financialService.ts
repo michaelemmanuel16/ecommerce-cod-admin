@@ -19,7 +19,7 @@ import { getSystemUserId } from './systemUserService';
 import { getTenantId, resolveTenantId } from '../utils/tenantContext';
 import * as Money from '../utils/money';
 import { roleScope } from '../utils/kpiRequest';
-import { isStorageUrl } from '../config/r2';
+import { isUploadedFileUrl } from '../utils/uploadedFileUrl';
 import { EXPENSE_PAID_FROM, matchExpenseCategory, EXPENSE_CATEGORIES } from '../config/expenseCategories';
 import { getStoreTimeZone, kpiWindow, localDate, parseInclusiveBound } from './kpi/dates';
 import { deliveredRevenue, revenueScope } from './kpi/revenue';
@@ -56,19 +56,10 @@ function expenseCategoryOrThrow(input: unknown): string {
   return category;
 }
 
-const RECEIPT_EXTENSIONS = 'jpg|jpeg|png|webp|gif|pdf';
-const RECEIPT_EXT = new RegExp(`\\.(${RECEIPT_EXTENSIONS})$`, 'i');
-/** What POST /api/upload returns without R2: /uploads/<slug>-<ms>-<random>.<ext>. */
-const LOCAL_RECEIPT = new RegExp(`^/uploads/[a-z0-9_-]+-\\d+-\\d+\\.(${RECEIPT_EXTENSIONS})$`, 'i');
-
 /** A receipt link is empty, an upload path, or an https address on our own storage. Anything else is a 400 (stored XSS guard). */
 function receiptUrlOrThrow(input: unknown): string | null {
   if (input === undefined || input === null || input === '') return null;
-  if (typeof input === 'string') {
-    if (LOCAL_RECEIPT.test(input)) return input;
-    // The raw text is checked: URL parsing would quietly resolve a ".." segment away.
-    if (isStorageUrl(input) && !input.includes('..') && RECEIPT_EXT.test(new URL(input).pathname)) return input;
-  }
+  if (isUploadedFileUrl(input)) return input;
   throw new AppError('Receipt must be a file uploaded through the receipt upload (JPEG, PNG, WebP, GIF or PDF)', 400, 'EXPENSE_RECEIPT_INVALID');
 }
 

@@ -83,7 +83,7 @@ describe('PartnerPayoutModal (M5-T37, F-908)', () => {
   it('saves with partner, amount, date and reference, then reloads the page data and closes', async () => {
     modal();
     await type(/^Amount/, '300');
-    await type('Reference or receipt', 'MM-1');
+    await type('Reference or receipt number', 'MM-1');
     await waitFor(() => expect(saveButton()).toBeEnabled());
     await userEvent.click(saveButton());
     await waitFor(() => expect(recordManual).toHaveBeenCalledTimes(1));
@@ -105,7 +105,7 @@ describe('PartnerPayoutModal (M5-T37, F-908)', () => {
     recordManual.mockRejectedValue(refuse('This reference was used on 2026-10-20'));
     modal();
     await type(/^Amount/, '100');
-    await type('Reference or receipt', 'MM-1');
+    await type('Reference or receipt number', 'MM-1');
     await userEvent.click(saveButton());
     expect(await screen.findByRole('alert')).toHaveTextContent('This reference was used on 2026-10-20');
     expect(onClose).not.toHaveBeenCalled();

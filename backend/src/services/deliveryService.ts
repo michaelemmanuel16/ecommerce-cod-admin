@@ -15,6 +15,7 @@ import * as Money from '../utils/money';
 import { partnerNetCash } from './feeRuleService';
 import { notifyDeliveryRescheduled } from './inbox/agentEvents';
 import { customerPhoneSearch } from '../utils/phone';
+import { isUploadedFileUrl } from '../utils/uploadedFileUrl';
 
 
 interface CreateDeliveryData {
@@ -250,6 +251,10 @@ export class DeliveryService {
     // The agent (or an admin completing for them) is the actor of the move
     const actor = actorOf(requester, userId ? parseInt(userId, 10) : undefined);
 
+    // A photo proof sent as proofData (the /m app) is also the signed-link photo; only our own upload links count
+    const photoLink = data.proofImageUrl ?? (data.proofType === 'photo' ? data.proofData : undefined);
+    const proofImageUrl = isUploadedFileUrl(photoLink) ? photoLink : undefined;
+
     // Complete delivery and update order in transaction
     const result = await prisma.$transaction(async (tx) => {
       // Update delivery
@@ -259,7 +264,7 @@ export class DeliveryService {
           actualDeliveryTime: new Date(),
           proofType: data.proofType,
           proofData: data.proofData,
-          proofImageUrl: data.proofImageUrl,
+          proofImageUrl,
           recipientName: data.recipientName,
           recipientPhone: data.recipientPhone
         }
