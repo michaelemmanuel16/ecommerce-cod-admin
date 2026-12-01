@@ -4,7 +4,8 @@
  *
  *  - ordersByStatus: orders placed (createdAt) in [from, to), not deleted, per status. Every status is counted, digital
  *    ones included (the rate functions leave those out), so "Where orders ended up" can show them under Other.
- *  - failureReasons: failed_delivery and returned orders placed in the range, per Order.failureReason (null reads as 'unknown').
+ *  - failureReasons: failed_delivery and returned orders CLOSED in the range (the delivery basis: failedIn / returnedIn, the same orders
+ *    as the failed and returned tiles), per Order.failureReason (null reads as 'unknown').
  *  - successByState: orders placed in the range per delivery state (Order.deliveryState, "Greater Accra (Tema)" grouped as
  *    "Greater Accra"; none reads as 'Not set'), with the delivery success rate of that state (COD-139).
  *  - waitingToDispatch / outForDelivery: right-now snapshots, not tied to a range.
@@ -14,7 +15,7 @@ import { stateLabel } from '../../utils/regions';
 import { runInTenant } from '../../utils/tenantContext';
 import { OrderStatus } from '@prisma/client';
 import { DAY_MS } from './dates';
-import { closedOutcomeResult, DIGITAL, type Rates } from './rates';
+import { closedOutcomeResult, DIGITAL, failedIn, returnedIn, type Rates } from './rates';
 import { kpiMeta, type KpiResult } from './types';
 
 export const WAITING: OrderStatus[] = ['confirmed', 'preparing', 'ready_for_pickup'];
@@ -31,7 +32,7 @@ export async function ordersByStatus(tenantId: string, from: Date, to: Date): Pr
 export async function failureReasons(tenantId: string, from: Date, to: Date): Promise<Array<{ reason: string; count: number }>> {
   const groups = await runInTenant(tenantId, () => prisma.order.groupBy({
     by: ['failureReason'],
-    where: { deletedAt: null, status: { in: ['failed_delivery', 'returned'] }, createdAt: { gte: from, lt: to } },
+    where: { OR: [failedIn({ gte: from, lt: to }), returnedIn({ gte: from, lt: to })] },
     _count: { _all: true },
   }));
   return groups

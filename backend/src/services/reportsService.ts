@@ -19,11 +19,13 @@ import { randomUUID } from 'crypto';
 import * as Money from '../utils/money';
 import logger from '../utils/logger';
 import { AppError } from '../middleware/errorHandler';
+import prisma from '../utils/prisma';
+import { runInTenant } from '../utils/tenantContext';
 import { invalidRange } from '../utils/kpiRequest';
 import { currencyOfTenant } from '../utils/currency';
 import { OrderStatus } from '@prisma/client';
 import { deliveredAov, deliveredRevenue, deliveredRevenueByDay, deliveredRevenueByState } from './kpi/revenue';
-import { rates, ratePercent } from './kpi/rates';
+import { rates, ratePercent, outcomesByPartner, outcomesWithoutPartner } from './kpi/rates';
 import { leadership } from './kpi/leadership';
 import { cashHeldByPartner, cashHeldByPartners, cashReceived, partnerPaysInDays } from './kpi/cash';
 import { confirmedPlacedByDay, ordersPlacedByDay } from './kpi/daily';
@@ -490,20 +492,49 @@ export async function deliveryReport(tenantId: string, r: ReportRange, access: R
     const [pr, out, held, pays, c, totalHeld] = await Promise.all([
       partners(), outNow(), access.cash ? cashHeldByPartner(tenantId) : null, paysIn(), current(), access.cash ? cashHeldByPartners(tenantId) : null,
     ]);
-    const rows = pr.map((x) => {
-      const d = x.deliverySuccessRate.detail ?? {};
+    // Delivered and failed or returned are on the closing-date basis, the same as the total row and the tiles, so the rows add up
+    // to "All partners". Assigned and the timings stay on the placed-in-range cohort (partnerRates).
+    const [closedBy, noPartner] = await Promise.all([
+      outcomesByPartner(tenantId, r.from, r.to),
+      outcomesWithoutPartner(tenantId, r.from, r.to),
+    ]);
+    const ratedBy = new Map(pr.map((x) => [x.partnerId, x]));
+    const missing = [...closedBy.keys()].filter((id) => !ratedBy.has(id));
+    const users = missing.length
+      ? await runInTenant(tenantId, () => prisma.user.findMany({ where: { id: { in: missing } }, select: { id: true, firstName: true, lastName: true } }))
+      : [];
+    const nameOf = new Map(users.map((u) => [u.id, `${u.firstName} ${u.lastName}`.trim()]));
+    const partnerIds = [...new Set([...ratedBy.keys(), ...closedBy.keys()])];
+    const rows: Array<{
+      partnerId: number | null; name: string; assigned: number; delivered: number; failedOrReturned: number; outNow: number; closed: number;
+      successRate: number | null; confirmedToDispatchedDays: number | null; dispatchedToDeliveredDays: number | null; cashHeld?: string; paysInDays: number | null;
+    }> = partnerIds.map((id) => {
+      const x = ratedBy.get(id);
+      const d = closedBy.get(id) ?? { delivered: 0, failed: 0, returned: 0 };
+      const closed = d.delivered + d.failed + d.returned;
       return {
-        partnerId: x.partnerId, name: x.name, assigned: x.assigned,
-        delivered: d.delivered ?? 0, failedOrReturned: (d.failed ?? 0) + (d.returned ?? 0), outNow: out.byPartner.get(x.partnerId) ?? 0,
-        closed: d.closed ?? 0,
+        partnerId: id, name: x?.name ?? nameOf.get(id) ?? 'Unknown partner', assigned: x?.assigned ?? 0,
+        delivered: d.delivered, failedOrReturned: d.failed + d.returned, outNow: out.byPartner.get(id) ?? 0,
+        closed,
         /** Null when the partner has no closed order yet ("No closed orders yet"). */
-        successRate: x.deliverySuccessRate.value,
-        confirmedToDispatchedDays: x.confirmedToDispatchedDays.value,
-        dispatchedToDeliveredDays: x.dispatchedToDeliveredDays.value,
-        ...(held ? { cashHeld: held.get(x.partnerId) ?? '0.00' } : {}),
-        paysInDays: pays.get(x.partnerId) ?? null,
+        successRate: ratePercent(d.delivered, closed),
+        confirmedToDispatchedDays: x?.confirmedToDispatchedDays.value ?? null,
+        dispatchedToDeliveredDays: x?.dispatchedToDeliveredDays.value ?? null,
+        ...(held ? { cashHeld: held.get(id) ?? '0.00' } : {}),
+        paysInDays: pays.get(id) ?? null,
       };
     });
+    rows.sort((a, b) => a.name.localeCompare(b.name));
+    // The "No partner" row is pushed after the sort on purpose: it always shows last
+    // Closed orders with no partner: a row of their own, so the rows still sum to the total.
+    const noneClosed = noPartner.delivered + noPartner.failed + noPartner.returned;
+    if (noneClosed > 0) {
+      rows.push({
+        partnerId: null, name: 'No partner', assigned: 0, delivered: noPartner.delivered, failedOrReturned: noPartner.failed + noPartner.returned,
+        outNow: 0, closed: noneClosed, successRate: ratePercent(noPartner.delivered, noneClosed),
+        confirmedToDispatchedDays: null, dispatchedToDeliveredDays: null, ...(held ? { cashHeld: '0.00' } : {}), paysInDays: null,
+      });
+    }
     const success = c.rates.deliverySuccessRate;
     return {
       rows,

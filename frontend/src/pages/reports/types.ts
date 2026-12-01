@@ -85,7 +85,8 @@ interface DeliveryTiles {
   slowestPaysIn: { partnerId: number; name: string; days: number } | null;
 }
 interface PartnerRow {
-  partnerId: number;
+  /** Null for the "No partner" row (closed orders that never had a partner). */
+  partnerId: number | null;
   name: string;
   assigned: number;
   delivered: number;

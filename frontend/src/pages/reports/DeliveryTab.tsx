@@ -121,7 +121,7 @@ export function DeliveryTab({ report, ctl }: { report: DeliveryReport | null; ct
                     </thead>
                     <tbody>
                       {p.rows.map((x, i) => (
-                        <tr key={x.partnerId}>
+                        <tr key={x.partnerId ?? 'none'}>
                           <td><div className="who"><div className={clsx('a', AVATAR[i % AVATAR.length])} aria-hidden="true">{initials(x.name)}</div><div><b>{x.name}</b></div></div></td>
                           <td className="r num">{count(x.assigned)}</td>
                           <td className="r num">{count(x.delivered)}</td>

@@ -164,6 +164,11 @@ export async function outcomesByPartner(tenantId: string, from: Date, to: Date, 
   return byPartner;
 }
 
+/** The same three counts for orders with no delivery partner, so per-partner rows plus this one add up to the range total. */
+export async function outcomesWithoutPartner(tenantId: string, from: Date, to: Date): Promise<OutcomeCounts> {
+  return runInTenant(tenantId, () => countOutcomes({ deletedAt: null, status: { notIn: DIGITAL }, deliveryAgentId: null }, { gte: from, lt: to }));
+}
+
 /** Orders each rep confirmed that were delivered in [from, to), by delivery date (P7). `repIds` limits the reps. */
 export async function deliveredByRep(tenantId: string, from: Date, to: Date, repIds?: number[]): Promise<Map<number, number>> {
   const groups = await runInTenant(tenantId, () => prisma.order.groupBy({
