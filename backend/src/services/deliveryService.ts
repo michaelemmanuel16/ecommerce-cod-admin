@@ -220,18 +220,39 @@ export class DeliveryService {
   }
 
   /**
+   * The delivery to complete. A positive id is a delivery row. An id of 0 or below is the placeholder the agent list
+   * gives an order with no row (-orderId): the row is made inside the completing transaction (id null here).
+   * Only an order that has an agent can be completed.
+   */
+  private async findOrPrepareDelivery(deliveryId: string) {
+    const idNum = parseInt(deliveryId, 10);
+    if (idNum > 0) {
+      const found = await prisma.delivery.findUnique({ where: { id: idNum }, include: { order: true } });
+      if (!found) throw new AppError('Delivery not found', 404);
+      return found;
+    }
+    const orderId = -idNum;
+    const existing = await prisma.delivery.findUnique({ where: { orderId }, include: { order: true } });
+    if (existing) return existing;
+    const order = await prisma.order.findUnique({ where: { id: orderId } });
+    if (!order) throw new AppError('Delivery not found', 404);
+    if (order.deliveryAgentId == null) throw new AppError('This order has no delivery agent', 400);
+    return {
+      id: null as number | null,
+      orderId: order.id,
+      tenantId: order.tenantId,
+      agentId: order.deliveryAgentId as number | null,
+      actualDeliveryTime: null as Date | null,
+      order,
+    };
+  }
+
+  /**
    * Complete delivery
    */
   async completeDelivery(deliveryId: string, data: CompleteDeliveryData, userId?: string, requester?: Requester) {
 
-    const delivery = await prisma.delivery.findUnique({
-      where: { id: parseInt(deliveryId, 10) },
-      include: { order: true }
-    });
-
-    if (!delivery) {
-      throw new AppError('Delivery not found', 404);
-    }
+    const delivery = await this.findOrPrepareDelivery(deliveryId);
 
     assertAgentOwnsDelivery(delivery, requester);
 
@@ -257,9 +278,17 @@ export class DeliveryService {
 
     // Complete delivery and update order in transaction
     const result = await prisma.$transaction(async (tx) => {
+      // An order with no delivery row yet gets its row here, in the same transaction (nothing creates it at assignment)
+      const deliveryRowId = delivery.id ?? (await tx.delivery.upsert({
+        where: { orderId: delivery.orderId },
+        create: { tenantId: delivery.tenantId, orderId: delivery.orderId, agentId: delivery.agentId, scheduledTime: new Date() },
+        update: {},
+        select: { id: true },
+      })).id;
+
       // Update delivery
       const updatedDelivery = await tx.delivery.update({
-        where: { id: parseInt(deliveryId, 10) },
+        where: { id: deliveryRowId },
         data: {
           actualDeliveryTime: new Date(),
           proofType: data.proofType,
@@ -304,7 +333,7 @@ export class DeliveryService {
           status: 'collected',
           description: 'COD payment collected on delivery',
           metadata: {
-            deliveryId: parseInt(deliveryId, 10),
+            deliveryId: deliveryRowId,
             collectedBy: delivery.agentId
           }
         }
@@ -631,6 +660,16 @@ export class DeliveryService {
 
     if (!order) {
       throw new AppError('Order not found', 404);
+    }
+
+    // The agent's own order with no row yet: make it, so the app gets a real id to complete or fail against
+    if (!order.delivery && agentUserId != null && order.deliveryAgentId != null) {
+      order.delivery = await prisma.delivery.upsert({
+        where: { orderId: order.id },
+        create: { tenantId: order.tenantId, orderId: order.id, agentId: order.deliveryAgentId, scheduledTime: new Date() },
+        update: {},
+        select: DeliveryService.deliverySelect,
+      });
     }
 
     return this.mapOrderToDeliveryItem(order, {

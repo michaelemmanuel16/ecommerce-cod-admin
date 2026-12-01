@@ -8,6 +8,7 @@ import { currencySymbol, formatCurrency } from '../../utils/format';
 import { EmptyState, Input, Select, Skeleton } from '../../components/ui-v2';
 import clsx from 'clsx';
 import { OrderStatus, FailureReason } from '../../types';
+import { ORDER_STATUS_LABELS } from '../../utils/orderStatus';
 
 const FAILURE_REASONS: { value: FailureReason; label: string }[] = [
   { value: 'not_reachable', label: 'Customer not reachable' },
@@ -17,7 +18,7 @@ const FAILURE_REASONS: { value: FailureReason; label: string }[] = [
 ];
 import toast from 'react-hot-toast';
 
-const STEPS = ['Pickup', 'In transit', 'Delivered'] as const;
+const STEPS = [ORDER_STATUS_LABELS.ready_for_pickup, ORDER_STATUS_LABELS.out_for_delivery, ORDER_STATUS_LABELS.delivered];
 
 function getStepIndex(status: string): number {
   if (status === 'ready_for_pickup') return 0;
@@ -43,7 +44,7 @@ function StatusStepper({ status }: { status: string }) {
               <div className={clsx('m-dot', tone)}>
                 {isFailedStep ? <AlertTriangle aria-hidden="true" /> : isActive && i < current ? <Check aria-hidden="true" /> : i + 1}
               </div>
-              <span className={clsx('m-steplabel', tone)}>{isFailedStep ? 'Failed' : step}</span>
+              <span className={clsx('m-steplabel', tone)}>{isFailedStep ? ORDER_STATUS_LABELS.failed_delivery : step}</span>
             </div>
             {i < STEPS.length - 1 && (
               <div className={clsx('m-rule', i < current && (isFailed && i === 0 ? 'bad' : 'on'))} />
@@ -143,10 +144,6 @@ export default function MobileDeliveryDetail() {
   const handleComplete = async () => {
     if (!delivery || !recipientName.trim()) {
       toast.error('Recipient name is required');
-      return;
-    }
-    if (delivery.id <= 0) {
-      toast.error('No delivery record — please contact admin');
       return;
     }
     setActionLoading(true);

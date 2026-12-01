@@ -5,13 +5,13 @@
  *
  * Layout:
  * - Row 1: 4 stat cards (earnings, active, completed, success rate)
- * - Row 2: Orders by Status donut chart (2/3) + Ready for Pickup widget (1/3)
+ * - Row 2: Orders by status donut chart (2/3) + Ready for pickup widget (1/3)
  */
 
 import { DashboardConfig } from '../types/dashboard';
 
 export const deliveryAgentConfig: DashboardConfig = {
-  title: 'My Deliveries',
+  title: 'My deliveries',
 
   // Date range controls
   dateRangePresets: [
@@ -19,17 +19,17 @@ export const deliveryAgentConfig: DashboardConfig = {
     { label: 'Yesterday', value: 'yesterday' },
     { label: 'Last 7 days', value: 'last_7_days' },
     { label: 'Last 30 days', value: 'last_30_days' },
-    { label: 'This Month', value: 'this_month' },
-    { label: 'Last Month', value: 'last_month' },
+    { label: 'This month', value: 'this_month' },
+    { label: 'Last month', value: 'last_month' },
   ],
-  defaultDateRange: { label: 'This Month', value: 'this_month' },
+  defaultDateRange: { label: 'This month', value: 'this_month' },
 
   // 4 Stat Cards (Per User Requirements)
   statCards: [
     {
       id: 'my-earnings',
       type: 'stat',
-      title: 'My Earnings',
+      title: 'My earnings',
       icon: 'DollarSign',
       iconColor: 'text-green-600',
       dataSource: 'calculated.myEarnings',
@@ -49,7 +49,7 @@ export const deliveryAgentConfig: DashboardConfig = {
     {
       id: 'my-active-deliveries',
       type: 'stat',
-      title: 'My Active Deliveries',
+      title: 'My active deliveries',
       icon: 'Package',
       iconColor: 'text-blue-600',
       dataSource: 'agentPerformance.activeDeliveries',
@@ -66,7 +66,7 @@ export const deliveryAgentConfig: DashboardConfig = {
     {
       id: 'my-completed-deliveries',
       type: 'stat',
-      title: 'My Completed Deliveries',
+      title: 'My completed deliveries',
       icon: 'CheckCircle',
       iconColor: 'text-indigo-600',
       dataSource: 'agentPerformance.completedDeliveries',
@@ -86,7 +86,7 @@ export const deliveryAgentConfig: DashboardConfig = {
     {
       id: 'my-success-rate',
       type: 'stat',
-      title: 'My Delivery Success Rate',
+      title: 'My delivery success rate',
       icon: 'Award',
       iconColor: 'text-orange-600',
       dataSource: 'calculated.mySuccessRate',
@@ -107,11 +107,11 @@ export const deliveryAgentConfig: DashboardConfig = {
 
   // Charts
   charts: [
-    // Orders by Status (Donut Chart) — real data from fetchOrdersByStatus
+    // Orders by status (Donut Chart) — real data from fetchOrdersByStatus
     {
       id: 'orders-by-status',
       type: 'donutChart',
-      title: 'Orders by Status',
+      title: 'Orders by status',
       dataSource: 'ordersByStatus',
       gridPosition: { row: 1, col: 1, colSpan: 2 },
       height: 300,
@@ -124,11 +124,11 @@ export const deliveryAgentConfig: DashboardConfig = {
         colors: ['var(--pine)', 'var(--violet)', 'var(--gold)', 'var(--coral)', 'var(--mint)', 'var(--ink-3)'],
       },
     },
-    // Ready for Pickup — orders the agent needs to pick up
+    // Ready for pickup — orders the agent needs to pick up
     {
       id: 'ready-for-pickup',
       type: 'ordersAwaiting',
-      title: 'Ready for Pickup',
+      title: 'Ready for pickup',
       dataSource: 'readyForPickup',
       gridPosition: { row: 1, col: 3, colSpan: 1 },
       height: 300,

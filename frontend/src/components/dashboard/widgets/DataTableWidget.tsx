@@ -121,15 +121,6 @@ export const DataTableWidget: React.FC<DataTableWidgetProps> = ({
               ))}
             </tbody>
           </table>
-
-          {/* Show "View All" if there's more data */}
-          {config.config.maxRows && data && Array.isArray(data) && data.length > config.config.maxRows && (
-            <div className="awfoot">
-              <button type="button" className="btn">{/* check-static:allow no action in the widget config yet (as before) */}
-                View all {data.length} items
-              </button>
-            </div>
-          )}
         </div>
       )}
     </WidgetCard>

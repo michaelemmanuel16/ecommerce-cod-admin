@@ -12,8 +12,8 @@ import toast from 'react-hot-toast';
 type Tab = 'collections' | 'deposits' | 'new';
 
 const DEPOSIT_METHODS = [
-  { value: 'mobile_money', label: 'Mobile Money' },
-  { value: 'bank_transfer', label: 'Bank Transfer' },
+  { value: 'mobile_money', label: 'Mobile money' },
+  { value: 'bank_transfer', label: 'Bank transfer' },
   { value: 'cash', label: 'Cash' },
   { value: 'check', label: 'Check' },
 ] as const;
