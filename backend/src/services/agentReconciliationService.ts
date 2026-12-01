@@ -9,6 +9,7 @@ import * as Money from '../utils/money';
 import { OPEN_COLLECTION_STATUSES, outstandingOf } from '../utils/collectionCash';
 import { GLAutomationService } from './glAutomationService';
 import { openFindingOnce } from './findingService';
+import { isUploadedFileUrl } from '../utils/uploadedFileUrl';
 
 /** What a verified deposit matched on one collection; kept on AgentDeposit.allocations so a reject reverses exactly this. */
 interface DepositAllocation { collectionId: number; amount: string }
@@ -333,6 +334,10 @@ export class AgentReconciliationService {
         const depositAmount = Money.tryParse(amount);
         if (!depositAmount || depositAmount.lte(0)) {
             throw new AppError('Deposit amount must be greater than zero', 400);
+        }
+        // The DB check valid_receipt_url allows any https:// address, so the service refuses a link that is not one of our uploads
+        if (receiptUrl != null && !isUploadedFileUrl(receiptUrl)) {
+            throw new AppError('Receipt URL must be a valid upload path', 400);
         }
 
         return await prisma.$transaction(async (tx) => {

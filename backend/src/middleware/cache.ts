@@ -45,6 +45,7 @@ export function cacheMiddleware(ttl: number = DEFAULT_TTL) {
   };
 }
 
+// TODO: the cache is per process. With more than one backend instance, clearing it on one leaves the others stale; use a shared store (Redis).
 export function clearCache(pattern?: string) {
   if (pattern) {
     const keys = Array.from(cache.keys());

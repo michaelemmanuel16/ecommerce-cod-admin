@@ -256,8 +256,9 @@ describe('1. /api/rep/orders (my orders, search by id, phone, name; real status 
       .get(`/api/rep/orders?q=${order1.id}`)
       .set('Authorization', bearer(rep1Token));
     expect(resRaw.status).toBe(200);
-    expect(resRaw.body.orders).toHaveLength(1);
-    expect(resRaw.body.orders[0].id).toBe(order1.id);
+    // A raw id is also matched as text inside phone numbers, and the phones come from Date.now() digits, so another
+    // order can match by phone. The raw search must contain order1; the exact one-row check is the #id search below.
+    expect(resRaw.body.orders.map((o: { id: number }) => o.id)).toContain(order1.id);
 
     const resHash = await request(app)
       .get(`/api/rep/orders?q=%23${order1.id}`)

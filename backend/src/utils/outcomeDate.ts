@@ -6,8 +6,16 @@ import { OrderStatus, Prisma } from '@prisma/client';
  * delivered: deliveryDate. returned: returnedAt. failed_delivery has no outcome column, so its last change
  * (updatedAt, the failed attempt) is the day.
  */
-export function outcomeIn(status: OrderStatus, range: Prisma.DateTimeFilter): Prisma.OrderWhereInput {
-  if (status === 'delivered') return { status, deliveryDate: range };
-  if (status === 'returned') return { status, returnedAt: range };
-  return { status, updatedAt: range };
+export type OutcomeStatus = Extract<OrderStatus, 'delivered' | 'failed_delivery' | 'returned'>;
+
+export function outcomeIn(status: OutcomeStatus, range: Prisma.DateTimeFilter): Prisma.OrderWhereInput {
+  switch (status) {
+    case 'delivered': return { status, deliveryDate: range };
+    case 'returned': return { status, returnedAt: range };
+    case 'failed_delivery': return { status, updatedAt: range };
+    default: {
+      const unreachable: never = status;
+      throw new Error(`No outcome date for status ${String(unreachable)}`);
+    }
+  }
 }

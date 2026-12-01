@@ -16,7 +16,7 @@ import { partnerNetCash } from './feeRuleService';
 import { notifyDeliveryRescheduled } from './inbox/agentEvents';
 import { customerPhoneSearch } from '../utils/phone';
 import { isUploadedFileUrl } from '../utils/uploadedFileUrl';
-import { outcomeIn } from '../utils/outcomeDate';
+import { outcomeIn, OutcomeStatus } from '../utils/outcomeDate';
 
 
 interface CreateDeliveryData {
@@ -485,7 +485,7 @@ export class DeliveryService {
 
     // Active statuses are always shown (no date filter); terminal statuses are date-filtered
     const ACTIVE_STATUSES: OrderStatus[] = ['ready_for_pickup', 'out_for_delivery'];
-    const TERMINAL_STATUSES: OrderStatus[] = ['delivered', 'failed_delivery'];
+    const TERMINAL_STATUSES: OutcomeStatus[] = ['delivered', 'failed_delivery'];
 
     const hasDateFilter = !!(filters?.startDate || filters?.endDate);
     const zone = getStoreTimeZone(getTenantId());
@@ -507,7 +507,7 @@ export class DeliveryService {
         }
       }
     }
-    const finishedIn = (statuses: OrderStatus[]): Prisma.OrderWhereInput => ({ OR: statuses.map((s) => outcomeIn(s, range)) });
+    const finishedIn = (statuses: OutcomeStatus[]): Prisma.OrderWhereInput => ({ OR: statuses.map((s) => outcomeIn(s, range)) });
 
     // Build the base where clause
     // When date filter is present: active statuses (no date) OR terminal statuses (with date)
@@ -532,7 +532,7 @@ export class DeliveryService {
       // Override status filter but preserve date logic for terminal statuses
       if (hasDateFilter) {
         const requestedActive = statuses.filter(s => ACTIVE_STATUSES.includes(s as OrderStatus)) as OrderStatus[];
-        const requestedTerminal = statuses.filter(s => TERMINAL_STATUSES.includes(s as OrderStatus)) as OrderStatus[];
+        const requestedTerminal = statuses.filter(s => TERMINAL_STATUSES.includes(s as OutcomeStatus)) as OutcomeStatus[];
         const orConditions: Prisma.OrderWhereInput[] = [];
         if (requestedActive.length > 0) {
           orConditions.push({ status: { in: requestedActive } });

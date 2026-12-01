@@ -68,4 +68,9 @@ describe('agent deposit receipt link', () => {
     await expect(prismaBase.agentDeposit.create({ data: { ...base, referenceNumber: `db-${Date.now()}-a`, receiptUrl: 'javascript:alert(1)' } })).rejects.toThrow();
     await expect(prismaBase.agentDeposit.create({ data: { ...base, referenceNumber: `db-${Date.now()}-b`, receiptUrl: 'http://x.example/a.png' } })).rejects.toThrow();
   });
+
+  it('the service refuses a foreign link too, so any caller is safe (400)', async () => {
+    const service = (await import('../../services/agentReconciliationService')).default;
+    await expect(service.createDeposit(agent.id, 1, 'cash', `svc-${Date.now()}`, undefined, 'https://evil.example/slip.png')).rejects.toMatchObject({ statusCode: 400 });
+  });
 });
