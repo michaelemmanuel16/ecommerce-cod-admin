@@ -96,7 +96,7 @@ describe('overview on the fixture (F-1051)', () => {
     expect(tiles.orders.value).toBe(1445);
     expect(tiles.confirmed).toMatchObject({ value: 1026, confirmationRate: { value: 71, target: 70, tag: 'on_track' } });
     expect(tiles.delivered).toMatchObject({ value: 376, dateBasis: 'deliveryDate' });
-    expect(tiles.delivered.deliverySuccessRate).toMatchObject({ value: 48.3, target: 60, tag: 'off_track', basis: 'cohort', delivered: 376, closed: 778 });
+    expect(tiles.delivered.deliverySuccessRate).toMatchObject({ value: 48.3, target: 60, tag: 'off_track', basis: 'delivery', delivered: 376, closed: 778 });
     expect(tiles.deliveredRevenue).toMatchObject({ value: '92000.00', previous: null, deltaPercent: null });
     expect(tiles.orderToCashYield.value).toBeGreaterThanOrEqual(33);
     expect(tiles.orderToCashYield.value).toBeLessThanOrEqual(35);

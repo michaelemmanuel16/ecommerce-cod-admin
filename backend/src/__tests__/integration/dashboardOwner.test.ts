@@ -101,7 +101,7 @@ describe('tiles on the fixture (F-204)', () => {
   it('confirmation 71% (1,026 of 1,445) is on track; delivery success 48.3% (376 of 778) is off track, 11.7 points under 60', async () => {
     const { confirmationRate, deliverySuccessRate } = (await dash()).tiles;
     expect(confirmationRate).toMatchObject({ value: 71, target: 70, tag: 'on_track', confirmed: 1026, placed: 1445 });
-    expect(deliverySuccessRate).toMatchObject({ value: 48.3, target: 60, gapPoints: -11.7, tag: 'off_track', basis: 'cohort', delivered: 376, closed: 778 });
+    expect(deliverySuccessRate).toMatchObject({ value: 48.3, target: 60, gapPoints: -11.7, tag: 'off_track', basis: 'delivery', delivered: 376, closed: 778 });
     expect(deliverySuccessRate.yield).toBeGreaterThanOrEqual(33);
     expect(deliverySuccessRate.yield).toBeLessThanOrEqual(35);
   });
