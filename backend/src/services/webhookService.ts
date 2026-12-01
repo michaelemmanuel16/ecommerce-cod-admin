@@ -416,7 +416,9 @@ export class WebhookService {
     const webhookConfig = apiKey
       ? await withoutTenant('webhook-import-api-key', () =>
         prisma.webhookConfig.findFirst({
-          where: { apiKey, isActive: true }
+          where: { apiKey, isActive: true },
+          // Same shape as the unique-URL lookup: the order flow reads the configured product for price and quantity.
+          include: { product: true }
         })
       )
       : null;

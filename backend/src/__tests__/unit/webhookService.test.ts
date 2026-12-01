@@ -706,3 +706,61 @@ describe('WebhookService ad data capture (M8b)', () => {
     expect(call.attribution).toMatchObject({ utmCampaign: 'c1', clientIp: '41.66.1.2', clientUserAgent: 'UA', eventSourceUrl: 'https://x.com/p' });
   });
 });
+
+describe('WebhookService API-key /import with a configured product', () => {
+  const webhookService = new WebhookService();
+  const product = { id: 5, name: 'Magic Groove', price: 225 };
+  const config = {
+    id: 9, tenantId: 'tenant-1', name: 'Store', apiKey: 'key-1', isActive: true,
+    productId: 5, product,
+    fieldMapping: { customerPhone: 'customer_phone', deliveryAddress: 'address', quantity: 'package' } as Record<string, string>,
+  };
+  const body = { customer_phone: '+233200000001', address: '1 Main St', package: 'BUY THREE SETS - GH₵675' };
+  const call = (apiKey = 'key-1') => webhookService.processWebhook({
+    apiKey, body, headers: {}, endpoint: '/import', method: 'POST',
+  } as any);
+
+  beforeEach(() => {
+    (orderService.createOrder as any).mockResolvedValue({ id: 1 });
+    prismaMock.webhookLog.create.mockResolvedValue({ id: 'log-1' } as any);
+    prismaMock.webhookLog.update.mockResolvedValue({} as any);
+    prismaMock.customer.findMany.mockResolvedValue([{ id: 7, phoneNumber: '+233200000001' } as any]);
+    prismaMock.order.count.mockResolvedValue(0);
+  });
+
+  it('loads the config with its product and builds the total from the package', async () => {
+    prismaMock.webhookConfig.findFirst.mockResolvedValue(config as any);
+
+    const result = await call();
+
+    expect(result.results.failed).toBe(0);
+    expect((prismaMock.webhookConfig.findFirst.mock.calls[0][0] as any).include).toEqual({ product: true });
+    const order = (orderService.createOrder as any).mock.calls[0][0];
+    expect(Number(order.totalAmount)).toBe(675);
+    expect(order.orderItems?.[0]?.quantity ?? 3).toBe(3);
+  });
+
+  it('gives the same order total as the unique-URL path for the same config and body', async () => {
+    prismaMock.webhookConfig.findFirst.mockResolvedValue(config as any);
+    prismaMock.webhookConfig.findUnique.mockResolvedValue(config as any);
+
+    await call();
+    await webhookService.processWebhookByUniqueUrl({ uniqueUrl: 'u', body, headers: {}, endpoint: '/import/u', method: 'POST' } as any);
+
+    const [a, b] = (orderService.createOrder as any).mock.calls.map((c: any[]) => c[0]);
+    expect(Number(a.totalAmount)).toBe(Number(b.totalAmount));
+    expect(a.orderItems).toEqual(b.orderItems);
+  });
+
+  it('wrong key is 401', async () => {
+    prismaMock.webhookConfig.findFirst.mockResolvedValue(null);
+    await expect(call('bad')).rejects.toMatchObject({ statusCode: 401 });
+  });
+
+  it('unknown unique URL is 404', async () => {
+    prismaMock.webhookConfig.findUnique.mockResolvedValue(null);
+    await expect(
+      webhookService.processWebhookByUniqueUrl({ uniqueUrl: 'nope', body, headers: {}, endpoint: '/x', method: 'POST' } as any)
+    ).rejects.toMatchObject({ statusCode: 404 });
+  });
+});
