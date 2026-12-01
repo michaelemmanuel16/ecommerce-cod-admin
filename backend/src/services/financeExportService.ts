@@ -94,25 +94,26 @@ const plReport = async (range: ExportRange): Promise<ReportExport<PlRow>> => {
 
 // ── Agent aging ────────────────────────────────────────────────────────────────
 
-interface AgingRow { partner: string; cashHeld: string; b03: string; b47: string; b814: string; b15: string; oldest: number | null; daysToPay: number }
+interface AgingRow { partner: string; unpaid: string; cashHeld: string; b03: string; b47: string; b814: string; b15: string; oldest: number | null; daysToPay: number }
 
 const agingReport = async (): Promise<ReportExport<AgingRow>> => {
   const { partners } = await agingService.getAgingReport();
   const rows: AgingRow[] = partners.map((p) => ({
-    partner: p.name, cashHeld: p.cashHeld,
+    partner: p.name, unpaid: p.unpaidAmount, cashHeld: p.cashHeld,
     b03: p.buckets[0].amount, b47: p.buckets[1].amount, b814: p.buckets[2].amount, b15: p.buckets[3].amount,
     oldest: p.oldestUnpaidDays, daysToPay: p.daysToPay,
   }));
   return {
     columns: [
       { header: 'Partner', value: (r) => r.partner },
-      { header: 'Cash held', value: (r) => exportMoney(r.cashHeld), kind: 'money' },
+      { header: 'Unpaid', value: (r) => exportMoney(r.unpaid), kind: 'money' },
       { header: '0-3 days', value: (r) => exportMoney(r.b03), kind: 'money' },
       { header: '4-7 days', value: (r) => exportMoney(r.b47), kind: 'money' },
       { header: '8-14 days', value: (r) => exportMoney(r.b814), kind: 'money' },
       { header: '15+ days', value: (r) => exportMoney(r.b15), kind: 'money' },
       { header: 'Oldest unpaid (days)', value: (r) => r.oldest ?? '', kind: 'count' },
       { header: 'Days to pay', value: (r) => r.daysToPay, kind: 'count' },
+      { header: 'Partner balance', value: (r) => exportMoney(r.cashHeld), kind: 'money' },
     ],
     batches: once(rows),
   };

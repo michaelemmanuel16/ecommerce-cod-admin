@@ -63,7 +63,47 @@ describe('Deliveries page (M4-T30)', () => {
     expect(await tile('Waiting to dispatch')).toHaveTextContent('100');
     expect(await tile('Delivered this month')).toHaveTextContent('376');
     expect(screen.getByText('12 pts under')).toBeInTheDocument();
-    expect(screen.getByText('Cash still with agents and 3PLs')).toBeInTheDocument();
+    const cash = (await screen.findByText('Cash still with agents')).closest('.kpi') as HTMLElement;
+    expect(cash).toHaveTextContent('41,250');
+    expect(cash).toHaveTextContent('Held by 4 partners');
+    expect(screen.getByText(/^Target 60% · closed (in|today|from|on|yesterday)/)).toBeInTheDocument();
+  });
+
+  it('labels the basis: the table and the success rate count orders closed in the period', async () => {
+    renderPage();
+    expect(await screen.findByText(/^Closed (in|today|from|on|yesterday)/)).toBeInTheDocument();
+    expect(screen.queryByText(/Orders placed/)).toBeNull();
+  });
+
+  it('with no closed orders in the period, the tile says so and shows no rate', async () => {
+    summary.mockResolvedValue({ ...SUMMARY, deliverySuccess: { ...SUMMARY.deliverySuccess, rate: { ...SUMMARY.deliverySuccess.rate, value: null }, gapPoints: null } });
+    renderPage();
+    expect(await screen.findByText(/^No closed orders (in|today|from|on|yesterday)/)).toBeInTheDocument();
+  });
+
+  it('the table shows cash held (partner balance) and the oldest unpaid order; a dash for a partner with none or a role without money', async () => {
+    const [logi, kofi, ...rest] = PARTNERS;
+    list.mockImplementation((_r: unknown, type: string) => Promise.resolve({
+      ...LIST, type, rows: [{ ...logi, cashHeld: '2320.00', oldestUnpaidDays: 4 }, { ...kofi, cashHeld: undefined, oldestUnpaidDays: 1 }, ...rest],
+    }));
+    renderPage();
+    const table = await screen.findByRole('table', { name: 'Delivery partners' });
+    const logiRow = within(table).getByText('Logiswift').closest('tr') as HTMLElement;
+    expect(logiRow).toHaveTextContent('GH₵2,320');
+    expect(logiRow).toHaveTextContent('4 days');
+    const kofiRow = within(table).getByText('Kofi Appiah').closest('tr') as HTMLElement;
+    const cells = within(kofiRow).getAllByRole('cell');
+    expect(cells[9]).toHaveTextContent('—'); // cash held: no balance sent
+    expect(cells[10]).toHaveTextContent('1 day');
+  });
+
+  it('a role that may not see money gets a dash on the cash tile', async () => {
+    const noMoney: Partial<typeof SUMMARY> = { ...SUMMARY };
+    delete noMoney.cash;
+    summary.mockResolvedValue(noMoney);
+    renderPage();
+    const cash = (await screen.findByText('Cash still with agents')).closest('.kpi') as HTMLElement;
+    expect(cash).toHaveTextContent('Not shown for your role');
   });
 
   it('a tab click reloads only the table (F10)', async () => {
@@ -119,7 +159,7 @@ describe('Deliveries cards (M4-T31)', () => {
     expect(within(card).getByText(/Not reachable is the biggest cause/)).toBeInTheDocument();
     await userEvent.click(within(card).getByRole('link', { name: /Refused, 96 orders/ }));
     expect(await screen.findByText('ORDERS PAGE')).toBeInTheDocument();
-    expect(screen.getByTestId('where')).toHaveTextContent('/orders?failure=refused&from=2026-10-01&to=2026-10-17');
+    expect(screen.getByTestId('where')).toHaveTextContent('/orders?failure=refused&from=2026-10-01&to=2026-10-17&basis=closed');
   });
 
   it('waiting list marks old orders, and out-for-delivery groups by partner', async () => {

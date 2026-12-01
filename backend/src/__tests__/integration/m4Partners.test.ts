@@ -114,7 +114,7 @@ describe('partner row with every kind of order', () => {
     const now = new Date();
     for (let i = 0; i < 3; i++) await mkOrder('delivered', mix.id, { deliveryDate: now });
     for (let i = 0; i < 2; i++) await mkOrder('failed_delivery', mix.id, { failureReason: i ? 'refused' : 'not_reachable' });
-    await mkOrder('returned', mix.id, { failureReason: 'refused' });
+    await mkOrder('returned', mix.id, { failureReason: 'refused', returnedAt: now });
     for (let i = 0; i < 2; i++) await mkOrder('out_for_delivery', mix.id);
     await mkOrder('confirmed', mix.id);
     await mkOrder('delivered', solo.id, { deliveryDate: now });
@@ -128,6 +128,91 @@ describe('partner row with every kind of order', () => {
     }
     const sum = (k: string) => res.body.rows.reduce((s: number, r: any) => s + r[k], 0);
     for (const k of ['assigned', 'delivered', 'failedOrReturned', 'outNow']) expect([k, res.body.total[k]]).toEqual([k, sum(k)]);
+  });
+
+  it('counts orders closed in the range: an order placed last month and delivered today is in the table, the success rate and the delivered tile; cash is the partner balances', async () => {
+    const late = await mkPartner('late');
+    await prismaBase.agentBalance.create({ data: { agentId: late.id, isBlocked: false, tenantId, currentBalance: 250, totalCollected: 250, totalDeposited: 0 } });
+    const now = new Date();
+    const lastMonth = new Date(now.getTime() - 40 * 86_400_000);
+    await mkOrder('delivered', late.id, { createdAt: lastMonth, deliveryDate: now });
+    await mkOrder('delivered', late.id, { createdAt: lastMonth, deliveryDate: now });
+    await mkOrder('failed_delivery', late.id, { createdAt: lastMonth, failureReason: 'refused' }); // closed today: updatedAt is now
+    await mkOrder('delivered', late.id, { createdAt: now, deliveryDate: lastMonth }); // placed today, closed last month: not in this range
+    const from = new Date(now.getTime() - 86_400_000).toISOString().slice(0, 10);
+    const to = new Date(now.getTime() + 86_400_000).toISOString().slice(0, 10);
+
+    const list = await request(app).get(`/api/delivery-partners?from=${from}&to=${to}`).set(bearer(admin.token));
+    const row = list.body.rows.find((r: any) => r.partnerId === late.id);
+    expect(row).toMatchObject({ assigned: 3, delivered: 2, failed: 1, returned: 0, failedOrReturned: 1 });
+    expect(row.deliverySuccessRate.value).toBe(66.7);
+    expect(row.deliverySuccessRate.dateBasis).toBe('delivery');
+
+    const sum = await request(app).get(`/api/delivery-partners/summary?from=${from}&to=${to}`).set(bearer(admin.token));
+    const total = list.body.total;
+    expect(sum.body.deliverySuccess.rate.value).toBe(total.deliverySuccessRate.value); // tile and table agree
+    expect(sum.body.deliverySuccess.rate.value).not.toBeNull();
+    expect(sum.body.delivered.orders).toBeGreaterThanOrEqual(2);
+    expect(sum.body.cash).toMatchObject({ value: expect.any(String), partners: expect.any(Number) });
+    expect(Number(sum.body.cash.value)).toBeGreaterThanOrEqual(250);
+  });
+
+  it('failure reasons count orders closed in the range, like the table; cash held is the partner balance and oldest unpaid the age of its oldest open delivered order', async () => {
+    const p = await mkPartner('reasons');
+    await prismaBase.agentBalance.create({ data: { agentId: p.id, isBlocked: false, tenantId, currentBalance: 420, totalCollected: 420, totalDeposited: 0 } });
+    const DAY = 86_400_000;
+    const now = new Date();
+    const old = new Date(now.getTime() - 40 * DAY);
+    await mkOrder('failed_delivery', p.id, { createdAt: old, failureReason: 'refused' }); // placed long ago, failed today
+    await mkOrder('returned', p.id, { createdAt: old, failureReason: 'not_reachable', returnedAt: now });
+    const failedBefore = await mkOrder('failed_delivery', p.id, { createdAt: now, failureReason: 'refused' }); // placed today, failed 40 days ago
+    await prismaBase.order.update({ where: { id: failedBefore }, data: { updatedAt: old } });
+    // two open delivered orders, 6 and 2 days old
+    for (const daysAgo of [6, 2]) {
+      const orderId = await mkOrder('delivered', p.id, { deliveryDate: new Date(now.getTime() - daysAgo * DAY) });
+      await prismaBase.agentCollection.create({ data: { tenantId, orderId, agentId: p.id, amount: 10, status: 'draft', allocatedAmount: 0, collectionDate: now } });
+    }
+    const from = new Date(now.getTime() - DAY).toISOString().slice(0, 10);
+    const to = new Date(now.getTime() + DAY).toISOString().slice(0, 10);
+
+    const reasons = await request(app).get(`/api/delivery-partners/failure-reasons?from=${from}&to=${to}&partnerId=${p.id}`).set(bearer(admin.token));
+    expect(reasons.body).toMatchObject({ total: 2, failed: 1, returned: 1 });
+    expect(reasons.body.reasons.find((r: any) => r.reason === 'refused').count).toBe(1);
+    expect(reasons.body.reasons.find((r: any) => r.reason === 'not_reachable').count).toBe(1);
+
+    const list = await request(app).get(`/api/delivery-partners?from=${from}&to=${to}`).set(bearer(admin.token));
+    const row = list.body.rows.find((r: any) => r.partnerId === p.id);
+    expect(row.failedOrReturned).toBe(reasons.body.total); // the card and the table agree
+    expect(row.cashHeld).toBe('420.00');
+    expect(row.oldestUnpaidDays).toBe(6);
+    const idle = list.body.rows.find((r: any) => r.partnerId === P.ok);
+    expect([idle.cashHeld, idle.oldestUnpaidDays]).toEqual([null, null]);
+  });
+
+  it('a click from a reasons-card row (failure + dates + dateBasis=closed) lands on an Orders list with the same count; the default basis is unchanged', async () => {
+    const p = await mkPartner('clicker');
+    const DAY = 86_400_000;
+    const now = new Date();
+    const old = new Date(now.getTime() - 40 * DAY);
+    await mkOrder('failed_delivery', p.id, { createdAt: old, failureReason: 'wrong_address' }); // placed long ago, failed today
+    await mkOrder('returned', p.id, { createdAt: old, failureReason: 'wrong_address', returnedAt: now });
+    const early = await mkOrder('failed_delivery', p.id, { createdAt: now, failureReason: 'wrong_address' }); // placed today, failed long ago
+    await prismaBase.order.update({ where: { id: early }, data: { updatedAt: old } });
+    const day = (d: Date) => d.toISOString().slice(0, 10);
+    const from = day(new Date(now.getTime() - DAY));
+    const to = day(new Date(now.getTime() + DAY));
+
+    const card = await request(app).get(`/api/delivery-partners/failure-reasons?from=${from}&to=${to}`).set(bearer(admin.token));
+    const cardCount = card.body.reasons.find((r: any) => r.reason === 'wrong_address').count;
+    expect(cardCount).toBeGreaterThanOrEqual(2);
+    const closed = await request(app).get(`/api/orders?failureReason=wrong_address&startDate=${from}&endDate=${to}&dateBasis=closed&limit=100`).set(bearer(admin.token));
+    expect(closed.status).toBe(200);
+    expect(closed.body.pagination.total).toBe(cardCount);
+    // the order basis (default) still filters on the placed date: it finds the order placed today, not the two placed long ago
+    const placed = await request(app).get(`/api/orders?failureReason=wrong_address&startDate=${from}&endDate=${to}&limit=100`).set(bearer(admin.token));
+    expect(placed.body.pagination.total).not.toBe(cardCount);
+    const ids = placed.body.orders.map((o: any) => o.id);
+    expect(ids).toContain(early);
   });
 
   it('failure reasons of the partner: failed 2 and returned 1 are counted by reason, an order with no reason is "other"', async () => {

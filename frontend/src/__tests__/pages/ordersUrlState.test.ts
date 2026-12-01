@@ -39,6 +39,16 @@ describe('Orders URL state (M3-T43)', () => {
     expect(listParams(DEFAULT_VIEW, 25, NOW).failureReason).toBeUndefined();
   });
 
+  it('basis=closed (the reasons card) is kept and sent as dateBasis; the default and delivery basis are unchanged', () => {
+    const view = parseView(new URLSearchParams('failure=refused&from=2026-10-01&to=2026-10-17&basis=closed'));
+    expect(view.basis).toBe('closed');
+    expect(listParams(view, 25, NOW).dateBasis).toBe('closed');
+    expect(writeView(view).get('basis')).toBe('closed');
+    expect(parseView(new URLSearchParams('basis=delivery')).basis).toBe('delivery');
+    expect(parseView(new URLSearchParams('basis=junk')).basis).toBe('created');
+    expect(listParams(DEFAULT_VIEW, 25, NOW).dateBasis).toBe('created');
+  });
+
   it('presets, in Africa/Accra (UTC) dates', () => {
     expect(presetRange('today', NOW)).toEqual({ from: '2026-10-22', to: '2026-10-22' });
     expect(presetRange('yesterday', NOW)).toEqual({ from: '2026-10-21', to: '2026-10-21' });

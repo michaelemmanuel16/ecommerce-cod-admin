@@ -153,6 +153,26 @@ export class AgingService {
     return unpaid.sort((a, b) => b.ageDays - a.ageDays || a.orderId - b.orderId);
   }
 
+  /**
+   * Age in days of the oldest open unpaid delivered order, per partner: one MIN(delivery date) per partner, with the same
+   * rows as `loadAging` (open collection with something left, delivered, not deleted). A partner with none is absent.
+   */
+  async oldestUnpaidDaysByPartner(): Promise<Map<number, number>> {
+    const tenantId = resolveTenantId();
+    const zone = getStoreTimeZone(tenantId);
+    const todayMs = utcDateOfYmd(localDate(new Date(), zone)).getTime();
+    const rows = await prisma.$queryRaw<Array<{ agent_id: number; oldest: Date }>>`
+      SELECT c.agent_id, MIN(o.delivery_date) AS oldest
+      FROM agent_collections c
+      JOIN orders o ON o.id = c.order_id
+      WHERE c.tenant_id = ${tenantId}
+        AND c.status::text IN (${Prisma.join([...OPEN_COLLECTION_STATUSES])})
+        AND c.amount > c.allocated_amount
+        AND o.status = 'delivered' AND o.deleted_at IS NULL AND o.delivery_date IS NOT NULL
+      GROUP BY c.agent_id`;
+    return new Map(rows.map((r) => [r.agent_id, ageInDays(r.oldest, zone, todayMs)]));
+  }
+
   /** How many open collections are past their partner's days to pay (the Dashboard "orders over" count). */
   async countOverdue(): Promise<number> {
     return prisma.agentCollection.count({ where: (await this.overdueFilter()).where });

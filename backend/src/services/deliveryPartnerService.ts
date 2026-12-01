@@ -2,13 +2,16 @@
  * Delivery partners, read side (M4-T18; F-700, F-701, F-702, F-705, F-715).
  *
  * One list for agents and 3PLs. A partner is a `delivery_agent` user; kind `company` is a 3PL, anything else an agent.
- * Rates and timings come from kpi/partners.ts `partnerRates` (the formula lives there). The row adds what that file
- * does not return: the "out now" count and the profile and fee-rule fields.
+ * Delivered, failed, returned and the success rate count orders CLOSED in the range (kpi/rates `outcomesByPartner`), the
+ * same basis as the "Delivered this month" tile. Out now and not yet dispatched are right-now snapshots. Timings come from
+ * kpi/partners.ts `partnerRates` (orders placed in the range). The row adds the profile and fee-rule fields.
  *
  * Row identity: assigned = delivered + failed or returned + out now. "Assigned" means dispatched to the partner (F-700):
- * an order the partner holds that has not gone out yet (still confirmed, preparing or ready for pickup, or cancelled
- * before dispatch) is not in it. `notYetDispatched` shows how many such orders the partner holds, so nothing disappears silently.
- * Cash held and oldest unpaid are null until M5 (F-704).
+ * an order the partner holds that has not gone out yet (still confirmed, preparing or ready for pickup)
+ * is not in it. `notYetDispatched` shows how many such orders the partner holds, so nothing disappears silently.
+ * Cash held is the partner balance (same source as the dashboard cash tile; left out without financial:view); oldest
+ * unpaid is the age of the oldest open unpaid delivered order (same filters as Finance aging).
+ * A deactivated partner is listed when it has orders placed in the range or orders closed in the range.
  */
 import { FailureReason, FeeOutcome, OrderStatus, PartnerDataSource, Prisma, UserKind } from '@prisma/client';
 import prisma from '../utils/prisma';
@@ -21,7 +24,9 @@ import { DAY_MS } from './kpi/dates';
 import { currentFeeRules, storeToday } from './feeRuleService';
 import { DEFAULT_SUCCESS_TARGET, coveringTarget } from './kpi/leadership';
 import { partnerRates } from './kpi/partners';
-import { closedOutcomeResult, DIGITAL, ratePercent } from './kpi/rates';
+import { closedOutcomeResult, DIGITAL, failedIn, outcomesByPartner, rates, ratePercent, returnedIn } from './kpi/rates';
+import { cashHeldByPartner, cashHeldByPartners } from './kpi/cash';
+import agingService from './agingService';
 import { deliveredRevenue } from './kpi/revenue';
 import { outForDelivery, waitingToDispatch, WAITING } from './kpi/outcomes';
 import { kpiMeta, type KpiResult } from './kpi/types';
@@ -73,8 +78,10 @@ export interface PartnerRow {
   /** The delivery fees stamped on the partner's orders in the period (it keeps them from the cash it collects). Left out for a role that may not see money. */
   feesKept?: string;
   /** M5 (F-704). */
-  cashHeld: null;
-  oldestUnpaidDays: null;
+  /** Partner balance (the dashboard cash tile's source), a money string. Left out for a role without financial:view. */
+  cashHeld?: string | null;
+  /** Age in days of the oldest open unpaid delivered order (the Finance aging source). Null when none. */
+  oldestUnpaidDays: number | null;
 }
 
 export interface PartnerTotal {
@@ -113,10 +120,12 @@ export async function listPartners(
 ): Promise<PartnerList> {
   const type = opts.type ?? 'all';
   const meta = kpiMeta(from, to);
+  // Closed in the range (delivered by delivery date, returned by return date, failed by its failure event): the same
+  // basis as the "Delivered this month" tile, so the table and the tiles agree. Timings stay on the placed-in-range cohort.
   const successRate = (counts: { delivered: number; failed: number; returned: number }) =>
-    closedOutcomeResult('Delivery success rate', 'partner.deliverySuccess.cohort.v1', 'cohort', counts, meta);
+    closedOutcomeResult('Delivery success rate', 'partner.deliverySuccess.delivery.v1', 'delivery', counts, meta);
 
-  const [rated, users, outGroups, feeRules, feeGroups] = await Promise.all([
+  const [rated, users, closedBy, outGroups, waitGroups, feeRules, feeGroups, balances, oldestBy] = await Promise.all([
     partnerRates(tenantId, from, to),
     runInTenant(tenantId, () => withSoftDeleted(() => prisma.user.findMany({
       where: { role: 'delivery_agent', kind: { in: ['person', 'company'] } },
@@ -126,9 +135,16 @@ export async function listPartners(
       },
       orderBy: [{ firstName: 'asc' }, { id: 'asc' }],
     }))),
+    outcomesByPartner(tenantId, from, to),
     runInTenant(tenantId, () => prisma.order.groupBy({
       by: ['deliveryAgentId'],
-      where: { deletedAt: null, status: 'out_for_delivery', deliveryAgentId: { not: null }, createdAt: { gte: from, lt: to } },
+      where: { deletedAt: null, status: 'out_for_delivery', deliveryAgentId: { not: null } },
+      _count: { _all: true },
+    })),
+    // Held by the partner but not sent out yet, right now (same snapshot as "Waiting to dispatch")
+    runInTenant(tenantId, () => prisma.order.groupBy({
+      by: ['deliveryAgentId'],
+      where: { deletedAt: null, status: { in: WAITING }, deliveryAgentId: { not: null } },
       _count: { _all: true },
     })),
     opts.showMoney ? runInTenant(tenantId, () => prisma.feeRule.findMany()) : Promise.resolve([]),
@@ -138,9 +154,12 @@ export async function listPartners(
       where: { deletedAt: null, status: { notIn: DIGITAL }, deliveryAgentId: { not: null }, deliveryFee: { not: null }, createdAt: { gte: from, lt: to } },
       _sum: { deliveryFee: true },
     })) : Promise.resolve([]),
+    opts.showMoney ? cashHeldByPartner(tenantId) : Promise.resolve(null),
+    runInTenant(tenantId, () => agingService.oldestUnpaidDaysByPartner()),
   ]);
 
   const ratedBy = new Map(rated.map((r) => [r.partnerId, r]));
+  const waitBy = new Map(waitGroups.map((g) => [g.deliveryAgentId as number, g._count._all]));
   const outBy = new Map(outGroups.map((g) => [g.deliveryAgentId as number, g._count._all]));
   const feesBy = new Map(feeGroups.map((g) => [g.deliveryAgentId as number, g._sum.deliveryFee]));
   const rulesBy = new Map<number, typeof feeRules>();
@@ -153,12 +172,12 @@ export async function listPartners(
   for (const u of users) {
     const r = ratedBy.get(u.id);
     // A deactivated partner shows only when it has orders in the period (F-700)
-    if (!u.isActive && !r) continue;
+    const closed = closedBy.get(u.id);
+    if (!u.isActive && !r && !closed) continue;
 
-    const detail = r?.deliverySuccessRate.detail;
-    const delivered = detail?.delivered ?? 0;
-    const failed = detail?.failed ?? 0;
-    const returned = detail?.returned ?? 0;
+    const delivered = closed?.delivered ?? 0;
+    const failed = closed?.failed ?? 0;
+    const returned = closed?.returned ?? 0;
     const outNow = outBy.get(u.id) ?? 0;
     const assigned = delivered + failed + returned + outNow;
     const profile = u.partnerProfile;
@@ -171,16 +190,16 @@ export async function listPartners(
       isTrial: profile?.isTrial ?? false,
       baseTown: profile?.baseTown ?? null,
       assigned, delivered, failed, returned, failedOrReturned: failed + returned, outNow,
-      notYetDispatched: (r?.assigned ?? 0) - assigned,
-      deliverySuccessRate: r?.deliverySuccessRate ?? successRate({ delivered: 0, failed: 0, returned: 0 }),
+      notYetDispatched: waitBy.get(u.id) ?? 0,
+      deliverySuccessRate: successRate({ delivered, failed, returned }),
       confirmedToDispatchedDays: r?.confirmedToDispatchedDays.value ?? null,
       dispatchedToDeliveredDays: r?.dispatchedToDeliveredDays.value ?? null,
       dataSource: profile?.dataSource ?? defaultDataSource(u.kind),
       daysToPay: profile?.daysToPay ?? null,
       ...(opts.showMoney ? { feeRule: rulesBy.has(u.id) ? feeRuleView(rulesBy.get(u.id)!, tenantId) : null } : {}),
       ...(opts.showMoney ? { feesKept: Money.toApi(Money.orZero(feesBy.get(u.id))) } : {}),
-      cashHeld: null,
-      oldestUnpaidDays: null,
+      ...(balances ? { cashHeld: balances.get(u.id) ?? null } : {}),
+      oldestUnpaidDays: oldestBy.get(u.id) ?? null,
     });
   }
 
@@ -208,28 +227,24 @@ export interface PartnerSummary {
   outNow: { orders: number; partners: number };
   waiting: { orders: number; oldestDays: number | null };
   delivered: { orders: number; /** Delivered revenue, left out for a role that may not see money. */ revenue?: string; currency?: string };
+  /** Cash still with agents and 3PLs: partner balances above zero, same source as the dashboard tile. Left out for a role that may not see money. */
+  cash?: { value: string; currency?: string; partners: number; overdueOrders: number };
   deliverySuccess: { rate: KpiResult<number | null>; target: number; /** Points under the target; negative above it; null with no closed order. */ gapPoints: number | null };
 }
 
 /** The five tiles above the partner table (F-701). */
 export async function partnerSummary(tenantId: string, from: Date, to: Date, opts: ViewOptions): Promise<PartnerSummary> {
-  const [out, waiting, revenue, byStatus, target] = await Promise.all([
+  const [out, waiting, revenue, closedRates, target, cash] = await Promise.all([
     outForDelivery(tenantId),
     waitingToDispatch(tenantId),
     deliveredRevenue(tenantId, from, to),
-    // Same rows and formula as rates().deliverySuccessRate on the cohort basis, without its other queries
-    runInTenant(tenantId, () => prisma.order.groupBy({
-      by: ['status'],
-      where: { deletedAt: null, status: { notIn: DIGITAL }, createdAt: { gte: from, lt: to } },
-      _count: { _all: true },
-    })),
+    // Orders closed in the range, the same basis as the delivered tile and the partner table
+    rates(tenantId, from, to, { basis: 'delivery' }),
     runInTenant(tenantId, () => coveringTarget(tenantId, DELIVERY_SUCCESS_METRIC, from)),
+    // The dashboard's cash tile: partner balances, right now
+    opts.showMoney ? cashHeldByPartners(tenantId) : Promise.resolve(null),
   ]);
-  const closed = (s: OrderStatus) => byStatus.find((g) => g.status === s)?._count._all ?? 0;
-  const rate = closedOutcomeResult(
-    'Delivery success rate', 'rate.deliverySuccess.cohort.v1', 'cohort',
-    { delivered: closed('delivered'), failed: closed('failed_delivery'), returned: closed('returned') }, kpiMeta(from, to),
-  );
+  const rate = closedRates.deliverySuccessRate;
   const targetPct = target ? Money.parse(target.value).toNumber() : DEFAULT_SUCCESS_TARGET;
   const value = rate.value;
   return {
@@ -239,6 +254,7 @@ export async function partnerSummary(tenantId: string, from: Date, to: Date, opt
       orders: revenue.deliveredOrders.value,
       ...(opts.showMoney ? { revenue: revenue.total.value, currency: revenue.total.currency } : {}),
     },
+    ...(cash ? { cash: { value: cash.value, currency: cash.currency, partners: Number(cash.detail?.partners ?? 0), overdueOrders: Number(cash.detail?.overdueOrders ?? 0) } } : {}),
     deliverySuccess: {
       rate,
       target: targetPct,
@@ -312,7 +328,7 @@ export async function waitingList(tenantId: string, opts: ViewOptions & { limit?
 export interface FailureReasons {
   from: string;
   to: string;
-  /** failed_delivery + returned orders placed in the range. */
+  /** failed_delivery + returned orders closed in the range (failed by its failure event, returned by return date). */
   total: number;
   failed: number;
   returned: number;
@@ -328,9 +344,8 @@ export async function failureReasonBreakdown(tenantId: string, from: Date, to: D
   const groups = await runInTenant(tenantId, () => prisma.order.groupBy({
     by: ['failureReason', 'status'],
     where: {
-      deletedAt: null,
-      status: { in: ['failed_delivery', 'returned'], notIn: DIGITAL },
-      createdAt: { gte: from, lt: to },
+      // Closed in the range: the same basis as the partner table and the delivered tile
+      OR: [failedIn({ gte: from, lt: to }), returnedIn({ gte: from, lt: to })],
       ...(partnerId !== undefined ? { deliveryAgentId: partnerId } : {}),
     },
     _count: { _all: true },

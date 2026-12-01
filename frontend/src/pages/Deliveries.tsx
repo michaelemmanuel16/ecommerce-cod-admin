@@ -6,6 +6,8 @@ import { useV2Page } from '../components/shell/useV2Page';
 import { Button, EmptyState, Table, Tabs, Tag, Tile, useToast } from '../components/ui-v2';
 import { formatCurrency } from '../utils/format';
 import { wholePercent } from './dashboard/format';
+import { Tip } from './dashboard/blocks/Frame';
+import { INFO } from './dashboard/copy';
 import { DateRange } from './orders/DateRange';
 import { presetOf, rangePhrase } from './orders/urlState';
 import { buildColumns } from './deliveries/columns';
@@ -107,7 +109,7 @@ export function Deliveries() {
           label="Delivery success"
           footer={
             <>
-              <span>{rate?.value == null ? 'No closed orders yet' : `Target ${target}%, closed orders`}</span>
+              <span>{rate?.value == null ? `No closed orders ${phrase}` : `Target ${target}% · closed ${phrase}`}</span>
               {gap !== null && (gap > 0 ? <Tag tone="bad">{Math.round(gap)} pts under</Tag> : <Tag tone="ok">On target</Tag>)}
             </>
           }
@@ -115,16 +117,16 @@ export function Deliveries() {
         <Tile
           icon={<Hourglass />}
           tone="gold"
-          value="—"
-          label="Cash still with agents and 3PLs"
-          footer={<span>Shows once payouts are recorded</span>}
+          value={summary?.cash ? formatCurrency(summary.cash.value, summary.cash.currency) : '—'}
+          label={<Tip info={INFO.cash}>Cash still with agents</Tip>}
+          footer={<span>{summary?.cash ? `Held by ${summary.cash.partners} ${summary.cash.partners === 1 ? 'partner' : 'partners'}` : 'Not shown for your role'}</span>}
         />
       </div>
 
       <div className="card dtwrap">
         <div className="ct">
           <h3>Delivery partners</h3>
-          <span>Orders placed {phrase}</span>
+          <span>Closed {phrase}</span>
         </div>
         <Tabs
           label="Partner type"
@@ -146,7 +148,7 @@ export function Deliveries() {
 
         <p className="dnote">
           <b>Delivery fee</b> is what we pay whoever delivers the order. Each partner has one fee rule. The partner keeps the fee from the cash it collects and hands in the rest, so expected cash = cash collected &minus; fees.
-          Delivery success counts closed orders only: delivered &divide; (delivered + failed + returned).
+          Delivered, failed and returned count orders closed in the period, by the date of the outcome. Delivery success = delivered &divide; (delivered + failed + returned).
         </p>
       </div>
 

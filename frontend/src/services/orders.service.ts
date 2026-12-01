@@ -50,7 +50,7 @@ export interface OrderListParams {
   limit?: number;
   startDate?: string;
   endDate?: string;
-  dateBasis?: 'created' | 'delivery';
+  dateBasis?: 'created' | 'delivery' | 'closed';
   productId?: number[];
   deliveryAgentId?: number;
   customerRepId?: number;

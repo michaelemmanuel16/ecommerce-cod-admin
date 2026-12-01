@@ -106,7 +106,13 @@ describe('GET /api/delivery-partners (F-700, F-702)', () => {
     expect([rowOf(res.body, 'Kofi').confirmedToDispatchedDays, rowOf(res.body, 'Kofi').dispatchedToDeliveredDays]).toEqual([0.6, 1.2]);
     expect(rowOf(res.body, 'Kasapa')).toMatchObject({ isTrial: true, baseTown: 'Cape Coast', dataSource: 'csv', type: '3pl' });
     expect(rowOf(res.body, 'Kofi')).toMatchObject({ isTrial: false, dataSource: 'app', type: 'agent' });
-    for (const r of res.body.rows) expect([r.cashHeld, r.oldestUnpaidDays]).toEqual([null, null]);
+    // Cash held and oldest unpaid come from the same sources as Finance aging (partner balance, open delivered orders)
+    const aging = (await request(app).get('/api/financial/agent-aging').set(bearer(token.admin))).body.partners;
+    for (const r of res.body.rows) {
+      const a = aging.find((p: any) => p.agentId === r.partnerId);
+      expect([r.partnerId, r.oldestUnpaidDays]).toEqual([r.partnerId, a?.oldestUnpaidDays ?? null]);
+      if (a && Number(a.cashHeld) > 0) expect([r.partnerId, r.cashHeld]).toEqual([r.partnerId, a.cashHeld]);
+    }
   });
 
   it('tabs: 5 / 3 / 2 (plus this suite\'s own agent with no orders), and type filters the rows and the total', async () => {
@@ -133,6 +139,8 @@ describe('GET /api/delivery-partners (F-700, F-702)', () => {
     expect(rowOf(admin.body, 'Esi').feesKept).toBe('0.00');
     const stock = await request(app).get(`/api/delivery-partners?${RANGE}`).set(bearer(token.inventory_manager));
     expect(JSON.stringify(stock.body)).not.toContain('feesKept');
+    expect(JSON.stringify(stock.body)).not.toContain('cashHeld'); // the partner balance is money too
+    expect(stock.body.rows.every((r: any) => 'oldestUnpaidDays' in r)).toBe(true);
   });
 
   it('fee rule is read from FeeRule and shown to a role with financial:view only', async () => {
@@ -198,6 +206,7 @@ describe('GET /api/delivery-partners/summary (F-701)', () => {
     const res = await request(app).get(`/api/delivery-partners/summary?${RANGE}`).set(bearer(token.inventory_manager));
     expect(res.status).toBe(200);
     expect(res.body.delivered).toEqual({ orders: 376 });
+    expect(res.body.cash).toBeUndefined(); // the cash tile is money too
   });
 });
 
