@@ -17,6 +17,11 @@ const listOrders = vi.fn();
 const stockLevels = vi.fn();
 const feeRules = vi.fn();
 const addFeeRules = vi.fn();
+const updateAgent = vi.fn();
+vi.mock('../../services/delivery-agents.service', async (orig) => ({
+  ...(await orig<typeof import('../../services/delivery-agents.service')>()),
+  deliveryAgentsService: { updateAgent: (...a: unknown[]) => updateAgent(...a) },
+}));
 vi.mock('../../services/delivery-partners.service', async (orig) => ({
   ...(await orig<typeof import('../../services/delivery-partners.service')>()),
   deliveryPartnersService: {
@@ -58,7 +63,7 @@ function open(props: Partial<React.ComponentProps<typeof PartnerDrawer>> = {}) {
 }
 
 beforeEach(() => {
-  [get, update, setAvailability, orderProof, orderProofs, listOrders, stockLevels, feeRules, addFeeRules, onChanged, onFeeRulesSaved].forEach((m) => m.mockReset());
+  [get, update, setAvailability, orderProof, orderProofs, listOrders, stockLevels, feeRules, addFeeRules, updateAgent, onChanged, onFeeRulesSaved].forEach((m) => m.mockReset());
   get.mockResolvedValue(KOFI);
   const rule = (id: number, outcome: string, amount: string) => ({ id, outcome, basis: 'flat', amount, validFrom: '2026-01-01', createdAt: '2026-01-01T00:00:00Z' });
   feeRules.mockResolvedValue({
@@ -244,5 +249,32 @@ describe('Partner drawer (M4-T32)', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit delivery agent' })).not.toBeInTheDocument());
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByText('Kofi Appiah', { selector: 'h2' })).toBeInTheDocument();
+  });
+
+  it('Edit person: Base town and vehicle save to the partner profile and the Summary shows them after the reload; no second delivery rate', async () => {
+    let saved: PartnerDetail = { ...KOFI, profile: { ...KOFI.profile, baseTown: null }, vehicleType: 'Motorbike', vehicleId: null };
+    get.mockImplementation(() => Promise.resolve(saved));
+    update.mockImplementation((_id: number, patch: { baseTown?: string | null; vehicleType?: string; vehicleId?: string | null }) => {
+      saved = { ...saved, vehicleType: patch.vehicleType ?? saved.vehicleType, vehicleId: patch.vehicleId ?? null, profile: { ...saved.profile, baseTown: patch.baseTown ?? null } };
+      return Promise.resolve(saved);
+    });
+    updateAgent.mockResolvedValue({ id: '2', firstName: 'Kofi', lastName: 'Appiah', email: 'kofi@x.test', name: 'Kofi Appiah' });
+    open();
+    expect(await screen.findByText('Base town')).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: /Edit person/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit delivery agent' });
+    // the saved vehicle is selected, not "Select vehicle type"; the delivery fee is not in this dialog
+    expect(within(dialog).getByLabelText(/Vehicle type/)).toHaveValue('Motorbike');
+    expect(within(dialog).queryByLabelText(/Delivery rate/)).toBeNull();
+    expect(within(dialog).queryByLabelText(/^Location/)).toBeNull();
+    await userEvent.type(within(dialog).getByLabelText('Base town'), 'Greater Accra');
+    await userEvent.selectOptions(within(dialog).getByLabelText(/Vehicle type/), 'Car');
+    await userEvent.type(within(dialog).getByLabelText(/Vehicle ID/), 'GR-1234');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(update).toHaveBeenCalledWith(2, { vehicleType: 'Car', vehicleId: 'GR-1234', baseTown: 'Greater Accra' }));
+    expect(updateAgent).toHaveBeenCalledWith('2', expect.not.objectContaining({ location: expect.anything(), deliveryRate: expect.anything(), commissionAmount: expect.anything() }));
+    const kv = document.querySelector('.dsummary .kv') as HTMLElement;
+    await waitFor(() => expect(kv).toHaveTextContent('Base townGreater Accra'));
+    expect(kv).toHaveTextContent('VehicleCar GR-1234');
   });
 });
