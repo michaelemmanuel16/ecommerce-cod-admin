@@ -252,3 +252,45 @@ describe('POST /api/partner-settlements/manual/preview', () => {
     expect(empty.body.preview).toMatchObject({ orders: [], unappliedAmount: '80.00' });
   });
 });
+
+describe('POST /api/partner-settlements/manual: receipt photo (payload.receiptUrl)', () => {
+  const R2 = 'https://pub-receipts.r2.dev';
+  let prevR2: string | undefined;
+  beforeAll(() => { prevR2 = process.env.R2_PUBLIC_URL; process.env.R2_PUBLIC_URL = R2; });
+  afterAll(() => { if (prevR2 === undefined) delete process.env.R2_PUBLIC_URL; else process.env.R2_PUBLIC_URL = prevR2; });
+
+  it('stores a receipt link on our storage and returns it', async () => {
+    const partner = await mkPartner('mrc1');
+    await deliver(partner);
+    const url = `${R2}/receipts/slip-1700000000000-123.jpg`;
+    const res = await manual(owner.token, { partnerId: partner, amount: 100, reference: ref('RC'), receiptUrl: url });
+    expect(res.status).toBe(201);
+    expect(res.body.settlement.receiptUrl).toBe(url);
+    const row = await prismaBase.partnerSettlement.findUniqueOrThrow({ where: { id: res.body.settlement.id } });
+    expect((row.payload as { receiptUrl?: string }).receiptUrl).toBe(url);
+  });
+
+  it('stores a local /uploads link', async () => {
+    const partner = await mkPartner('mrc2');
+    await deliver(partner);
+    const res = await manual(owner.token, { partnerId: partner, amount: 100, reference: ref('RC'), receiptUrl: '/uploads/slip-1700000000000-456.png' });
+    expect(res.status).toBe(201);
+    expect(res.body.settlement.receiptUrl).toBe('/uploads/slip-1700000000000-456.png');
+  });
+
+  it('refuses an external link with 400 and records nothing', async () => {
+    const partner = await mkPartner('mrc3');
+    const reference = ref('RC');
+    const res = await manual(owner.token, { partnerId: partner, amount: 100, reference, receiptUrl: 'https://evil.example.com/x.jpg' });
+    expect(res.status).toBe(400);
+    expect(await prismaBase.partnerSettlement.count({ where: { partnerId: partner, reference } })).toBe(0);
+  });
+
+  it('still works with no receipt', async () => {
+    const partner = await mkPartner('mrc4');
+    await deliver(partner);
+    const res = await manual(owner.token, { partnerId: partner, amount: 100, reference: ref('RC') });
+    expect(res.status).toBe(201);
+    expect(res.body.settlement.receiptUrl).toBeNull();
+  });
+});

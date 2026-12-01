@@ -59,7 +59,8 @@ type FindingRef = { id: number; type: string };
 
 /** What the settlement keeps in `payload`: the input as received (a paid list) and the Findings the call opened, so a repeat can return them. */
 /** `owedOrders`: a manual payout keeps how many orders the partner owed for, beside `expectedNet` (what they owed). */
-interface SettlementPayload { input?: unknown; findings: FindingRef[]; owedOrders?: number }
+/** `receiptUrl`: a manual payout may keep the link of its uploaded receipt photo. */
+interface SettlementPayload { input?: unknown; findings: FindingRef[]; owedOrders?: number; receiptUrl?: string }
 
 const lineView = (l: PartnerSettlementLine) => ({
   id: l.id,
@@ -95,6 +96,7 @@ export function settlementView(s: SettlementWithLines, extra: { replayed?: boole
     unmatchedLines: s.lines.filter((l) => !l.matched).length,
     lines: s.lines.map(lineView),
     findings: ((s.payload as unknown as SettlementPayload | null)?.findings ?? []),
+    receiptUrl: (s.payload as unknown as SettlementPayload | null)?.receiptUrl ?? null,
     warnings: extra.warnings ?? [],
     replayed: extra.replayed ?? false,
   };
@@ -535,7 +537,7 @@ export async function recordManualPayout(actor: SettlementActor, input: ManualPa
       planned, lineOfOrder: new Map(lines.map((l) => [l.orderId!, l.id])),
     });
 
-    const payload: SettlementPayload = { findings: excessFindingId === null ? [] : [{ type: 'excess_deposit', id: excessFindingId }], owedOrders };
+    const payload: SettlementPayload = { findings: excessFindingId === null ? [] : [{ type: 'excess_deposit', id: excessFindingId }], owedOrders, ...(input.receiptUrl ? { receiptUrl: input.receiptUrl } : {}) };
     const updated = await tx.partnerSettlement.update({
       where: { id: settlement.id },
       data: { expectedNet: unpaid, unappliedAmount: plan.remaining, status: plan.remaining.gt(0) ? 'over' : 'matched', depositId: deposit.id, payload: payload as unknown as Prisma.InputJsonValue },

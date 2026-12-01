@@ -24,6 +24,8 @@ export interface ManualPayoutBody {
   amount: string;
   reference: string;
   payoutDate?: string;
+  /** The link POST /api/upload returned for the receipt photo. Left out when there is none. */
+  receiptUrl?: string;
 }
 
 export interface ManualPayoutSaved {

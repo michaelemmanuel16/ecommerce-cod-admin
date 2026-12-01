@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Paperclip } from 'lucide-react';
 import { Button, Input, Modal, Table, useToast, type Column } from '../../components/ui-v2';
+import { financialService } from '../../services/financial.service';
+import { useReceiptUpload } from '../../components/financial/modals/useReceiptUpload';
+import { receiptLimitText, type ExpenseFormRules } from '../../utils/expenseRules';
 import { partnerSettlementsService, type ManualPayoutPreview, type ManualPreviewOrder } from '../../services/partner-settlements.service';
 import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { apiErrorMessage } from '../../utils/apiError';
@@ -40,6 +44,10 @@ export function PartnerPayoutModal({ partnerId, partnerName, title, description,
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const latest = useRef(0);
+  // The receipt photo: the same upload and limits as an expense receipt
+  const [rules, setRules] = useState<ExpenseFormRules | null>(null);
+  const receipt = useReceiptUpload(rules?.receipt);
+  useEffect(() => { financialService.getExpenseCategories().then(setRules).catch(() => setRules(null)); }, []);
 
   const amountCents = toCents(amount);
   // Keyed on whole cents, so "300", "300." and "300.0" send one request.
@@ -69,7 +77,7 @@ export function PartnerPayoutModal({ partnerId, partnerName, title, description,
   const unapplied = preview && preview.unappliedAmount > 0 ? preview.unappliedAmount : null;
 
   const save = async () => {
-    if (blocked || saving) return;
+    if (blocked || saving || receipt.uploading) return;
     setSaving(true);
     setError(null);
     try {
@@ -78,6 +86,7 @@ export function PartnerPayoutModal({ partnerId, partnerName, title, description,
         amount: amount.trim(),
         reference: reference.trim(),
         payoutDate: date,
+        ...(receipt.url ? { receiptUrl: receipt.url } : {}),
       });
       const held = saved.unappliedAmount > 0 ? ` ${formatCurrency(saved.unappliedAmount)} is held as unapplied.` : '';
       say(`Payout recorded.${held}`);
@@ -100,7 +109,7 @@ export function PartnerPayoutModal({ partnerId, partnerName, title, description,
         <>
           <span className="mfnote">Any gap against the order list opens a finding.</span>
           <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" disabled={!!blocked || saving} onClick={() => void save()}>Record payout</Button>
+          <Button variant="primary" disabled={!!blocked || saving || receipt.uploading} onClick={() => void save()}>Record payout</Button>
         </>
       }
     >
@@ -109,6 +118,30 @@ export function PartnerPayoutModal({ partnerId, partnerName, title, description,
         <Input label={`Amount (${currencySymbol()})`} type="number" min="0" step="0.01" inputMode="decimal" placeholder="0.00" value={amount} autoComplete="off" onChange={(e) => { setAmount(e.target.value); setError(null); }} />
         <Input label="Date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
         <Input label="Reference or receipt number" value={reference} autoComplete="off" onChange={(e) => { setReference(e.target.value); setError(null); }} />
+        <div className="fl span2">
+          <label>Receipt photo <span className="opt">(optional)</span></label>
+          <div className="revreceipt sm">
+            <div>
+              <Paperclip />
+              {receipt.url && !receipt.error && <b>{receipt.name ?? 'Receipt attached'}</b>}
+              {rules && <small>{receiptLimitText(rules.receipt)}</small>}
+              <p>
+                <label className="btn file">
+                  {receipt.uploading ? 'Uploading...' : receipt.url ? 'Replace photo' : 'Attach photo'}
+                  <input type="file" aria-label="Receipt photo" className="sr-only" accept={rules?.receipt.mimeTypes.join(',')}
+                    disabled={receipt.uploading} onChange={(e) => { receipt.pick(e.target.files?.[0]); e.target.value = ''; }} />
+                </label>
+                {receipt.url && !receipt.error && <> <button type="button" className="mini" onClick={receipt.remove}>Remove</button></>}
+              </p>
+            </div>
+          </div>
+          {receipt.error && (
+            <p role="alert" className="err">
+              {receipt.error}{' '}
+              {receipt.pending && <button type="button" className="mini" onClick={receipt.retry}>Try again</button>}
+            </p>
+          )}
+        </div>
         <button type="submit" hidden />
       </form>
       <p className="hint">Expected cash is the cash collected minus the partner's fees. The amount you enter is matched to the oldest unpaid orders for this partner, net of their fees.</p>
