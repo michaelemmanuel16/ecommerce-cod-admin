@@ -108,7 +108,7 @@ export function PartnerPayoutModal({ partnerId, partnerName, title, description,
         {lead}
         <Input label={`Amount (${currencySymbol()})`} type="number" min="0" step="0.01" inputMode="decimal" placeholder="0.00" value={amount} autoComplete="off" onChange={(e) => { setAmount(e.target.value); setError(null); }} />
         <Input label="Date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-        <Input label="Reference or receipt" value={reference} autoComplete="off" onChange={(e) => { setReference(e.target.value); setError(null); }} />
+        <Input label="Reference or receipt number" value={reference} autoComplete="off" onChange={(e) => { setReference(e.target.value); setError(null); }} />
         <button type="submit" hidden />
       </form>
       <p className="hint">Expected cash is the cash collected minus the partner's fees. The amount you enter is matched to the oldest unpaid orders for this partner, net of their fees.</p>
