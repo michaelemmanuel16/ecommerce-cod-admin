@@ -107,7 +107,7 @@ export const ANONYMOUS_API_LIMIT = 500;
 /** Every call from one client IP, whoever signs in: 20000 per 15 minutes (about 22 a second, enough for ten people clicking fast from one office). */
 export const IP_CEILING_API_LIMIT = 20000;
 
-/** The live user lookup is run once per request: `max` and `keyGenerator` both ask for it. */
+/** The live user lookup is run once per request: `max` and `keyGenerator` both ask for it. Memoised for the life of one request object only. */
 type WithLiveUser = Request & { _liveUserId?: Promise<number | null> };
 const memoLiveUserId = (req: Request): Promise<number | null> => ((req as WithLiveUser)._liveUserId ??= liveUserId(req));
 

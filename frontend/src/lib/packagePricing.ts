@@ -71,8 +71,8 @@ export function packageSaving(pkg: PublicPriced, currency: string): { hasDiscoun
 
 /**
  * The one rule for "this add-on is discounted" on the public page, and the text of its label ("50% off", "GH₵20 off").
- * `showDiscount` is ignored for add-ons (only packages have it). A percentage add-on with a value of 0 or none still shows the
- * struck price, with no label.
+ * `showDiscount` is ignored for add-ons (only packages have it). A percentage add-on whose discountValue is 0 or absent still
+ * shows the struck price, with no label.
  */
 export function addonSaving(addon: PublicPriced, currency: string): { hasDiscount: boolean; offLabel: string | null } {
   const hasDiscount = !!addon.originalPrice && addon.originalPrice > addon.price && !!addon.discountType && addon.discountType !== 'none';
