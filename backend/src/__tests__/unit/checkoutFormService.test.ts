@@ -207,7 +207,7 @@ describe('CheckoutFormService', () => {
       const saved = process.env.APP_ENV;
       try {
         process.env.APP_ENV = 'staging';
-        expect((await checkoutFormService.getCheckoutFormBySlug('test-form') as any).pixelConfig).toEqual({});
+        expect((await checkoutFormService.getCheckoutFormBySlug('test-form') as any).pixelConfig).toBeNull();
         clearCheckoutFormConfigCache();
         delete process.env.APP_ENV;
         expect((await checkoutFormService.getCheckoutFormBySlug('test-form') as any).pixelConfig).toEqual({ facebookPixelId: '1234567890' });

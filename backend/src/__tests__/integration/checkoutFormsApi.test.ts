@@ -425,7 +425,7 @@ describe('tracking', () => {
     const id = (await create(formBody({ pixelConfig: { facebookPixelId: '555666777' } }))).body.form.id;
     await put(id, { metaCapiAccessToken: 'EAAB-test-token', metaCapiTestEventCode: 'TEST4242' });
     const saved = process.env.APP_ENV;
-    global.fetch = jest.fn() as never;
+    global.fetch = jest.fn() as unknown as typeof fetch;
     try {
       process.env.APP_ENV = 'staging';
       const res = await request(app).post(`/api/checkout-forms/${id}/test-event`).set(bearer(ownerA));
@@ -449,7 +449,7 @@ describe('tracking', () => {
 
     await put(id, { metaCapiTestEventCode: 'TEST4242' });
     const metaAnswer = { events_received: 1, messages: [], fbtrace_id: 'trace' };
-    global.fetch = jest.fn().mockResolvedValue({ ok: true, status: 200, text: async () => JSON.stringify(metaAnswer) }) as never;
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, status: 200, text: async () => JSON.stringify(metaAnswer) }) as unknown as typeof fetch;
     const res = await request(app).post(`/api/checkout-forms/${id}/test-event`).set(bearer(ownerA));
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ ok: true, status: 200, metaResponse: metaAnswer });
@@ -462,7 +462,7 @@ describe('tracking', () => {
     expect(JSON.stringify(res.body)).not.toContain('EAAB-test-token');
 
     // Meta refusing the event is passed on, not hidden
-    global.fetch = jest.fn().mockResolvedValue({ ok: false, status: 400, text: async () => JSON.stringify({ error: { message: 'Invalid token' } }) }) as never;
+    global.fetch = jest.fn().mockResolvedValue({ ok: false, status: 400, text: async () => JSON.stringify({ error: { message: 'Invalid token' } }) }) as unknown as typeof fetch;
     const refused = await request(app).post(`/api/checkout-forms/${id}/test-event`).set(bearer(ownerA));
     expect(refused.body).toEqual({ ok: false, status: 400, metaResponse: { error: { message: 'Invalid token' } } });
 

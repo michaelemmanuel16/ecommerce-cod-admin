@@ -95,14 +95,23 @@ function withStorageBanner<D>(design: D): D {
   return { ...design, page } as D;
 }
 
-async function sanitizePublicForm<T extends { productId: number; product: { stockQuantity: number; productType: string; stopAtZeroStock: boolean }; country: string | null; regions: unknown; upsells: Array<{ productId: number | null; isActive: boolean; product: { isActive: boolean; productType: string; stopAtZeroStock: boolean } | null }> }>(form: T) {
+type StockFlags = { isActive: boolean; productType: string; stopAtZeroStock: boolean };
+type PublicFormBase = {
+  productId: number;
+  product: { stockQuantity: number; productType: string; stopAtZeroStock: boolean };
+  country: string | null;
+  regions: unknown;
+  upsells: Array<{ productId: number | null; isActive: boolean; product: StockFlags | null }>;
+};
+
+async function sanitizePublicForm<T extends PublicFormBase>(form: T) {
   const { productId, ...rest } = form;
   const { stockQuantity: _cached, stopAtZeroStock: _stop, ...productData } = form.product;
   const available = await getAvailableMany([productId, ...form.upsells.map((u) => u.productId).filter((id): id is number => id != null)]);
   const upsells = form.upsells.filter((u) => isUpsellAvailable(u, available)).map(({ productId: _productId, product: _product, isActive: _isActive, ...visible }) => visible);
   return {
     // No pixel ids off the real app: the page then loads no pixel and sends no InitiateCheckout (see utils/trackingEnabled).
-    ...rest, pixelConfig: trackingEnabled() ? (form as { pixelConfig?: unknown }).pixelConfig : {}, upsells, design: withStorageBanner((form as { design?: unknown }).design),
+    ...rest, pixelConfig: trackingEnabled() ? (form as { pixelConfig?: unknown }).pixelConfig : null, upsells, design: withStorageBanner((form as { design?: unknown }).design),
     product: { ...productData, inStock: productInStock(productId, form.product, available) },
     towns: townsForForm(form.country, form.regions),
   };
@@ -497,7 +506,7 @@ export class CheckoutFormService {
     const available = await getAvailableMany([productId]);
     return {
       ...rest,
-      pixelConfig: trackingEnabled() ? (form as { pixelConfig?: unknown }).pixelConfig : {},
+      pixelConfig: trackingEnabled() ? (form as { pixelConfig?: unknown }).pixelConfig : null,
       // An upsell switched off in the editor is hidden here as on the public form.
       upsells: form.upsells.filter((u) => isUpsellAvailable(u, available)),
       design: withStorageBanner(form.design),

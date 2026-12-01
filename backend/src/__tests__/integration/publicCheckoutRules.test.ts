@@ -320,6 +320,19 @@ describe('Stop orders at 0 stock off (default), available below 0', () => {
     expect(no.status).toBe(400);
     expect(no.body).toEqual({ error: 'This product is sold out' });
   });
+
+  it('a main product in stock with a picked add-on that is switched on and has no stock: the order is refused', async () => {
+    const main = await product({ stockQuantity: 50 });
+    const empty = await product({ stockQuantity: 0, stopAtZeroStock: true });
+    const form = await makeForm(main.id);
+    const addOn = await prismaBase.formUpsell.create({ data: { formId: form.id, name: 'Empty extra', price: 4, productId: empty.id } });
+    const page = await request(app).get(`/api/public/forms/${form.slug}`);
+    expect(page.body.form.product.inStock).toBe(true);
+    expect(page.body.form.upsells.map((u: any) => u.name)).not.toContain('Empty extra');
+    const res = await place(form.slug, { formData: buyer(), selectedPackage: { name: 'One' }, selectedUpsells: [{ id: addOn.id }] });
+    expect(res.status).toBe(400);
+    expect(await prismaBase.order.count({ where: { tenantId, orderItems: { some: { productId: empty.id } } } })).toBe(0);
+  });
 });
 
 describe('reserved units (M4-T16)', () => {

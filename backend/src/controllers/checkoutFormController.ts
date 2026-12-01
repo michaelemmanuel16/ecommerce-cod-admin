@@ -382,7 +382,6 @@ export const getCheckoutForm = async (req: AuthRequest, res: Response): Promise<
       return;
     }
 
-    // trackingEnabled lets the editor disable "Send a test event" where the server never reaches Meta.
     res.json({ form: { ...maskCapiToken(form), trackingEnabled: trackingEnabled() } });
   } catch (error) {
     throw error;
