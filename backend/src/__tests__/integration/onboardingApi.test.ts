@@ -53,7 +53,7 @@ describe('PUT /api/admin/settings business details', () => {
     };
     const res = await put(tokenA, body);
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ ...body, supportWhatsapp: '+233245550103' });
+    expect(res.body).toMatchObject({ ...body, businessPhone: '+233245550103', supportWhatsapp: '+233245550103' });
     const read = await request(app).get('/api/admin/settings').set(bearer(tokenA));
     expect(read.body).toMatchObject({ businessName: 'Onb Store', contactPerson: 'Ama Mensah', timeZone: 'Africa/Lagos' });
     // Tenant B is untouched.
@@ -62,8 +62,25 @@ describe('PUT /api/admin/settings business details', () => {
     expect(other.body.timeZone).toBe('Africa/Accra');
   });
 
-  it('rejects a support WhatsApp that is not international with 400', async () => {
-    for (const bad of ['0245550103', '+12', 'call me', '+233abc']) {
+  it('stores a local Ghana business phone and WhatsApp as +233, the way Profile does, and reads them back', async () => {
+    const res = await put(tokenA, { businessPhone: '0245000111', supportWhatsapp: '024 555 0103' });
+    expect(res.status).toBe(200);
+    const read = await request(app).get('/api/admin/settings').set(bearer(tokenA));
+    expect(read.body).toMatchObject({ businessPhone: '+233245000111', supportWhatsapp: '+233245550103' });
+    expect((await put(tokenA, { businessPhone: 'call me' })).status).toBe(400);
+  });
+
+  it('a blank business name is refused; an old row with no name reads as the tenant name', async () => {
+    const blank = await put(tokenA, { businessName: '   ' });
+    expect(blank.status).toBe(400);
+    expect(blank.body.code ?? blank.body.error?.code ?? JSON.stringify(blank.body)).toContain('BUSINESS_NAME_REQUIRED');
+    await prismaBase.systemConfig.updateMany({ where: { tenantId: pair.a.id }, data: { businessName: null } });
+    const read = await request(app).get('/api/admin/settings').set(bearer(tokenA));
+    expect(read.body.businessName).toBeTruthy();
+  });
+
+  it('rejects a support WhatsApp that is not a phone number with 400', async () => {
+    for (const bad of ['+12', 'call me', '+233abc']) {
       const res = await put(tokenA, { supportWhatsapp: bad });
       expect(res.status).toBe(400);
       expect(res.body.code ?? res.body.error?.code ?? JSON.stringify(res.body)).toContain('INVALID_WHATSAPP');

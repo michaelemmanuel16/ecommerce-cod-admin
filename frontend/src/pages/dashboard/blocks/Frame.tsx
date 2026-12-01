@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Button, Skeleton } from '../../../components/ui-v2';
 import { isBlockError, type Block } from '../types';
 import type { Info as InfoCopy } from '../copy';
+import { TOO_MANY_REQUESTS, recentlyRateLimited } from '../../../services/rateLimitNotice';
 
 interface BlockFrameProps<T> {
   /** What the block is called, for the error text. */
@@ -35,7 +36,7 @@ export function BlockError({ name, onRetry, errorId, bare, denied }: { name: str
     <div className={bare ? 'blockerr' : 'card blockerr'} role="alert">
       <div>
         <b>{name} did not load</b>
-        {denied ? <p>You do not have access to this.</p> : <p>Something went wrong on our side.{errorId && <span className="errid"> Error {errorId.slice(0, 8)}</span>}</p>}
+        {denied ? <p>You do not have access to this.</p> : recentlyRateLimited() ? <p>{TOO_MANY_REQUESTS}</p> : <p>Something went wrong on our side.{errorId && <span className="errid"> Error {errorId.slice(0, 8)}</span>}</p>}
       </div>
       <Button size="mini" onClick={onRetry}>Retry</Button>
     </div>

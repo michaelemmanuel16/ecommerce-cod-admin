@@ -291,6 +291,14 @@ describe('Settings tab: North Star and targets', () => {
     expect(document.body.textContent ?? '').not.toMatch(/tier|bonus|day off|airtime|80\s?%/i);
   });
 
+  it('says so when no North Star is saved, so the suggested figures do not look saved', async () => {
+    targets.tree.mockResolvedValue(EMPTY);
+    renderTab(true);
+    await screen.findByLabelText(/Annual North Star/);
+    expect(screen.getByRole('status')).toHaveTextContent('No North Star is saved yet');
+    expect(screen.queryByRole('button', { name: /Edit in setup/ })).not.toBeInTheDocument();
+  });
+
   it('is read only for a person who is not the Owner: fields disabled, no Save, no Edit in setup', async () => {
     targets.tree.mockResolvedValue(SAVED);
     renderTab(false);

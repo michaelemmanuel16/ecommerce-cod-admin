@@ -51,6 +51,19 @@ afterAll(async () => {
 });
 
 describe('login and list', () => {
+  it('a session unseen for more than 7 days (its refresh token is dead) is not listed and is deleted', async () => {
+    const u = await mkUser();
+    const live = await login(u.email);
+    const old = await prismaBase.userSession.create({
+      data: { tenantId: pair.a.id, userId: u.id, tokenHash: `old-${SUFFIX}`, deviceLabel: 'Chrome on macOS', ip: '104.16.0.1', lastSeenAt: new Date(Date.now() - 8 * 24 * 3600 * 1000) },
+    });
+    const list = await request(app).get('/api/auth/sessions').set(bearer(live.body.tokens.accessToken));
+    expect(list.status).toBe(200);
+    const ids = (list.body.sessions ?? list.body).map((x: any) => x.id);
+    expect(ids).not.toContain(old.id);
+    expect(await prismaBase.userSession.count({ where: { id: old.id } })).toBe(0);
+  });
+
   it('login on two devices gives two sessions with device label and IP; the list marks this device', async () => {
     const u = await mkUser();
     const d1 = await login(u.email, CHROME_MAC);

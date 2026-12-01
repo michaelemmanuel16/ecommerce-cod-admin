@@ -121,14 +121,14 @@ export function ToolSwitches({ role, editable, onChanged }: ToolSwitchesProps) {
   };
 
   const locked = owner || !editable || busy;
-  const set = new Set(on);
+  const set = new Set(owner ? role.toolCatalog.map((t) => t.key) : on);
   const showConfirm = !role.adminAgent && !role.isSystem && !owner;
   const confirm: ConfirmControls | undefined = showConfirm
     ? { free: new Set(free), lockedKeys: new Set(role.confirmLocked), disabled: !editable || busy, onToggle: (k) => void toggleConfirm(k) }
     : undefined;
   return (
     <>
-      <h4><span>Allowed tools</span><span>{on.length} of {role.toolTotal} on</span></h4>
+      <h4><span>Allowed tools</span><span>{set.size} of {role.toolTotal} on</span></h4>
       <Group label="Read" icon={Eye} tools={role.toolCatalog.filter((t) => t.kind === 'read')} on={set} locked={locked} onFlip={(k) => void flip(k)} />
       <Group label="Write" icon={Pencil} tools={role.toolCatalog.filter((t) => t.kind === 'write')} on={set} locked={locked} onFlip={(k) => void flip(k)} confirm={confirm} />
       {error && <p className="err" role="alert">{error}</p>}

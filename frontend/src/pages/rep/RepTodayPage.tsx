@@ -3,6 +3,7 @@ import clsx from 'clsx';
 import { repService, type TodayStats, type RewardProgressResult, type RewardTierConfig } from '../../services/rep.service';
 import { useAuthStore } from '../../stores/authStore';
 import { useConfigStore } from '../../stores/configStore';
+import { usePermissions } from '../../hooks/usePermissions';
 import { formatCurrency } from '../../utils/format';
 import { RepPageFrame, RepLoadState } from './RepPageFrame';
 
@@ -18,6 +19,7 @@ const MONTH_FORMATTER = new Intl.DateTimeFormat('en-GB', {
 export const RepTodayPage: React.FC = () => {
   const user = useAuthStore((s) => s.user);
   const storeCurrency = useConfigStore((s) => s.currency);
+  const { can } = usePermissions();
 
   const [todayData, setTodayData] = useState<TodayStats | null>(null);
   const [rewardData, setRewardData] = useState<RewardProgressResult | null>(null);
@@ -74,7 +76,7 @@ export const RepTodayPage: React.FC = () => {
       <RepPageFrame
         className="rep-today-view"
         testId="rep-today-page"
-        title={`Hi, ${user?.firstName || 'there'}`}
+        title={`Hi, ${user?.displayName?.trim() || user?.firstName || 'there'}`}
         subtitle={`${todayLabel} · Your confirmations and your pay, in one place.`}
       >
         <RepLoadState
@@ -93,7 +95,7 @@ export const RepTodayPage: React.FC = () => {
     <RepPageFrame
       className="rep-today-view"
       testId="rep-today-page"
-      title={`Hi, ${user?.firstName || 'there'}`}
+      title={`Hi, ${user?.displayName?.trim() || user?.firstName || 'there'}`}
       subtitle={`${todayLabel} · Your confirmations and your pay, in one place.`}
     >
       <div className="today">
@@ -236,7 +238,7 @@ export const RepTodayPage: React.FC = () => {
           <div className="s">
             {todayData?.timeToFirstCall?.operatingHoursSet
               ? `Median, ${monthName}`
-              : 'Set operating hours in Settings'}
+              : can('settings', 'view') ? 'Set operating hours in Settings' : 'Operating hours are not set yet'}
           </div>
         </div>
       </div>

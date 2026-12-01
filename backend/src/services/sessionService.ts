@@ -7,6 +7,7 @@ import { AppError } from '../middleware/errorHandler';
 import { runInTenantOf } from '../utils/tenantContext';
 import * as Money from '../utils/money';
 import { getUserPermissions } from './permissionService';
+import logger from '../utils/logger';
 import type { User } from '@prisma/client';
 
 /**
@@ -38,6 +39,22 @@ export const requestMeta = (req: { ip?: string; get?(name: string): string | und
 });
 
 const claims = (user: SessionUser) => ({ id: user.id, email: user.email, role: user.role, tenantId: user.tenantId ?? null });
+
+/** A refresh token lives 7 days from its last rotation (jwt.ts), so a session unseen for longer can never refresh again. */
+export const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** Deletes the user's sessions that can no longer refresh. They are dead rows: Security would list them as signed-in devices. */
+const pruneExpired = (userId: number) =>
+  prisma.userSession.deleteMany({ where: { userId, lastSeenAt: { lt: new Date(Date.now() - SESSION_TTL_MS) } } });
+
+/** Housekeeping only: a failed prune is logged and never blocks sign-in or the session list. */
+const pruneExpiredSafe = async (userId: number): Promise<void> => {
+  try {
+    await pruneExpired(userId);
+  } catch (err) {
+    logger.warn('Session prune failed', { userId, error: err instanceof Error ? err.message : String(err) });
+  }
+};
 
 export const sessionService = {
   /**
@@ -85,6 +102,7 @@ export const sessionService = {
    * the access token carries the session id (`sid`).
    */
   async start(user: SessionUser & { tenantId: string }, meta: RequestMeta) {
+    await pruneExpiredSafe(user.id);
     const refreshToken = generateRefreshToken(claims(user));
     const session = await prisma.userSession.create({
       data: {
@@ -119,6 +137,7 @@ export const sessionService = {
   },
 
   async list(userId: number, currentSessionId?: number) {
+    await pruneExpiredSafe(userId);
     const rows = await prisma.userSession.findMany({
       where: { userId },
       orderBy: [{ lastSeenAt: 'desc' }, { id: 'desc' }],

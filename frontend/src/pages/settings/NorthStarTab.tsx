@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { Gift, Pencil } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Gift } from 'lucide-react';
 import { Button, Card, useToast } from '../../components/ui-v2';
 import { todayYmd } from '../../utils/format';
 import { compactMoney } from '../dashboard/format';
@@ -10,13 +10,14 @@ import { PAST_MONTHS_NOTE, quarterChanges } from '../northStar/model';
 import { useNorthStarDraft } from '../northStar/useNorthStarDraft';
 
 /**
- * Settings, North Star and targets (M6-T17, F-1112, F-1114): the inputs of the North Star, the split with its months, the drivers and
- * the calculator tiles. Everyone who may see Targets sees it; the Owner edits. A save shows what it will change first. It shows no
- * reward tiers: one line sends the person to Rewards (S1).
+ * Settings, North Star and targets (M6-T17, F-1112, F-1114).
+ * This is the one place the North Star is edited. Targets and the dashboard read what is saved here.
+ * It holds the inputs of the North Star, the split with its months, the drivers and the calculator tiles.
+ * Everyone who may see Targets sees it; the Owner edits. A save shows what it will change first.
+ * It shows no reward tiers: one line sends the person to Rewards (S1).
  */
 export function NorthStarTab({ editable }: { editable: boolean }) {
   const say = useToast();
-  const navigate = useNavigate();
   const draft = useNorthStarDraft(Number(todayYmd().slice(0, 4)));
   const [confirming, setConfirming] = useState(false);
   const [tried, setTried] = useState(false);
@@ -47,15 +48,17 @@ export function NorthStarTab({ editable }: { editable: boolean }) {
 
   return (
     <>
-      <Card
-        title="North Star & targets"
-        aside={editable && <Button onClick={() => navigate('/onboarding?step=3')}><Pencil aria-hidden="true" />Edit in setup</Button>}
-      >
+      <Card title="North Star & targets">
         <div style={{ padding: '14px 20px 20px' }}>
           {draft.loadError && <p className="nsgap" role="alert">{draft.loadError}</p>}
           {!draft.loaded && !draft.loadError && <p>Loading your North Star...</p>}
           {draft.loaded && (
             <>
+              {!draft.saved?.northStar && (
+                <p className="setnote" role="status">
+                  {editable ? 'No North Star is saved yet. The figures below are suggestions. Save to set your North Star.' : 'No North Star is saved yet. The owner sets it.'}
+                </p>
+              )}
               {!editable && <p className="setnote">You can view this section but not change it. The owner edits the North Star.</p>}
               <NorthStarFields draft={draft} editable={editable} tiles="four" />
               {editable && tried && draft.problems.length > 0 && (

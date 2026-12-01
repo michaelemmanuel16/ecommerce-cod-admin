@@ -23,7 +23,7 @@ interface Pending { id: number; title: string; text: string; /** What to ask aga
 /**
  * The Targets page (M6-T15, F-1100 to F-1103), built from docs/mockups/v2/index.html#targets: the North Star with its quarters and
  * months, then the targets by role of the chosen month (this month at first; a month cell of the tree changes it). Each block asks on its
- * own, so a failing reward read never blanks the tree. "Edit North Star" (Owner) opens the setup wizard at step 3.
+ * own, so a failing reward read never blanks the tree. "Edit North Star" (Owner) opens Settings, North Star & targets.
  */
 export function Targets() {
   useV2Page();
@@ -125,7 +125,7 @@ export function Targets() {
         </div>
         {(canEdit || isSuperAdmin) && (
           <div className="tg-head-actions">
-            {isSuperAdmin && <Button onClick={() => navigate('/onboarding?step=3')}><Pencil />Edit North Star</Button>}
+            {isSuperAdmin && <Button onClick={() => navigate('/settings?tab=north-star')}><Pencil />Edit North Star</Button>}
             {canEdit && <Button variant="primary" onClick={() => setDialog({ initial: blank(), editing: false })}><Plus />Add target</Button>}
           </div>
         )}

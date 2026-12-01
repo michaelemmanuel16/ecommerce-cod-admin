@@ -169,8 +169,8 @@ export async function updateFinding(requester: Requester, id: number, change: Fi
         event: 'finding_assigned',
         recipients: [change.assigneeId!],
         actorId: requester.id,
-        title: 'Finding assigned to you',
-        message: `A ${finding.type.replace(/_/g, ' ')} Finding was assigned to you.`,
+        title: 'A check was assigned to you',
+        message: `A ${finding.type.replace(/_/g, ' ')} check was assigned to you. Open Finance, then Findings.`,
         data: { findingId: id, type: finding.type },
       });
     } catch (error) {

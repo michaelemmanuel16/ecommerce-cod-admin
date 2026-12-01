@@ -21,7 +21,7 @@ export function NorthStarCard({ tree, selected, onSelect }: Props) {
   if (!ns) {
     return (
       <Card title="North Star">
-        <EmptyState title="No North Star yet" text="The Owner sets the yearly revenue target in setup. Quarters and months follow from it." />
+        <EmptyState title="No North Star yet" text="The Owner sets the yearly revenue target in Settings, North Star & targets. Quarters and months follow from it." />
       </Card>
     );
   }

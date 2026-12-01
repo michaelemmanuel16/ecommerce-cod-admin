@@ -42,7 +42,7 @@ import {
   DEFAULT_QUEUE_WAIT_ALERT_MINUTES,
 } from './kpi/workingTime';
 import { getStoreTimeZone } from './kpi/dates';
-import { normalizeInternationalPhone } from '../utils/phone';
+import { normalizeInternationalPhone, normalizePhone } from '../utils/phone';
 import { isValidTimeZone } from '../utils/timeZone';
 import { defaultRolePermissions } from '../config/defaultRolePermissions';
 
@@ -179,6 +179,10 @@ export const adminService = {
     // tenantSlug travels with the config so the admin UI can render the
     // per-tenant Paystack webhook URL without an extra round-trip.
     result.tenantSlug = tenantSlug;
+    // A row saved before the business name was set reads as the tenant's own name, so the form never opens empty.
+    if (!String(result.businessName ?? '').trim() && tenantId) {
+      result.businessName = (await prisma.tenant.findUnique({ where: { id: tenantId }, select: { name: true } }))?.name ?? null;
+    }
     // The store currency lives on the tenant (M1-T31), not in SystemConfig.
     result.currency = await getCurrency();
     return result;
@@ -346,10 +350,24 @@ export const adminService = {
       throw new AppError('Paystack keys are saved in Connections, not in Settings', 400, 'PAYSTACK_USE_CONNECTIONS');
     }
 
-    // Business details (M3-T25, F-1230): the support WhatsApp is an international number, the time zone an IANA name.
+    // The business name shows in the sidebar and on customer messages: it cannot be saved blank.
+    if (data.businessName !== undefined) {
+      const name = String(data.businessName ?? '').trim();
+      if (!name) throw new AppError('Business name is required', 400, 'BUSINESS_NAME_REQUIRED');
+      data.businessName = name;
+    }
+
+    // Business details (M3-T25, F-1230): the business phone and the support WhatsApp are stored the way Profile stores a phone:
+    // a Ghana or Nigeria number (local or international) as +233... / +234..., any other country only in international form.
+    const storedPhone = (value: string) => normalizePhone(value) ?? normalizeInternationalPhone(value);
+    if (data.businessPhone) {
+      const phone = storedPhone(data.businessPhone);
+      if (!phone) throw new AppError('Business phone must be a valid number, for example 024 555 0103 or +233245550103', 400, 'INVALID_PHONE');
+      data.businessPhone = phone;
+    }
     if (data.supportWhatsapp) {
-      const whatsapp = normalizeInternationalPhone(data.supportWhatsapp);
-      if (!whatsapp) throw new AppError('Support WhatsApp must be an international number, for example +233245550103', 400, 'INVALID_WHATSAPP');
+      const whatsapp = storedPhone(data.supportWhatsapp);
+      if (!whatsapp) throw new AppError('Support WhatsApp must be a valid number, for example 024 555 0103 or +233245550103', 400, 'INVALID_WHATSAPP');
       data.supportWhatsapp = whatsapp;
     }
     if (data.timeZone !== undefined && !isValidTimeZone(data.timeZone)) {

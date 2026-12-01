@@ -16,6 +16,8 @@ export interface StaffRow {
   name: string;
   firstName: string;
   lastName: string;
+  /** What the person chose to be called (Profile); the list shows it when set. */
+  displayName?: string | null;
   email: string;
   phoneNumber: string | null;
   kind: StaffKind;

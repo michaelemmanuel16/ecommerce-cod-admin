@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 import { API_URL, handleSessionExpired, refreshAccessToken } from './tokenRefresh';
 import { normalizeMoney } from '../utils/money';
 import { isPreviewMode } from '../stores/previewStore';
+import { TOO_MANY_REQUESTS, markRateLimited } from './rateLimitNotice';
 
 // Request cache (5 second TTL)
 const requestCache = new Map<string, { data: any; timestamp: number }>();
@@ -176,6 +177,13 @@ apiClient.interceptors.response.use(
         // Keep the user signed in; the next request tries the refresh again.
         return Promise.reject(refreshError);
       }
+    }
+
+    // A 429 is the server asking for a pause, not a failure: one fixed message, and a note for the blocks that fail because of it.
+    if (error.response?.status === 429) {
+      markRateLimited();
+      if (!error.config?.quiet) toast.error(TOO_MANY_REQUESTS, { id: 'rate-limited' });
+      return Promise.reject(error);
     }
 
     // Show error toast for non-401 errors

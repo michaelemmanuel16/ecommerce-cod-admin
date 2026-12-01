@@ -8,12 +8,15 @@ interface ConfigState {
     isLoading: boolean;
     /** True once the first fetch has finished (answer or error). The shell shows a skeleton until then, because the money formatter falls back to USD. */
     loaded: boolean;
-    fetchConfig: (formSlug?: string) => Promise<void>;
+    fetchConfig: (formSlug?: string, retries?: number) => Promise<void>;
     /** Back to the defaults. Sign out calls it, so the next person never sees the last store's name or currency. */
     reset: () => void;
 }
 
-export const useConfigStore = create<ConfigState>((set) => ({
+const RETRY_MS = 3000;
+const MAX_RETRIES = 5;
+
+export const useConfigStore = create<ConfigState>((set, get) => ({
     businessName: 'COD Admin',
     currency: 'USD',
     isLoading: false,
@@ -21,7 +24,7 @@ export const useConfigStore = create<ConfigState>((set) => ({
 
     reset: () => set({ businessName: 'COD Admin', currency: 'USD', isLoading: false, loaded: false }),
 
-    fetchConfig: async (formSlug) => {
+    fetchConfig: async (formSlug, retries = 0) => {
         set({ isLoading: true });
         try {
             // Signed in: the tenant-scoped config, so the dashboard shows THIS tenant's
@@ -43,6 +46,13 @@ export const useConfigStore = create<ConfigState>((set) => ({
             });
         } catch (error) {
             console.error('Failed to fetch config:', error);
+            // A 429 is a pause, not an answer: keep the name and currency already here, and when there are none yet
+            // ask again shortly instead of settling on "COD Admin" and a dollar sign.
+            if ((error as { response?: { status?: number } })?.response?.status === 429 && !get().loaded && retries < MAX_RETRIES) {
+                set({ isLoading: false });
+                setTimeout(() => { void get().fetchConfig(formSlug, retries + 1); }, RETRY_MS);
+                return;
+            }
             set({ isLoading: false, loaded: true });
         }
     },

@@ -2,6 +2,9 @@
 
 export const personName = (u: { firstName: string; lastName: string }): string => `${u.firstName} ${u.lastName}`.trim();
 
+/** What to call the signed-in user: the display name from Profile, else the first and last name. */
+export const accountName = (u: { firstName: string; lastName: string; displayName?: string | null }): string => u.displayName?.trim() || personName(u);
+
 /** First and last name initials: "Ama Kofi Mensah" -> "AM", "Ama" -> "A". */
 export const initials = (name: string): string => {
   const words = name.split(/\s+/).filter(Boolean);

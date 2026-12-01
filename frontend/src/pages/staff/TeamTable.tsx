@@ -20,9 +20,9 @@ export function TeamTable({ rows, company, currency, can, onAction }: TeamTableP
       key: 'name', header: 'Name',
       render: (p) => (
         <div className="who">
-          <div className={avatarClass(p.kind === 'company' ? 'company' : 'person', p.id)} aria-hidden="true">{initials(p.name)}</div>
+          <div className={avatarClass(p.kind === 'company' ? 'company' : 'person', p.id)} aria-hidden="true">{initials(p.displayName?.trim() || p.name)}</div>
           <div>
-            <b>{p.name}</b>
+            <b>{p.displayName?.trim() || p.name}</b>
             <small>{contactOf(p)}</small>
           </div>
         </div>

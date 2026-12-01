@@ -236,7 +236,7 @@ describe('Targets page: Edit North Star', () => {
     isSuperAdmin = true;
     renderPage();
     await userEvent.click(await screen.findByRole('button', { name: /Edit North Star/ }));
-    expect(navigated).toHaveBeenCalledWith('/onboarding?step=3');
+    expect(navigated).toHaveBeenCalledWith('/settings?tab=north-star');
   });
 
   it('is not shown to an admin', async () => {

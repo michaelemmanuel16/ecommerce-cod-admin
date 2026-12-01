@@ -265,7 +265,7 @@ export const Onboarding: React.FC = () => {
         <div className="card wiz">
           <nav className="steps" aria-label="Setup steps">
             <div className="brand"><div className="logo"><Zap aria-hidden="true" /></div><b>Set up</b></div>
-            <p className="hi">Welcome, {user?.firstName}</p>
+            <p className="hi">Welcome, {user?.displayName?.trim() || user?.firstName}</p>
             {RAIL.map((s) => {
               const done = s.n === 1 ? stepDone(1) : s.n === 2 ? partnerHandled : s.n === 6 ? !!status?.northStar.done : northStarOpen && s.n < savedStep;
               const mark = done ? <Check aria-hidden="true" /> : s.n;

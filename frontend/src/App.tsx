@@ -322,6 +322,8 @@ function App() {
             {/* The chat is a panel now: old Conversations links land on the Inbox. */}
             <Route path="conversations/*" element={<Navigate to="/rep/inbox" replace />} />
             <Route path="call/:orderId" element={<Suspense fallback={<Loading />}><RepCallPage /></Suspense>} />
+            {/* A rep has no Settings menu item; Profile and Security open here (same page, only the sections a rep may see). */}
+            <Route path="account" element={<Suspense fallback={<Loading />}><ToastProvider><div className="v2"><Settings /></div></ToastProvider></Suspense>} />
           </Route>
 
           {/* Desktop routes */}
@@ -342,6 +344,8 @@ function App() {
             <Route path="analytics" element={<Navigate to="/reports" replace />} />
             {/* The old Webhooks page is the Webhooks tab of Connections (M9-T45). Outside the guard so the redirect always runs. */}
             <Route path="webhooks" element={<WebhooksRedirect />} />
+            {/* Profile and Security for a person whose menu has no Settings item (manager, finance clerk, stock keeper). */}
+            <Route path="account" element={<Suspense fallback={<Loading />}><Settings /></Suspense>} />
             {/* Every page below needs its menu item (F-102); platform pages use PlatformGuard instead. */}
             <Route element={<AccessGate />}>
             <Route index element={<DashboardIndex />} />

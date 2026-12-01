@@ -9,7 +9,7 @@ import { useConfigStore } from '../../stores/configStore';
 import { useShellStore } from '../../stores/shellStore';
 import { useInboxStore } from '../../stores/inboxStore';
 import { getCurrencySymbol } from '../../utils/countries';
-import { initials, personName } from '../../utils/people';
+import { accountName, initials } from '../../utils/people';
 import { Skeleton } from '../ui-v2';
 import { PLATFORM_GROUP, isActive, visibleGroups, type NavGroup, type NavItem } from './navModel';
 
@@ -45,7 +45,7 @@ export function Sidebar({ collapsed, onToggleCollapsed, mobileOpen, onNavigate }
   }, [user, menu, permissions]);
 
   const country = useMemo(() => countryOf(currency), [currency]);
-  const fullName = user ? personName(user) : '';
+  const fullName = user ? accountName(user) : '';
   const roleNames = roles?.map((r) => r.name).join(' · ') ?? '';
 
   const link = (item: NavItem) => {
@@ -115,7 +115,7 @@ export function Sidebar({ collapsed, onToggleCollapsed, mobileOpen, onNavigate }
         <div className="row">
           <div className="avatar">{initials(fullName)}</div>
           <div className="txt">
-            <b>{user?.firstName}</b>
+            <b>{user?.displayName?.trim() || user?.firstName}</b>
             <div className="lv">{roleNames}</div>
           </div>
         </div>

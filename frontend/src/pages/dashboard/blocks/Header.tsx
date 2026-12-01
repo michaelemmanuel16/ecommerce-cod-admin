@@ -16,7 +16,7 @@ interface HeaderProps {
 }
 
 export function PageHeader({ header, loading, range, onRange, onRefresh, refreshing }: HeaderProps) {
-  const firstName = useAuthStore((s) => s.user?.firstName);
+  const firstName = useAuthStore((s) => s.user?.displayName?.trim() || s.user?.firstName);
   const title = header ? `Good ${header.greeting}${firstName ? `, ${firstName}` : ''}` : 'Dashboard';
   return (
     <div className="head">
