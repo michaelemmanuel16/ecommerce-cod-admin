@@ -9,6 +9,7 @@ import { AssignButton, ResizeHandle } from './ColumnParts';
 import { COLUMN_LABELS } from './labels';
 import { StatusCell, UnpaidTag } from './StatusCell';
 import { FIXED_COLUMNS, type ColumnId } from './useColumnPrefs';
+import type { DateBasis } from './urlState';
 
 export type SortField = 'id' | 'customer' | 'totalAmount' | 'createdAt';
 export interface SortState {
@@ -30,6 +31,8 @@ export interface ColumnContext {
   onAssign?: (row: OrderListRow, trigger: HTMLElement) => void;
   /** The status tag of a row opens its move menu. Absent: the tag is plain. */
   renderStatus?: (row: OrderListRow) => ReactNode;
+  /** The Date column follows the date basis: the order date, or the day the order was delivered, returned or failed. */
+  basis?: DateBasis;
   /** The Unpaid by agent view: the status tag gets a line "Unpaid N days, pays in M" (F-309). It replaces the move menu there. */
   unpaidView?: boolean;
 }
@@ -42,7 +45,8 @@ export function buildColumns(ctx: ColumnContext): Column<OrderListRow>[] {
   const someOn = !allOn && ctx.rows.some((r) => ctx.selected.has(r.id));
 
   const head = (id: ColumnId, label: ReactNode = COLUMN_LABELS[id]): ReactNode => {
-    const field = SORT_OF[id];
+    // the server sorts by order date only, so the Date column is not sortable under the delivery basis
+    const field = id === 'date' && ctx.basis && ctx.basis !== 'created' ? undefined : SORT_OF[id];
     const active = field !== undefined && ctx.sort?.by === field;
     return (
       <>
@@ -123,7 +127,11 @@ export function buildColumns(ctx: ColumnContext): Column<OrderListRow>[] {
         ),
     }],
     ['amount', { key: 'amount', header: head('amount'), right: true, render: (r) => <b className="num">{formatCurrency(r.totalAmount)}</b> }],
-    ['date', { key: 'date', header: head('date'), render: (r) => <span className="mut">{shortDate(r.createdAt)}</span> }],
+    ['date', {
+      key: 'date',
+      header: head('date', ctx.basis && ctx.basis !== 'created' ? (ctx.basis === 'closed' ? 'Closed date' : 'Delivery date') : COLUMN_LABELS.date),
+      render: (r) => <span className="mut">{shortDate(ctx.basis && ctx.basis !== 'created' ? r.closedAt ?? r.createdAt : r.createdAt)}</span>,
+    }],
   ];
   if (ctx.onAssign) {
     const onAssign = ctx.onAssign;

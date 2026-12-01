@@ -117,10 +117,11 @@ describe('GET /api/orders/counts', () => {
     expect((await counts(tokens.logiswift)).body.all).toBe(590);
   });
 
-  it('counts on the delivery date basis are delivered orders only', async () => {
+  it('counts on the delivery date basis are closed orders: delivered, failed and returned only', async () => {
     const res = await counts(tokens.admin, { dateBasis: 'delivery' });
-    expect(res.body.all).toBe(res.body.byStatus.delivered);
-    expect(res.body.byStatus.delivered).toBeGreaterThan(0);
+    const { delivered, failed_delivery, returned } = res.body.byStatus;
+    expect(res.body.all).toBe(delivered + failed_delivery + returned);
+    expect(delivered).toBeGreaterThan(0);
   });
 });
 
@@ -158,18 +159,21 @@ describe('GET /api/orders', () => {
     expect(res.body.orders.every((o: any) => o.deliveryAgent.id === userIds.logiswift)).toBe(true);
   });
 
-  it('delivery date basis returns only delivered orders', async () => {
+  it('delivery date basis returns closed orders, each with the date that closed it', async () => {
     const res = await list(tokens.admin, { dateBasis: 'delivery' });
-    expect(res.body.pagination.total).toBe(376);
-    expect(res.body.orders.every((o: any) => o.status === 'delivered' && o.deliveryDate)).toBe(true);
+    expect(res.body.pagination.total).toBeGreaterThanOrEqual(376);
+    expect(res.body.orders.every((o: any) => ['delivered', 'failed_delivery', 'returned'].includes(o.status) && o.closedAt)).toBe(true);
+    const delivered = (await list(tokens.admin, { dateBasis: 'delivery', status: 'delivered' })).body;
+    expect(delivered.pagination.total).toBe(376);
+    expect(delivered.orders.every((o: any) => o.closedAt === o.deliveryDate)).toBe(true);
     // Order date basis, same range: every status
     expect((await list(tokens.admin)).body.pagination.total).toBe(1445);
   });
 
-  it('a single day on the delivery basis holds only orders delivered that day', async () => {
+  it('a single day on the delivery basis holds only orders closed that day', async () => {
     const res = await list(tokens.admin, { dateBasis: 'delivery', startDate: '2026-10-05', endDate: '2026-10-05' });
     expect(res.body.orders.length).toBeGreaterThan(0);
-    expect(res.body.orders.every((o: any) => o.deliveryDate.startsWith('2026-10-05'))).toBe(true);
+    expect(res.body.orders.every((o: any) => o.closedAt.startsWith('2026-10-05'))).toBe(true);
   });
 
   it('start date after end date is 400 with the message', async () => {

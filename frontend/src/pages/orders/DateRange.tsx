@@ -11,7 +11,7 @@ interface DateRangeProps {
   onBasis?: (basis: DateBasis) => void;
 }
 
-const PRESETS: Array<Exclude<RangePreset, 'custom'>> = ['today', 'yesterday', 'last7', 'month', 'lastMonth'];
+const PRESETS: Array<Exclude<RangePreset, 'custom'>> = ['today', 'yesterday', 'last7', 'last30', 'month', 'lastMonth', 'all'];
 
 /** F-311: a range button with a menu (Today to Last month, Custom) and the Order date | Delivery date switch. */
 export function DateRange({ range, basis, onRange, onBasis }: DateRangeProps) {

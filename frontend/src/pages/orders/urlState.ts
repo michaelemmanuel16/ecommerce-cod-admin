@@ -7,7 +7,7 @@ import type { SortField, SortState } from './columns';
 
 /** `closed`: failed or returned in the range. Only the Deliveries reasons card sets it; the Orders switch offers the other two. */
 export type DateBasis = 'created' | 'delivery' | 'closed';
-export type RangePreset = 'today' | 'yesterday' | 'last7' | 'month' | 'lastMonth' | 'custom';
+export type RangePreset = 'today' | 'yesterday' | 'last7' | 'last30' | 'month' | 'lastMonth' | 'all' | 'custom';
 
 /** Everything the list view depends on. It lives in the URL, so a copied link opens the same view (F-308, F-310 to F-312). */
 export interface ListView {
@@ -17,7 +17,7 @@ export interface ListView {
   sort: SortState;
   /** Page size from the link. null: the person's saved size. */
   size: number | null;
-  /** YYYY-MM-DD, both or neither. Neither means "This month" (F-311). */
+  /** YYYY-MM-DD, both or neither. Neither means "Last 30 days" (F-311). */
   from: string | null;
   to: string | null;
   basis: DateBasis;
@@ -116,6 +116,9 @@ export function writeView(view: ListView): URLSearchParams {
 const iso = (d: Date): string => d.toISOString().slice(0, 10);
 const utc = (y: number, m: number, d: number): Date => new Date(Date.UTC(y, m, d));
 
+/** "All time": a range wider than any order. It is a fixed pair, so a copied link keeps meaning every order. */
+const ALL_TIME = { from: '2000-01-01', to: '2099-12-31' };
+
 export function presetRange(preset: Exclude<RangePreset, 'custom'>, now: Date = new Date()): { from: string; to: string } {
   const y = now.getUTCFullYear();
   const m = now.getUTCMonth();
@@ -124,22 +127,24 @@ export function presetRange(preset: Exclude<RangePreset, 'custom'>, now: Date = 
     case 'today': return { from: iso(today), to: iso(today) };
     case 'yesterday': return { from: iso(new Date(+today - DAY)), to: iso(new Date(+today - DAY)) };
     case 'last7': return { from: iso(new Date(+today - 6 * DAY)), to: iso(today) };
+    case 'last30': return { from: iso(new Date(+today - 29 * DAY)), to: iso(today) };
     case 'month': return { from: iso(utc(y, m, 1)), to: iso(utc(y, m + 1, 0)) };
     case 'lastMonth': return { from: iso(utc(y, m - 1, 1)), to: iso(utc(y, m, 0)) };
+    case 'all': return ALL_TIME;
   }
 }
 
 export const PRESET_LABELS: Record<RangePreset, string> = {
-  today: 'Today', yesterday: 'Yesterday', last7: 'Last 7 days', month: 'This month', lastMonth: 'Last month', custom: 'Custom',
+  today: 'Today', yesterday: 'Yesterday', last7: 'Last 7 days', last30: 'Last 30 days', month: 'This month', lastMonth: 'Last month', all: 'All time', custom: 'Custom',
 };
 
-/** The range the view shows: the dates in the URL, or this month. */
+/** The range the view shows: the dates in the URL, or the last 30 days. */
 export function rangeOf(view: ListView, now: Date = new Date()): { from: string; to: string } {
-  return view.from && view.to ? { from: view.from, to: view.to } : presetRange('month', now);
+  return view.from && view.to ? { from: view.from, to: view.to } : presetRange('last30', now);
 }
 
 export function presetOf(range: { from: string; to: string }, now: Date = new Date()): RangePreset {
-  const names = ['today', 'yesterday', 'last7', 'month', 'lastMonth'] as const;
+  const names = ['today', 'yesterday', 'last7', 'last30', 'month', 'lastMonth', 'all'] as const;
   return names.find((n) => {
     const r = presetRange(n, now);
     return r.from === range.from && r.to === range.to;
@@ -155,6 +160,8 @@ export function rangePhrase(range: { from: string; to: string }, now: Date = new
     case 'today': return 'today';
     case 'yesterday': return 'yesterday';
     case 'last7': return `${lead} the last 7 days`;
+    case 'last30': return `${lead} the last 30 days`;
+    case 'all': return 'across all time';
     case 'month':
     case 'lastMonth': return `${lead} ${month(range.from)}`;
     default: return range.from === range.to ? `on ${day(range.from)}` : `from ${day(range.from)} to ${day(range.to)}`;

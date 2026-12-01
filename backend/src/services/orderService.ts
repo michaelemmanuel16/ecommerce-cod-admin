@@ -150,6 +150,23 @@ export interface OrderListQuery extends OrderFilters {
 const SEARCH_MAX_LENGTH = 100;
 const SEARCH_MAX_WORDS = 5;
 
+/** Orders closed in a date range, by outcome date: delivered, returned or failed delivery. */
+function closedIn(range: Prisma.DateTimeFilter): Prisma.OrderWhereInput[] {
+  return [{ status: { in: ['delivered', 'digital_delivered'] }, deliveryDate: range }, returnedIn(range), failedIn(range)];
+}
+
+/** The day each of these orders was closed (the Date column on the delivery basis). null for an order that is not closed. */
+async function closedDates(orders: Array<{ id: number; status: OrderStatus; deliveryDate: Date | null; returnedAt: Date | null; updatedAt: Date }>): Promise<Map<number, Date | null>> {
+  const failedIds = orders.filter((o) => o.status === 'failed_delivery').map((o) => o.id);
+  const history = failedIds.length
+    ? await prisma.orderHistory.findMany({ where: { orderId: { in: failedIds }, status: 'failed_delivery' }, select: { orderId: true, createdAt: true }, orderBy: { createdAt: 'asc' } })
+    : [];
+  const failedAt = new Map<number, Date>();
+  // the latest move to failed delivery wins, as in the rate
+  for (const h of history) failedAt.set(h.orderId, h.createdAt);
+  return new Map(orders.map((o) => [o.id, o.status === 'failed_delivery' ? failedAt.get(o.id) ?? o.updatedAt : o.status === 'returned' ? o.returnedAt : o.deliveryDate]));
+}
+
 /** The list `where`: tenant comes from the client extension. `withStatus: false` is the tab counts. */
 function listWhere(filters: OrderFilters, requester: Requester | undefined, withStatus: boolean): Prisma.OrderWhereInput {
   const and: Prisma.OrderWhereInput[] = [orderScope(requester)];
@@ -174,9 +191,10 @@ function listWhere(filters: OrderFilters, requester: Requester | undefined, with
 
   if (filters.startDate || filters.endDate) {
     const range = { ...(filters.startDate && { gte: filters.startDate }), ...(filters.endDate && { lte: filters.endDate }) };
-    // Delivery date is set only by a delivery, so this basis shows delivered orders only (F-311).
+    // delivery: the day an order was closed (delivered, returned or failed). closed: failed or returned only.
+    // Same rules as the delivery success rate (kpi/rates.ts).
     and.push(filters.dateBasis === 'delivery'
-      ? { deliveryDate: range, status: { in: ['delivered', 'digital_delivered'] } }
+      ? { OR: closedIn(range) }
       : filters.dateBasis === 'closed'
         ? { OR: [failedIn(range), returnedIn(range)] }
         : { createdAt: range });
@@ -345,8 +363,10 @@ export class OrderService {
     ]);
 
     const flags = include.includes('flags') ? await orderFlagService.forOrders(orders.map((o) => o.id)) : null;
+    const closed = query.dateBasis === 'delivery' || query.dateBasis === 'closed' ? await closedDates(orders) : null;
     const rows = orders.map((o) => ({
       ...o,
+      ...(closed && { closedAt: closed.get(o.id) ?? null }),
       ...(flags && { flags: flags.get(o.id) ?? [] }),
       ...(include.includes('reminder') && { reminder: null }),
       ...(include.includes('threadCount') && { threadCount: null }),

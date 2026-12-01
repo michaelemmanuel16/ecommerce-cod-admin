@@ -19,6 +19,8 @@ export interface OrderListRow {
   orderType?: 'physical' | 'digital';
   totalAmount: number;
   createdAt: string;
+  /** Only on the delivery date basis: the day the order was delivered, returned or failed. */
+  closedAt?: string | null;
   customer: { id: number; firstName: string; lastName: string; phoneNumber: string; alternatePhone?: string | null };
   /** null when nobody is assigned; also null for a removed user. */
   customerRep: { id: number; firstName: string; lastName: string } | null;

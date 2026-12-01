@@ -166,3 +166,11 @@ export function phoneForms(phone: string): string[] {
   const digits = phone.replace(/\D/g, '');
   return Array.from(new Set([...phoneLookupVariants(phone), ...(digits ? phoneLookupVariants(`+${digits}`) : [])]));
 }
+
+/** F-355: a phone with letters is an error; fewer than 9 digits is too short. Spaces, + and dashes are fine (F-362). */
+export const customerPhoneError = (field: string, v: unknown): string | null => {
+  const text = String(v ?? '');
+  if (/[a-z]/i.test(text)) return `${field} can only have digits, spaces, + and dashes`;
+  if (text.replace(/\D/g, '').length < 9) return `${field} needs at least 9 digits`;
+  return null;
+};

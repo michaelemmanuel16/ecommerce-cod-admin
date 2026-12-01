@@ -90,18 +90,21 @@ export function CustomerModal({ open, onClose, customer, onSaved }: CustomerModa
     if (key === 'phoneNumber') setClash(null);
   };
 
+  // On an edit only a field the person changed is checked: an imported customer can hold a short phone or no town and still be edited.
+  const changed = (key: keyof Fields) => !customer || fields[key] !== fieldsOf(customer)[key];
+
   const check = (): Errors => {
     const e: Errors = {};
-    if (!fields.firstName.trim()) e.firstName = 'First name is required';
-    const phone = phoneProblem('Phone', fields.phoneNumber);
+    if (changed('firstName') && !fields.firstName.trim()) e.firstName = 'First name is required';
+    const phone = changed('phoneNumber') ? phoneProblem('Phone', fields.phoneNumber) : null;
     if (phone) e.phoneNumber = phone;
-    if (fields.alternatePhone.trim()) {
+    if (changed('alternatePhone') && fields.alternatePhone.trim()) {
       const alt = phoneProblem('Alternate phone', fields.alternatePhone);
       if (alt) e.alternatePhone = alt;
     }
-    if (!fields.state) e.state = 'State is required';
-    if (!fields.area.trim()) e.area = 'City/Town is required';
-    if (!fields.address.trim()) e.address = 'Address is required';
+    if (changed('state') && !fields.state) e.state = 'State is required';
+    if (changed('area') && !fields.area.trim()) e.area = 'City/Town is required';
+    if (changed('address') && !fields.address.trim()) e.address = 'Address is required';
     return e;
   };
 
@@ -112,7 +115,7 @@ export function CustomerModal({ open, onClose, customer, onSaved }: CustomerModa
     setSaving(true);
     // On an edit a cleared optional field is sent empty, so it is cleared; on an add it is left out.
     const optional = (v: string) => (v.trim() || (customer ? '' : undefined));
-    const body = {
+    const full = {
       firstName: fields.firstName.trim(),
       lastName: fields.lastName.trim(),
       phoneNumber: fields.phoneNumber.trim(),
@@ -125,6 +128,10 @@ export function CustomerModal({ open, onClose, customer, onSaved }: CustomerModa
       notes: optional(fields.notes),
       ...(reactivate && { reactivate: true }),
     };
+    // An edit sends only what changed, so an unchanged legacy phone or town is not sent again.
+    const body = customer
+      ? (Object.fromEntries(Object.entries(full).filter(([k]) => k === 'reactivate' || changed(k as keyof Fields))) as typeof full)
+      : full;
     try {
       const saved = customer
         ? await customersService.updateCustomer(customer.id, body)
@@ -135,7 +142,7 @@ export function CustomerModal({ open, onClose, customer, onSaved }: CustomerModa
         setClash({ message: `This number belongs to ${name}`, id: saved.id, name, archived: false });
         return;
       }
-      onSaved(personName(body), saved.id);
+      onSaved(personName(full), saved.id);
     } catch (e) {
       setSaving(false);
       const data = axios.isAxiosError(e) ? e.response?.data : undefined;
@@ -170,10 +177,11 @@ export function CustomerModal({ open, onClose, customer, onSaved }: CustomerModa
           void save();
         }}
       >
-        <Input label="First name" value={fields.firstName} onChange={set('firstName')} error={errors.firstName} autoComplete="off" />
-        <Input label="Last name" optional value={fields.lastName} onChange={set('lastName')} autoComplete="off" />
+        <Input id="cm-first-name" label="First name" value={fields.firstName} onChange={set('firstName')} error={errors.firstName} autoComplete="off" />
+        <Input id="cm-last-name" label="Last name" optional value={fields.lastName} onChange={set('lastName')} autoComplete="off" />
         <div>
           <Input
+            id="cm-phone"
             label="Phone"
             type="tel"
             placeholder="024 555 0100"
@@ -193,12 +201,13 @@ export function CustomerModal({ open, onClose, customer, onSaved }: CustomerModa
             </p>
           )}
         </div>
-        <Input label="Alternate phone" optional type="tel" value={fields.alternatePhone} onChange={set('alternatePhone')} error={errors.alternatePhone} autoComplete="off" />
-        <Select label="State" value={fields.state} onChange={set('state')} error={errors.state}>
+        <Input id="cm-alt-phone" label="Alternate phone" optional type="tel" value={fields.alternatePhone} onChange={set('alternatePhone')} error={errors.alternatePhone} autoComplete="off" />
+        <Select id="cm-state" label="State" value={fields.state} onChange={set('state')} error={errors.state}>
           <option value="">Choose a state</option>
           {(fields.state && !regions.includes(fields.state) ? [...regions, fields.state] : regions).map((r) => <option key={r} value={r}>{r}</option>)}
         </Select>
         <TownSelect
+          id="cm-area"
           state={fields.state}
           value={fields.area}
           onChange={(v) => set('area')({ target: { value: v } })}
@@ -207,14 +216,14 @@ export function CustomerModal({ open, onClose, customer, onSaved }: CustomerModa
           error={errors.area}
           typedClassName="span2"
         />
-        <Input className="span2" label="Email" optional type="email" value={fields.email} onChange={set('email')} autoComplete="off" />
-        <Input className="span2" label="Street address" value={fields.address} onChange={set('address')} error={errors.address} autoComplete="off" />
-        <Input className="span2" label="Nearest landmark" optional placeholder="e.g. Opposite Kasoa Total station" value={fields.landmark} onChange={set('landmark')} autoComplete="off" />
+        <Input id="cm-email" className="span2" label="Email" optional type="email" value={fields.email} onChange={set('email')} autoComplete="off" />
+        <Input id="cm-address" className="span2" label="Street address" value={fields.address} onChange={set('address')} error={errors.address} autoComplete="off" />
+        <Input id="cm-landmark" className="span2" label="Nearest landmark" optional placeholder="e.g. Opposite Kasoa Total station" value={fields.landmark} onChange={set('landmark')} autoComplete="off" />
         <div className="fl span2">
           <label htmlFor="cm-notes">
             Internal notes <span className="opt">(optional)</span>
           </label>
-          <textarea id="cm-notes" rows={3} value={fields.notes} onChange={set('notes')} />
+          <textarea id="cm-notes" aria-label="Internal notes" rows={3} value={fields.notes} onChange={set('notes')} />
         </div>
         <button type="submit" hidden />
       </form>

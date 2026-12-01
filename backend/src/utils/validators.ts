@@ -1,4 +1,5 @@
 import { canSeeCost } from './costAccess';
+import { customerPhoneError } from './phone';
 import { body, param, query, ValidationChain } from 'express-validator';
 import { DeclineReason, FailureReason, OrderStatus } from '@prisma/client';
 import { ORDER_FLAG_CODES } from '../services/orderFlagService';
@@ -63,9 +64,8 @@ export const loginValidation: ValidationChain[] = [
 
 /** F-355: a phone with letters is an error; fewer than 9 digits is too short. Spaces, + and dashes are fine (F-362). */
 const customerPhone = (field: string) => (v: unknown) => {
-  const text = String(v ?? '');
-  if (/[a-z]/i.test(text)) throw new Error(`${field} can only have digits, spaces, + and dashes`);
-  if (text.replace(/\D/g, '').length < 9) throw new Error(`${field} needs at least 9 digits`);
+  const error = customerPhoneError(field, v);
+  if (error) throw new Error(error);
   return true;
 };
 
@@ -79,10 +79,8 @@ export const createCustomerValidation: ValidationChain[] = [
   body('area').notEmpty()
 ];
 
-export const updateCustomerValidation: ValidationChain[] = [
-  body('phoneNumber').optional().custom(customerPhone('Phone number')),
-  body('alternatePhone').optional({ values: 'falsy' }).custom(customerPhone('Alternate phone')),
-];
+/** The phone rules for an edit run in customerService.updateCustomer, and only for a phone that changed: an imported customer keeps a legacy short phone. */
+export const updateCustomerValidation: ValidationChain[] = [];
 
 export const codOverrideValidation: ValidationChain[] = [
   param('id').isInt({ min: 1 }).withMessage('Invalid customer ID').toInt(),
