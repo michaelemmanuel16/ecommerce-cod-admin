@@ -2,7 +2,7 @@ import { TrendingDown, TrendingUp } from 'lucide-react';
 import { Card, Tag } from '../../../components/ui-v2';
 import type { ProfitByProduct } from '../../../services/financeReports.service';
 import { parseMoney } from '../../../utils/money';
-import { rangeLabel } from '../../reports/format';
+import { periodHeading, rangeLabel } from '../../reports/format';
 import { profitHeadline } from './copy';
 import { cost, lossClass, marginTone, money, monthOf, pct } from './format';
 import { Part } from './Part';
@@ -49,6 +49,10 @@ export function ProfitByProductCard({ block }: { block: FinanceBlock<ProfitByPro
               <div className="tablewrap">
                 <table className="dt" aria-label="Profit by product">
                   <thead>
+                    <tr>
+                      <th />
+                      <th className="r" colSpan={7}>{periodHeading(p.from, p.to)}<small>{rangeLabel(p.from, p.to)}, by delivery date</small></th>
+                    </tr>
                     <tr>
                       <th>Product</th><th className="r">Delivered</th><th className="r">Revenue</th><th className="r">Product cost</th>
                       <th className="r">Fees</th><th className="r">Meta ads</th><th className="r">Profit</th><th className="r">Margin</th>

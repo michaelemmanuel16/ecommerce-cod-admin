@@ -4,7 +4,7 @@ import { Search, ShoppingBag, Sparkles, User, type LucideIcon } from 'lucide-rea
 import clsx from 'clsx';
 import { useAuthStore } from '../../stores/authStore';
 import { usePermissions } from '../../hooks/usePermissions';
-import { useShellStore } from '../../stores/shellStore';
+import { AGENT_NOT_READY, useShellStore } from '../../stores/shellStore';
 import { searchService, type SearchResults } from '../../services/search.service';
 import { formatCurrency, formatPhoneLocal } from '../../utils/format';
 import { formatOrderNumber } from '../../utils/orderNumber';
@@ -157,7 +157,7 @@ function Panel({ pages, menu, actions, onClose }: PanelProps) {
           // The drawer mount point opens; the agent itself arrives in M11, so the person gets a plain message.
           onClose();
           setDrawerOpen(true);
-          say('The agent is not available yet.');
+          say(AGENT_NOT_READY);
         },
       }],
     };

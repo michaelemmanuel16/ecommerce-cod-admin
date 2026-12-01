@@ -148,7 +148,7 @@ describe('delivery on the fixture (F-1053)', () => {
     const res = await get(adminToken, 'delivery');
     expect(res.status).toBe(200);
     const { tiles } = res.body;
-    expect(tiles.deliverySuccessRate).toMatchObject({ value: 48.3, target: 60, tag: 'off_track', basis: 'cohort', delivered: 376, closed: 778 });
+    expect(tiles.deliverySuccessRate).toMatchObject({ value: 48.3, target: 60, tag: 'off_track', basis: 'delivery', delivered: 376, closed: 778 });
     expect(tiles.failed).toMatchObject({ value: 354, previous: null });
     expect(tiles.returned).toMatchObject({ value: 48, previous: null });
     expect(tiles.outForDeliveryNow).toEqual({ value: 148, partners: 5 });
@@ -203,7 +203,7 @@ describe('delivery on the fixture (F-1053)', () => {
   it('compare=previous: failed and returned carry the previous period from the same rates function', async () => {
     const { tiles, compare } = (await get(adminToken, 'delivery', `${RANGE}&compare=previous`)).body;
     expect(compare).toEqual({ from: '2026-09-01', to: '2026-09-17', days: 17 });
-    const prev = await rates(tenantId, startOfDay('2026-09-01', ZONE), endOfDay('2026-09-17', ZONE), { basis: 'cohort' });
+    const prev = await rates(tenantId, startOfDay('2026-09-01', ZONE), endOfDay('2026-09-17', ZONE), { basis: 'delivery' });
     expect(tiles.failed.previous).toBe(prev.deliverySuccessRate.detail!.failed);
     expect(tiles.returned.previous).toBe(prev.deliverySuccessRate.detail!.returned);
     expect(tiles.deliverySuccessRate.previous).toBe(prev.deliverySuccessRate.value);

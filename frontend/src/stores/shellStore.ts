@@ -1,6 +1,9 @@
 import { create } from 'zustand';
 import { navService, type NavCounts } from '../services/nav.service';
 
+/** The agent drawer (M11) is not built yet: both entry points (Ask agent, the palette row) say so in a toast. */
+export const AGENT_NOT_READY = 'The agent is not available yet.';
+
 interface ShellState {
   /** null until the first answer, and after a failed request: the pills hide and the menu still works (F-101). */
   counts: NavCounts | null;

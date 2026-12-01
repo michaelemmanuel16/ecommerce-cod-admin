@@ -61,6 +61,20 @@ describe('Auth Store', () => {
     expect(state.isLoading).toBe(false);
   });
 
+  it('sign-in clears the menu of the last session, so the sidebar waits for /me and never draws a partial list', async () => {
+    useAuthStore.setState({ menu: ['inbox', 'orders'], homeRoute: '/orders', roles: [] as never });
+    vi.mocked(authService.login).mockResolvedValue({
+      user: { id: '1', email: 'm@example.com', firstName: 'M', lastName: 'M', role: 'manager' },
+      tokens: { accessToken: 'a', refreshToken: 'r' },
+      permissions: null,
+    } as never);
+    await useAuthStore.getState().login({ email: 'm@example.com', password: 'x' });
+    const state = useAuthStore.getState();
+    expect(state.menu).toBeNull();
+    expect(state.homeRoute).toBeNull();
+    expect(state.roles).toBeNull();
+  });
+
   it('should handle login error', async () => {
     const mockError = new Error('Invalid credentials');
 

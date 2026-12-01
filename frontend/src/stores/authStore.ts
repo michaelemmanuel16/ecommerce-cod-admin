@@ -52,6 +52,9 @@ export const useAuthStore = create<AuthState>()(
             accessToken: tokens.accessToken,
             refreshToken: tokens.refreshToken,
             permissions: permissions || null,
+            // The menu of the last session must not outlive it: the sidebar waits for /me (refreshPermissions) so it never
+            // draws a partial list from an old menu and the sign-in permissions.
+            menu: null, homeRoute: null, roles: null,
             isAuthenticated: true,
             isLoading: false,
           });
@@ -93,6 +96,7 @@ export const useAuthStore = create<AuthState>()(
             accessToken: tokens.accessToken,
             refreshToken: tokens.refreshToken,
             permissions: null,
+            menu: null, homeRoute: null, roles: null,
             isAuthenticated: true,
             isLoading: false,
           });

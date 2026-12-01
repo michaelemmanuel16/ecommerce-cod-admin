@@ -8,8 +8,9 @@
  *  - Compare (F-1050): when on, the same figures are read for the previous period and each tile and row carries
  *    `previous` and a change. A range that starts on the 1st and stays inside one month compares with the same days of the
  *    month before ("1-17 Oct" against "1-17 Sep", the mockup); any other range with the equal-length period just before it.
- *  - Basis: the three rates are cohort (orders placed in the range, outcome read now). Revenue and delivered orders are
- *    by delivery date. Each block says which in `dateBasis` where the two sit side by side.
+ *  - Basis: the Confirmation rate and the yield are cohort (orders placed in the range, outcome read now). Delivered,
+ *    failed and returned counts and the success rate (Overview and Delivery) are orders closed in the range, by outcome
+ *    date. Revenue and delivered orders are by delivery date. Each block says which in `dateBasis` where the two sit side by side.
  *  - Error isolation: a block that throws becomes `{ error: { code: 'block_failed', errorId } }`, the others still
  *    answer; the raw error stays in the server log.
  *  - Permission trimming: Sales has no cash tiles without `financial:view`.
@@ -407,12 +408,12 @@ export async function salesReport(tenantId: string, r: ReportRange, access: Repo
 export async function deliveryReport(tenantId: string, r: ReportRange, access: ReportAccess = { cash: true }): Promise<ReportBody> {
   const currency = await currencyOfTenant(tenantId);
   const current = once(async () => {
-    const [rt, byDay] = await Promise.all([rates(tenantId, r.from, r.to, { basis: 'cohort' }), deliveredRevenueByDay(tenantId, r.from, r.to)]);
+    const [rt, byDay] = await Promise.all([rates(tenantId, r.from, r.to, { basis: 'delivery' }), deliveredRevenueByDay(tenantId, r.from, r.to)]);
     return { rates: rt, delivered: new Map(byDay.map((d) => [d.date, d.deliveredOrders])) };
   });
   const previous = once(async () => {
     if (!r.previous) return null;
-    const [rt, byDay] = await Promise.all([rates(tenantId, r.previous.from, r.previous.to, { basis: 'cohort' }), deliveredRevenueByDay(tenantId, r.previous.from, r.previous.to)]);
+    const [rt, byDay] = await Promise.all([rates(tenantId, r.previous.from, r.previous.to, { basis: 'delivery' }), deliveredRevenueByDay(tenantId, r.previous.from, r.previous.to)]);
     return { rates: rt, delivered: new Map(byDay.map((d) => [d.date, d.deliveredOrders])) };
   });
   const targets = once(() => targetsOf(tenantId, r));
@@ -432,7 +433,7 @@ export async function deliveryReport(tenantId: string, r: ReportRange, access: R
       currency,
       deliverySuccessRate: {
         ...rateTile(success.value, p ? p.rates.deliverySuccessRate.value : undefined),
-        target: t.successTarget, tag: rateTag(success.value, t.successTarget), basis: 'cohort',
+        target: t.successTarget, tag: rateTag(success.value, t.successTarget), basis: 'delivery',
         delivered: success.detail?.delivered ?? 0, closed: success.detail?.closed ?? 0,
       },
       /** Failed and returned are separate numbers (never "402" alone, section 4 item 30). */

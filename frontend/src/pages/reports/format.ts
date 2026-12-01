@@ -27,6 +27,13 @@ export function rangeLabel(from: string, to: string): string {
   return `${a.day} ${m(a)} ${a.year} to ${b.day} ${m(b)} ${b.year}`;
 }
 
+/** "Nov 2026" for a range inside one month, else the range itself ("28 Sep to 3 Oct 2026"): the heading over a table of one period. */
+export function periodHeading(from: string, to: string): string {
+  const a = parseDay(from);
+  const b = parseDay(to);
+  return a.year === b.year && a.month === b.month ? `${SHORT_MONTH_NAMES[b.month - 1]} ${b.year}` : rangeLabel(from, to);
+}
+
 /** The label under a reason bar: the enum key as words. */
 export function reasonLabel(reason: string): string {
   const words: Record<string, string> = { not_reachable: 'Not reachable', refused: 'Refused', wrong_address: 'Wrong address', rescheduled: 'Rescheduled', other: 'Other', unknown: 'No reason given' };

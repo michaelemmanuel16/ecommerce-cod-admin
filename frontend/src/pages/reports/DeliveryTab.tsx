@@ -46,8 +46,8 @@ export function DeliveryTab({ report, ctl }: { report: DeliveryReport | null; ct
               />
               <Tile
                 icon={<Timer />} tone="violet" value={t.slowestPaysIn ? daysText(t.slowestPaysIn.days) : 'n/a'}
-                label={t.slowestPaysIn ? `${t.slowestPaysIn.name} pays in` : 'Days to pay'}
-                footer={<span>{t.slowestPaysIn ? 'Slowest partner to pay' : 'No payouts yet'}</span>}
+                label={t.slowestPaysIn ? `${t.slowestPaysIn.name} paid in, on average` : 'Days to pay'}
+                footer={<span>{t.slowestPaysIn ? 'Measured on its payouts, slowest partner' : 'No payouts yet'}</span>}
                 delta={snapshotChange(compare)}
               />
             </div>

@@ -177,6 +177,9 @@ export function rangePhrase(range: { from: string; to: string }, now: Date = new
 
 export const sizeOf = (view: ListView, saved: number): number => view.size ?? saved;
 
+const allTimeOnClosingDate = (view: ListView, range: { from: string; to: string }): boolean =>
+  view.basis !== 'created' && range.from === ALL_TIME_FROM && range.to === ALL_TIME_TO;
+
 export function listParams(view: ListView, limit: number, now: Date = new Date()): OrderListParams {
   const status = tabStatuses(view.tab);
   const range = rangeOf(view, now);
@@ -190,7 +193,10 @@ export function listParams(view: ListView, limit: number, now: Date = new Date()
     limit,
     // imported history orders can be older than the range, so a list of ids shows them whatever the dates
     // and the Unpaid by agent view counts every overdue order, so it sends no dates
-    ...(!view.ids && !isViewTab(view.tab) && { startDate: range.from, endDate: range.to, dateBasis: view.basis }),
+    ...(!view.ids && !isViewTab(view.tab) && (allTimeOnClosingDate(view, range)
+      // "All time" on a closing-date basis sends no dates: the server then lists every closed order, one with no closing date too
+      ? { dateBasis: view.basis }
+      : { startDate: range.from, endDate: range.to, dateBasis: view.basis })),
     ...(view.ids && { ids: view.ids.join(',') }),
     ...(view.product !== null && { productId: [view.product] }),
     ...(view.agent !== null && { deliveryAgentId: view.agent }),

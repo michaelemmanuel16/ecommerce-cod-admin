@@ -226,6 +226,12 @@ describe('Sales tab (F-1052, F-1064)', () => {
     expect(within(tiles).queryByText(/GH₵0/)).toBeNull();
   });
 
+  it('the cash tile does not claim a percent of delivered revenue (cash includes earlier periods)', async () => {
+    await openSales();
+    expect(screen.queryByText(/of delivered revenue/)).toBeNull();
+    expect(screen.getByText('Payouts received in these dates, for any delivery date')).toBeInTheDocument();
+  });
+
   it('without financial:view the response has no cash tiles and the page shows two', async () => {
     answer({ sales: (b) => { delete b.tiles.cashReceived; delete b.tiles.cashWithPartners; return b; } });
     await openSales();
@@ -269,7 +275,7 @@ describe('Delivery tab (F-1053, F-1064)', () => {
     expect(within(tiles).getByText('376 of 778 closed, target 60%')).toBeInTheDocument();
     expect(within(tiles).getByText('48%')).toBeInTheDocument();
     expect(within(tiles).getByText('148')).toBeInTheDocument();
-    expect(within(tiles).getByText('Logiswift pays in')).toBeInTheDocument();
+    expect(within(tiles).getByText('Logiswift paid in, on average')).toBeInTheDocument();
     expect(within(tiles).getByText('9.2 days')).toBeInTheDocument();
     expect(within(tiles).queryByText('402')).toBeNull();
     expect(within(tiles).getByText(/41% of failed and returned not reachable/)).toBeInTheDocument();
