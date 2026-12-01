@@ -30,6 +30,9 @@ import { metaCapiService } from '../services/metaCapiService';
 const maskCapiToken = <T extends { metaCapiAccessToken?: string | null }>(form: T): T =>
   ({ ...form, metaCapiAccessToken: form.metaCapiAccessToken ? SECRET_MASK : null });
 
+/** Every form response the editor reads carries whether this server sends tracking events (off on staging and local). */
+const withTracking = <T extends object>(form: T): T & { trackingEnabled: boolean } => ({ ...form, trackingEnabled: trackingEnabled() });
+
 // Builds the Prisma patch for the two CAPI fields from a request body, encrypting
 // a freshly-entered token and skipping the field when the masked sentinel comes
 // back unchanged. Returns only the keys the client actually sent.
@@ -382,7 +385,7 @@ export const getCheckoutForm = async (req: AuthRequest, res: Response): Promise<
       return;
     }
 
-    res.json({ form: { ...maskCapiToken(form), trackingEnabled: trackingEnabled() } });
+    res.json({ form: withTracking(maskCapiToken(form)) });
   } catch (error) {
     throw error;
   }
@@ -592,7 +595,7 @@ export const createCheckoutForm = async (req: AuthRequest, res: Response): Promi
 
     const form = await createWithTimeout() as any;
 
-    res.status(201).json({ form });
+    res.status(201).json({ form: withTracking(form) });
   } catch (error: any) {
     // Handle timeout errors
     if (error?.message?.includes('timed out')) {
@@ -802,7 +805,7 @@ export const updateCheckoutForm = async (req: AuthRequest, res: Response): Promi
       upsells: { orderBy: { sortOrder: 'asc' } }
     });
 
-    res.json({ form: updatedForm ? maskCapiToken(updatedForm) : updatedForm });
+    res.json({ form: updatedForm ? withTracking(maskCapiToken(updatedForm)) : updatedForm });
   } catch (error) {
     console.error('Error updating checkout form:', error);
 
@@ -879,7 +882,7 @@ export const restoreCheckoutForm = async (req: AuthRequest, res: Response): Prom
     }
     const restored = await prisma.checkoutForm.update({ where: { id: formId }, data: { archivedAt: null } });
     clearCheckoutFormConfigCache(form.slug);
-    res.json({ form: maskCapiToken(restored) });
+    res.json({ form: withTracking(maskCapiToken(restored)) });
   } catch (error) {
     console.error('Error restoring checkout form:', error);
     res.status(500).json({ error: 'Failed to restore the checkout form. Please try again.' });
@@ -934,7 +937,7 @@ export const cloneCheckoutForm = async (req: AuthRequest, res: Response): Promis
       include: { product: true, packages: true, upsells: true },
     });
 
-    res.status(201).json({ form: maskCapiToken(form), capiTokenNotCopied: Boolean(metaCapiAccessToken) });
+    res.status(201).json({ form: withTracking(maskCapiToken(form)), capiTokenNotCopied: Boolean(metaCapiAccessToken) });
   } catch (error) {
     console.error('Error cloning checkout form:', error);
     res.status(500).json({ error: 'Failed to copy the checkout form. Please try again.' });
