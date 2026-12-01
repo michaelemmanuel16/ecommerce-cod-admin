@@ -20,9 +20,10 @@ import { rates } from '../kpi/rates';
 import { successTargetPct } from '../kpi/successTarget';
 import { invalidRange } from '../../utils/kpiRequest';
 
-import { DEFAULT_DAYS_TO_PAY } from '../orderPaymentTag';
+import { DEFAULT_DAYS_TO_PAY, resolveDaysToPay } from '../orderPaymentTag';
+import { adminService } from '../adminService';
 
-/** Days a partner takes to pay when there is no settlement history yet (F-928); one default with the payment tag. */
+/** Days a partner takes to pay when neither the partner nor Settings says (F-928); one default with the payment tag. */
 export { DEFAULT_DAYS_TO_PAY };
 
 /** A range longer than this many days is grouped by week (F-929). */
@@ -76,41 +77,32 @@ export async function expectedFromOutForDelivery(): Promise<Money.Money> {
 }
 
 export interface PayDays {
-  /** Average over all partners with history; the default when none has any. */
+  /** Average of the partners' own days to pay; the Settings default (7 when unset) when no partner has a profile. */
   overall: number;
-  fromHistory: boolean;
+  /** True when `overall` comes from the partners' own days to pay, false when it is the default. */
+  fromPartners: boolean;
   byPartner: Map<number, number>;
 }
 
 const oneDecimal = (n: number) => Math.round(n * 10) / 10;
 
 /**
- * Average days from delivery to payout, from settlement history: for each matched settlement line, the payout date less the
- * delivery date of its order. Per partner, and overall. No history gives the default of 7 days.
+ * Days to pay per partner: the value on the partner (Deliveries, Fees), else the Settings default, else 7. The same number
+ * the aging card and the "overdue" flag use, so the forecast and Deliveries agree. Not the gap between past deliveries and
+ * payouts: imported settlement history stretched that to weeks and pushed every payment past the 30 day horizon.
  */
 export async function partnerPayDays(): Promise<PayDays> {
-  const lines = await prisma.partnerSettlementLine.findMany({
-    where: { orderId: { not: null }, order: { deliveryDate: { not: null } } },
-    select: { settlement: { select: { partnerId: true, payoutDate: true } }, order: { select: { deliveryDate: true } } },
-    orderBy: { id: 'desc' },
-    take: 5000,
-  });
-  const byPartner = new Map<number, { sum: number; count: number }>();
-  let sum = 0;
-  let count = 0;
-  for (const l of lines) {
-    const days = Math.max((l.settlement.payoutDate.getTime() - l.order!.deliveryDate!.getTime()) / DAY_MS, 0);
-    const p = byPartner.get(l.settlement.partnerId) ?? { sum: 0, count: 0 };
-    p.sum += days;
-    p.count += 1;
-    byPartner.set(l.settlement.partnerId, p);
-    sum += days;
-    count += 1;
-  }
+  const [profiles, settings] = await Promise.all([
+    prisma.deliveryPartnerProfile.findMany({ select: { userId: true, daysToPay: true } }),
+    adminService.getOperationsSettings(),
+  ]);
+  const config = { defaultDaysToPay: settings.defaultDaysToPay };
+  const byPartner = new Map(profiles.map((p) => [p.userId, resolveDaysToPay(p, config)]));
+  const all = [...byPartner.values()];
   return {
-    overall: count > 0 ? oneDecimal(sum / count) : DEFAULT_DAYS_TO_PAY,
-    fromHistory: count > 0,
-    byPartner: new Map([...byPartner].map(([id, p]) => [id, oneDecimal(p.sum / p.count)])),
+    overall: all.length > 0 ? oneDecimal(all.reduce((a, b) => a + b, 0) / all.length) : resolveDaysToPay(undefined, config),
+    fromPartners: all.length > 0,
+    byPartner,
   };
 }
 

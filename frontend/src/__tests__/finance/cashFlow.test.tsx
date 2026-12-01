@@ -60,7 +60,7 @@ describe('Cash flow tab (M5-T41)', () => {
     expect(tile('Cash on 16 Nov')).toHaveTextContent('Lowest -GH₵6,100 on 16 Nov');
     expect(within(tile('Cash on 16 Nov')).getByText('Runs out')).toBeInTheDocument();
     expect(screen.getByText("Cash runs out around 12 Nov at today's pace")).toBeInTheDocument();
-    expect(screen.getByText('New deliveries are paid after 4.5 days on average, from partner payout history.')).toBeInTheDocument();
+    expect(screen.getByText('New deliveries are paid after 4.5 days on average: the average of your partners' days to pay.')).toBeInTheDocument();
     expect(screen.getByText('Supplier payables of GH₵5,000 go out on the first day.')).toBeInTheDocument();
   });
 

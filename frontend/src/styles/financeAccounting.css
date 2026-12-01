@@ -9,6 +9,7 @@
 .v2 .fin .glgrid{grid-template-columns:1fr 1.6fr;align-items:start}
 .v2 .fin .coa{padding:10px 12px 14px}
 .v2 .coa-row{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:9px 10px;border-radius:var(--r);border:1px solid transparent}
+.v2 .coa-row small{color:var(--ink-3);font-size:12px}
 .v2 .coa-row:hover{background:var(--hover)}
 .v2 .coa-row.on{background:var(--pine-soft);border-color:var(--pine)}
 .v2 .coa-row .code{font:500 13px "Bricolage Grotesque",system-ui,sans-serif;color:var(--ink-3);width:38px;flex:none}

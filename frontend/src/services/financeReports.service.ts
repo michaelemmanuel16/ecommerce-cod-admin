@@ -21,6 +21,8 @@ export interface PlColumn {
   grossProfit: Money;
   grossMarginPct: number | null;
   deliveryFees: Money;
+  /** Part of deliveryFees booked under the retired 5040 account. */
+  deliveryFeesOldAccount: Money;
   metaSpend: Money;
   paystackFees: Money;
   otherExpenses: Money;
@@ -51,6 +53,8 @@ export interface IncomeStatement {
   grossProfit: Money;
   grossMarginPct: number | null;
   deliveryFees: Money;
+  /** Part of deliveryFees booked under the retired 5040 account. */
+  deliveryFeesOldAccount: Money;
   repCommission: Money;
   metaSpend: Money;
   paystackFees: Money;
@@ -172,7 +176,7 @@ export interface CashFlowForecastReport {
     totalCashPipeline: Money;
     supplierPayables: Money;
   };
-  payDays: { default: number; overall: number; fromHistory: boolean; byPartner: Record<string, number> };
+  payDays: { default: number; overall: number; fromPartners: boolean; byPartner: Record<string, number> };
   scenario: { key: Scenario; currentRate: number | null; targetRate: number; multiplier: number };
   forecast: CashFlowForecastDay[];
   summary: {

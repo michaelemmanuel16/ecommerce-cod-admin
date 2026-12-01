@@ -16,6 +16,8 @@ function rateText(c: PlColumn): string | null {
   return c.metaRate.kind === 'mixed' ? 'Mixed rates' : null;
 }
 
+const KIND_NOTE: Record<PlColumn['kind'], string> = { month: 'Full month', same_days_last_month: 'Same days last month', to_date: 'This month so far' };
+
 /** Monthly profit and loss (F-923, M5-T25): months and the same days of last month next to this month to date. */
 export function MonthlyPlCard({ block }: { block: FinanceBlock<MonthlyPl> }) {
   const exporter = useFinanceExport();
@@ -44,6 +46,7 @@ export function MonthlyPlCard({ block }: { block: FinanceBlock<MonthlyPl> }) {
                       {cols.map((c) => (
                         <th key={c.key} className="r">
                           {c.label}
+                          <small>{KIND_NOTE[c.kind]}</small>
                           {c.note && <small>As booked</small>}
                         </th>
                       ))}
@@ -60,7 +63,12 @@ export function MonthlyPlCard({ block }: { block: FinanceBlock<MonthlyPl> }) {
                     </tr>
                     <tr>
                       <td>Delivery fees</td>
-                      {cols.map((c) => <td key={c.key} className="r num">{money(c.deliveryFees)}</td>)}
+                      {cols.map((c) => (
+                        <td key={c.key} className="r num">
+                          {money(c.deliveryFees)}
+                          {parseMoney(c.deliveryFeesOldAccount) !== 0 && <small>{money(c.deliveryFeesOldAccount)} booked under old account 5040</small>}
+                        </td>
+                      ))}
                     </tr>
                     <tr>
                       <td>Meta ad spend, converted <small>one rate per column</small></td>

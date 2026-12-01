@@ -24,6 +24,9 @@ interface AccountsListProps {
 /** Group titles of the chart of accounts, in the order the books read (finance.html #coa). */
 const GROUPS: Array<[string, string]> = [['asset', 'Assets'], ['liability', 'Liabilities'], ['equity', 'Equity'], ['revenue', 'Revenue'], ['expense', 'Expenses']];
 
+/** An inactive account that still holds money says what it holds. 5040 carries delivery fees booked before 5070 existed; the profit and loss counts it with 5070. */
+const OLD_ACCOUNT_NOTE: Record<string, string> = { '5040': 'old delivery fees, counted in Delivery fees' };
+
 /** The chart of accounts card: live codes and balances grouped by type, the trial balance line, and a pick that opens the ledger. */
 export const AccountsList: React.FC<AccountsListProps> = ({ selectedId, onSelectAccount, refreshKey = 0 }) => {
     const { dateRange } = useFinancialStore();
@@ -58,6 +61,7 @@ export const AccountsList: React.FC<AccountsListProps> = ({ selectedId, onSelect
                                     <span className="code">{a.code}</span>
                                     {a.name}
                                     {!a.isActive && <Tag>Inactive</Tag>}
+                                    {!a.isActive && OLD_ACCOUNT_NOTE[a.code] && <small>{OLD_ACCOUNT_NOTE[a.code]}</small>}
                                     <b>{formatCurrency(a.currentBalance)}</b>
                                 </button>
                             ))}

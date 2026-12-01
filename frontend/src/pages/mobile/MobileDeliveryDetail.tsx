@@ -31,6 +31,7 @@ function getStepIndex(status: string): number {
 function StatusStepper({ status }: { status: string }) {
   const current = getStepIndex(status);
   const isFailed = status === 'failed_delivery';
+  const isDone = status === 'delivered';
 
   return (
     <ol className="m-steps" aria-label="Delivery progress">
@@ -42,7 +43,7 @@ function StatusStepper({ status }: { status: string }) {
           <li key={step} className="m-step" aria-current={i === current ? 'step' : undefined}>
             <div className="m-stepmark">
               <div className={clsx('m-dot', tone)}>
-                {isFailedStep ? <AlertTriangle aria-hidden="true" /> : isActive && i < current ? <Check aria-hidden="true" /> : i + 1}
+                {isFailedStep ? <AlertTriangle aria-hidden="true" /> : isActive && (i < current || isDone) ? <Check aria-hidden="true" /> : i + 1}
               </div>
               <span className={clsx('m-steplabel', tone)}>{isFailedStep ? ORDER_STATUS_LABELS.failed_delivery : step}</span>
             </div>

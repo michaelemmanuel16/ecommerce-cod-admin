@@ -937,7 +937,7 @@ export class FinancialService {
         totalCashPipeline: buckets.totalCashPipeline,
         supplierPayables: balances.payables2050,
       },
-      payDays: { default: DEFAULT_DAYS_TO_PAY, overall: payDays.overall, fromHistory: payDays.fromHistory, byPartner: Object.fromEntries(payDays.byPartner) },
+      payDays: { default: DEFAULT_DAYS_TO_PAY, overall: payDays.overall, fromPartners: payDays.fromPartners, byPartner: Object.fromEntries(payDays.byPartner) },
       scenario,
       forecast,
       summary,
