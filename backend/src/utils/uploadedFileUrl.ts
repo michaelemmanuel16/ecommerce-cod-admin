@@ -8,6 +8,7 @@ const LOCAL_UPLOAD = new RegExp(`^/uploads/[a-z0-9_-]+-\\d+-\\d+\\.(${UPLOAD_EXT
 /**
  * True for a link POST /api/upload could have returned: a local upload path, or an https address on our own
  * storage (R2) with an image or PDF extension. Anything else is false (stored XSS guard).
+ * SECURITY: the DB check `valid_receipt_url` allows any `https://` address, so every writer of `receipt_url` calls this first.
  */
 export function isUploadedFileUrl(input: unknown): input is string {
   if (typeof input !== 'string') return false;

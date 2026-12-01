@@ -73,16 +73,24 @@ export function storeDateTime(iso: string | Date): string {
 }
 
 /** "1 Dec 2026" in store time. */
-export const storeDate = (iso: string | Date): string =>
-  new Date(iso).toLocaleDateString('en-GB', { timeZone: STORE_ZONE, day: 'numeric', month: 'short', year: 'numeric' });
+export function storeDate(iso: string | Date): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleDateString('en-GB', { timeZone: STORE_ZONE, day: 'numeric', month: 'short', year: 'numeric' });
+}
 
 /** A day in store time: "2026-12-01" (the start of the store day is what the API reads for a date-only value). */
-export const storeDay = (d: string | Date = new Date()): string =>
-  new Intl.DateTimeFormat('en-CA', { timeZone: STORE_ZONE }).format(new Date(d));
+export function storeDay(d: string | Date = new Date()): string {
+  const dt = new Date(d);
+  if (Number.isNaN(dt.getTime())) return '';
+  return new Intl.DateTimeFormat('en-CA', { timeZone: STORE_ZONE }).format(dt);
+}
 
 /** "Tue, 1 Dec": the store day, for a screen header. */
-export const storeDayLabel = (d: Date = new Date()): string =>
-  d.toLocaleDateString('en-GB', { timeZone: STORE_ZONE, weekday: 'short', day: 'numeric', month: 'short' });
+export function storeDayLabel(d: Date = new Date()): string {
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleDateString('en-GB', { timeZone: STORE_ZONE, weekday: 'short', day: 'numeric', month: 'short' });
+}
 
 /** "14 Oct, 09:42": day, short month and 24-hour time, for a log row, a bubble time or an activity line. */
 export function formatStamp(iso: string): string {

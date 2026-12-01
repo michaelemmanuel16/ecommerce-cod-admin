@@ -15,6 +15,7 @@ import { createFeeRule, createFeeRules, listFeeRules } from '../services/feeRule
 import { applyPartnerCsv, previewPartnerCsv } from '../services/partnerCsvService';
 import { unmappedRegions } from '../services/regionService';
 import { proofSummaries } from '../services/deliveryProofService';
+import { clearCache } from '../middleware/cache';
 
 /** Money (fee rules, revenue, order totals) shows only to a role with financial:view (the M3 permission matrix). */
 const canSeeMoney = (req: AuthRequest) => hasPermission(req.user!, 'financial', 'view');
@@ -127,5 +128,7 @@ export const csvPreview = async (req: AuthRequest, res: Response): Promise<void>
 
 /** POST /api/delivery-partners/:id/csv/apply { csv, fileHash }: applies the rows the preview showed as changed, through the order status service. */
 export const csvApply = async (req: AuthRequest, res: Response): Promise<void> => {
-  res.json(await applyPartnerCsv(req.user!, partnerIdOf(req), req.body?.csv, req.body?.fileHash));
+  const result = await applyPartnerCsv(req.user!, partnerIdOf(req), req.body?.csv, req.body?.fileHash);
+  clearCache('/api/analytics');
+  res.json(result);
 };

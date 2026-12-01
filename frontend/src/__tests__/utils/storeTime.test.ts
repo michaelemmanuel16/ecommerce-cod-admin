@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { storeClock, storeDate, storeDateTime, storeDay } from '../../utils/format';
+import { storeClock, storeDate, storeDateTime, storeDay, storeDayLabel } from '../../utils/format';
 import { shortDateTime } from '../../pages/inventory/model';
 import { accraTime } from '../../pages/orders/drawer/model';
 
@@ -20,5 +20,14 @@ describe('store time on agent screens', () => {
 
   it('a bad value shows nothing', () => {
     expect(storeClock('nope')).toBe('');
+    expect(storeDateTime('nope')).toBe('');
+    expect(storeDate('nope')).toBe('');
+    expect(storeDayLabel(new Date('nope'))).toBe('');
+    expect(storeDay('nope')).toBe('');
+  });
+
+  it('a good value still gives a day label', () => {
+    expect(storeDayLabel(new Date('2026-12-01T10:00:00Z'))).toMatch(/^Tue,? 1 Dec$/);
+    expect(storeDay('2026-12-01T10:00:00Z')).toBe('2026-12-01');
   });
 });
