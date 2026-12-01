@@ -12,12 +12,8 @@ import toast from 'react-hot-toast';
 
 type Tab = 'collections' | 'deposits' | 'new';
 
-const DEPOSIT_METHODS = [
-  { value: 'mobile_money', label: 'Mobile money' },
-  { value: 'bank_transfer', label: 'Bank transfer' },
-  { value: 'cash', label: 'Cash' },
-  { value: 'check', label: 'Cheque' },
-] as const;
+// One source for the method list and its labels (model.ts), so a new method can never show its raw value
+const DEPOSIT_METHODS = Object.entries(DEPOSIT_METHOD_LABELS).map(([value, label]) => ({ value, label }));
 
 // Collection and deposit statuses (not order statuses): a Tag tone and a label each
 const COLLECTION_STATUS_CONFIG: Record<string, { tone: TagTone; label: string }> = {
