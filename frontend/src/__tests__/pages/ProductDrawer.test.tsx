@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, cleanup } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ProductDrawer } from '../../pages/products/ProductDrawer';
 import { ToastProvider } from '../../components/ui-v2';
@@ -130,10 +130,12 @@ describe('Product drawer (M4-T22)', () => {
     expect(screen.queryByLabelText('Starting stock')).not.toBeInTheDocument();
   });
 
-  it('Stop orders at 0 stock: off for a new product, loads from the product, and is sent on save', async () => {
+  it('Stop orders at 0 stock is off for a new product', () => {
     open('new');
     expect(screen.getByLabelText('Stop orders at 0 stock')).not.toBeChecked();
-    cleanup();
+  });
+
+  it('Stop orders at 0 stock loads from the product and is sent on save', async () => {
     detail.mockResolvedValue({ ...DETAIL, stopAtZeroStock: true });
     open(1);
     await waitFor(() => expect(screen.getByLabelText('Stop orders at 0 stock')).toBeChecked());
