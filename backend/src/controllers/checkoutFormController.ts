@@ -16,6 +16,7 @@ import { getTenantFeatures } from '../services/tenantFeatures';
 import { encryptString, decryptString, SECRET_MASK } from '../utils/providerCrypto';
 import * as Money from '../utils/money';
 import { readDateBound } from '../utils/kpiRequest';
+import { trackingEnabled } from '../utils/trackingEnabled';
 import { redirectUrlError, normalizeAllowedOrigins, pixelConfigError } from '../utils/checkoutFormRules';
 import { missingRequiredLabels, canonicalFields } from '../utils/checkoutLocation';
 import { getRegionsForCountry } from '../utils/regions';
@@ -381,7 +382,8 @@ export const getCheckoutForm = async (req: AuthRequest, res: Response): Promise<
       return;
     }
 
-    res.json({ form: maskCapiToken(form) });
+    // trackingEnabled lets the editor disable "Send a test event" where the server never reaches Meta.
+    res.json({ form: { ...maskCapiToken(form), trackingEnabled: trackingEnabled() } });
   } catch (error) {
     throw error;
   }
@@ -1011,6 +1013,10 @@ export const getUpsellStats = async (req: AuthRequest, res: Response): Promise<v
 /** Send one test Purchase to Meta with the form's stored token and test event code (F-416). */
 export const sendTestEvent = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
+    if (!trackingEnabled()) {
+      fail400(res, 'Tracking is off on this server.');
+      return;
+    }
     const formId = parseFormId(req, res);
     if (formId === null) return;
     const form = await findForm(formId);

@@ -532,6 +532,7 @@ export const CheckoutFormBuilder = forwardRef<CheckoutFormBuilderHandle, Checkou
     paymentOptionsFailed: payment.failed,
     upsellStats,
     capiTokenStored: savedCapi.stored,
+    trackingEnabled: initialData?.trackingEnabled !== false,
     savedCapi,
     addField,
     updateField,

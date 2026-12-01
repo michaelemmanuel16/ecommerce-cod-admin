@@ -421,6 +421,24 @@ describe('tracking', () => {
     expect(JSON.stringify(read.body)).not.toContain('EAAB-never-shown');
   });
 
+  it('test event: on staging (APP_ENV=staging) the endpoint refuses with 400 and sends nothing; the form read says tracking is off', async () => {
+    const id = (await create(formBody({ pixelConfig: { facebookPixelId: '555666777' } }))).body.form.id;
+    await put(id, { metaCapiAccessToken: 'EAAB-test-token', metaCapiTestEventCode: 'TEST4242' });
+    const saved = process.env.APP_ENV;
+    global.fetch = jest.fn() as never;
+    try {
+      process.env.APP_ENV = 'staging';
+      const res = await request(app).post(`/api/checkout-forms/${id}/test-event`).set(bearer(ownerA));
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe('Tracking is off on this server.');
+      expect(global.fetch).not.toHaveBeenCalled();
+      expect((await request(app).get(`/api/checkout-forms/${id}`).set(bearer(ownerA))).body.form.trackingEnabled).toBe(false);
+    } finally {
+      if (saved === undefined) delete process.env.APP_ENV; else process.env.APP_ENV = saved;
+    }
+    expect((await request(app).get(`/api/checkout-forms/${id}`).set(bearer(ownerA))).body.form.trackingEnabled).toBe(true);
+  });
+
   it('test event: 400 without a token and a test code; with them, Meta gets the test code and its answer comes back', async () => {
     const id = (await create(formBody({ pixelConfig: { facebookPixelId: '555666777' } }))).body.form.id;
     const none = await request(app).post(`/api/checkout-forms/${id}/test-event`).set(bearer(ownerA));

@@ -112,6 +112,12 @@ describe('sold out', () => {
     expect(res.status).toBe(201);
   });
 
+  it('the public form response does not carry the stop-at-zero-stock switch, for the product or an add-on', async () => {
+    const res = await request(app).get(`/api/public/forms/${mainSlug}`);
+    expect(res.status).toBe(200);
+    expect(JSON.stringify(res.body)).not.toContain('stopAtZeroStock');
+  });
+
   it('a product with stock takes the order', async () => {
     const res = await place(mainSlug, { formData: buyer(), selectedPackage: { id: packages.one } });
     expect(res.status).toBe(201);

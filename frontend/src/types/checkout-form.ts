@@ -156,6 +156,8 @@ export interface CheckoutForm {
   // Meta CAPI (MAN-59). Token is write-only — reads return the mask "••••••••".
   metaCapiAccessToken?: string | null;
   metaCapiTestEventCode?: string | null;
+  /** Set by the server: false on staging and local runs, where no event reaches Meta. */
+  trackingEnabled?: boolean;
   isActive: boolean;
   /** Set by the server from the product (F-422); never sent by the editor. */
   formType?: FormType;

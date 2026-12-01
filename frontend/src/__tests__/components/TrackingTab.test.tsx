@@ -65,6 +65,12 @@ describe('TrackingTab write-only token', () => {
 });
 
 describe('TrackingTab test event', () => {
+  it('is off, with the reason, when the server sends no events to Meta (staging, local)', () => {
+    renderTab({ ...SAVED, ctx: { ...SAVED.ctx, trackingEnabled: false } });
+    expect(screen.getByRole('button', { name: 'Send a test event' })).toBeDisabled();
+    expect(screen.getByText('Tracking is off on this server.')).toBeInTheDocument();
+  });
+
   it('is off, with a hint, on a form that is not saved', () => {
     renderTab({ formId: null });
     expect(screen.getByRole('button', { name: 'Send a test event' })).toBeDisabled();

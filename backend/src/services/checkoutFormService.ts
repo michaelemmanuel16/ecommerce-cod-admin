@@ -97,7 +97,7 @@ function withStorageBanner<D>(design: D): D {
 
 async function sanitizePublicForm<T extends { productId: number; product: { stockQuantity: number; productType: string; stopAtZeroStock: boolean }; country: string | null; regions: unknown; upsells: Array<{ productId: number | null; isActive: boolean; product: { isActive: boolean; productType: string; stopAtZeroStock: boolean } | null }> }>(form: T) {
   const { productId, ...rest } = form;
-  const { stockQuantity: _cached, ...productData } = form.product;
+  const { stockQuantity: _cached, stopAtZeroStock: _stop, ...productData } = form.product;
   const available = await getAvailableMany([productId, ...form.upsells.map((u) => u.productId).filter((id): id is number => id != null)]);
   const upsells = form.upsells.filter((u) => isUpsellAvailable(u, available)).map(({ productId: _productId, product: _product, isActive: _isActive, ...visible }) => visible);
   return {
@@ -493,7 +493,7 @@ export class CheckoutFormService {
     }
 
     const { productId, ...rest } = form;
-    const { stockQuantity: _cached, ...productData } = form.product;
+    const { stockQuantity: _cached, stopAtZeroStock: _stop, ...productData } = form.product;
     const available = await getAvailableMany([productId]);
     return {
       ...rest,
