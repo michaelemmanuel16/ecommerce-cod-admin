@@ -5,6 +5,7 @@ jest.mock('../../utils/logger', () => ({ info: jest.fn(), error: jest.fn(), warn
 import { prismaMock } from '../mocks/prisma.mock';
 import { metaCapiService } from '../../services/metaCapiService';
 import { sendPendingCapiEvents } from '../../services/metaCapiEventSender';
+import { writeCapiEventRows } from '../../services/metaCapiEventRows';
 import { trackingEnabled } from '../../utils/trackingEnabled';
 
 // Pre-launch D1: staging (NODE_ENV=production, APP_ENV=staging) and local dev must never reach the live pixel or CAPI.
@@ -33,6 +34,24 @@ describe('trackingEnabled', () => {
     expect(trackingEnabled()).toBe(false);
     setEnv('development');
     expect(trackingEnabled()).toBe(false);
+  });
+});
+
+describe('writeCapiEventRows', () => {
+  const order = { id: 9, tenantId: 't1', attributionQuality: 'good' };
+  const fakeTx = () => ({ metaCapiEvent: { createMany: jest.fn(async () => ({ count: 1 })) } });
+
+  it('writes the row when tracking is on (NODE_ENV=test counts as on)', async () => {
+    const tx = fakeTx();
+    await writeCapiEventRows(tx as any, order, 'OrderConfirmed', new Date());
+    expect(tx.metaCapiEvent.createMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('writes no row on staging, so no pending rows pile up', async () => {
+    setEnv('production', 'staging');
+    const tx = fakeTx();
+    await writeCapiEventRows(tx as any, order, 'OrderConfirmed', new Date());
+    expect(tx.metaCapiEvent.createMany).not.toHaveBeenCalled();
   });
 });
 

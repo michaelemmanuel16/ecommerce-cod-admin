@@ -59,7 +59,8 @@ export function isUpsellAvailable(upsell: UpsellStock & { isActive?: boolean }, 
   const product = upsell.product;
   if (!upsell.productId || !product) return true;
   // Stock only refuses the add-on when its product has "Stop orders at 0 stock" on.
-  return product.isActive && (product.productType === 'digital' || !product.stopAtZeroStock || (available.get(upsell.productId) ?? 0) > 0);
+  const stockOk = !product.stopAtZeroStock || (available.get(upsell.productId) ?? 0) > 0;
+  return product.isActive && (product.productType === 'digital' || stockOk);
 }
 
 /** The form product's in-stock flag: a physical product is in stock unless "Stop orders at 0 stock" is on and nothing is available to sell; a digital one keeps its old rule (cached number above 0). */

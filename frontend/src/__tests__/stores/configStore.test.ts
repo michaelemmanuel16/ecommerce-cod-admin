@@ -68,6 +68,19 @@ describe('Config store', () => {
     vi.useRealTimers();
   });
 
+  it('a 429 retry does nothing when the person signed out while it waited', async () => {
+    vi.useFakeTimers();
+    useAuthStore.setState({ accessToken: 'tok' });
+    vi.mocked(adminService.getTenantConfig).mockReset();
+    vi.mocked(adminService.getTenantConfig).mockRejectedValue({ response: { status: 429 } });
+    await useConfigStore.getState().fetchConfig();
+    useAuthStore.setState({ accessToken: null });
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(adminService.getTenantConfig).toHaveBeenCalledTimes(1);
+    expect(adminService.getPublicConfig).not.toHaveBeenCalled();
+    vi.useRealTimers();
+  });
+
   it('a 429 after the store is loaded keeps its name and currency', async () => {
     useAuthStore.setState({ accessToken: 'tok' });
     useConfigStore.setState({ businessName: 'Magic Groove', currency: 'GHS', loaded: true });

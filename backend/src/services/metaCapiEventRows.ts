@@ -1,6 +1,7 @@
 import { MetaCapiEventName } from '@prisma/client';
 import { TransactionClient } from '../utils/prisma';
 import { resolveTenantId } from '../utils/tenantContext';
+import { trackingEnabled } from '../utils/trackingEnabled';
 import { DEFAULT_TIME_ZONE, localDate } from './kpi/dates';
 
 /**
@@ -22,7 +23,8 @@ export async function writeCapiEventRows(
   eventName: MetaCapiEventName,
   eventTime: Date,
 ): Promise<void> {
-  if (!order.attributionQuality) return;
+  // Staging and local runs never send, so they write no rows (they would stay pending for ever).
+  if (!trackingEnabled() || !order.attributionQuality) return;
   await tx.metaCapiEvent.createMany({
     data: [{
       tenantId: resolveTenantId(order.tenantId),

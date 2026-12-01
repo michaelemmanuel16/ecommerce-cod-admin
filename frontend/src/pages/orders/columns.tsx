@@ -130,7 +130,7 @@ export function buildColumns(ctx: ColumnContext): Column<OrderListRow>[] {
     ['date', {
       key: 'date',
       header: head('date', ctx.basis && ctx.basis !== 'created' ? (ctx.basis === 'closed' ? 'Closed date' : 'Delivery date') : COLUMN_LABELS.date),
-      render: (r) => <span className="mut">{shortDate(ctx.basis && ctx.basis !== 'created' ? r.closedAt ?? r.createdAt : r.createdAt)}</span>,
+      render: (r) => <span className="mut">{ctx.basis && ctx.basis !== 'created' ? (r.closedAt ? shortDate(r.closedAt) : '—') : shortDate(r.createdAt)}</span>,
     }],
   ];
   if (ctx.onAssign) {

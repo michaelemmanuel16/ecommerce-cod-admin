@@ -159,12 +159,13 @@ function closedIn(range: Prisma.DateTimeFilter): Prisma.OrderWhereInput[] {
 async function closedDates(orders: Array<{ id: number; status: OrderStatus; deliveryDate: Date | null; returnedAt: Date | null; updatedAt: Date }>): Promise<Map<number, Date | null>> {
   const failedIds = orders.filter((o) => o.status === 'failed_delivery').map((o) => o.id);
   const history = failedIds.length
-    ? await prisma.orderHistory.findMany({ where: { orderId: { in: failedIds }, status: 'failed_delivery' }, select: { orderId: true, createdAt: true }, orderBy: { createdAt: 'asc' } })
+    ? await prisma.orderHistory.findMany({ where: { orderId: { in: failedIds }, status: 'failed_delivery' }, select: { orderId: true, createdAt: true }, orderBy: { createdAt: 'desc' } })
     : [];
   const failedAt = new Map<number, Date>();
   // The latest move to failed delivery wins, as in the rate. An order with no such history row (written straight to the table)
   // falls back to updatedAt, the same rule `failedIn` uses to filter it, so a row in a date filter shows a date inside that range.
-  for (const h of history) failedAt.set(h.orderId, h.createdAt);
+  // History is newest first, so the first row seen for an order is its latest.
+  for (const h of history) if (!failedAt.has(h.orderId)) failedAt.set(h.orderId, h.createdAt);
   return new Map(orders.map((o) => [o.id, o.status === 'failed_delivery' ? failedAt.get(o.id) ?? o.updatedAt : o.status === 'returned' ? o.returnedAt : o.deliveryDate]));
 }
 

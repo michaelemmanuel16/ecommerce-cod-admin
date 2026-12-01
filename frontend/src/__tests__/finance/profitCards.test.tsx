@@ -69,6 +69,17 @@ describe('Finance Overview profit cards (M5-T40)', () => {
     expect(screen.getByText(/Aug, Sep and 1-17 Sep stay as booked/)).toBeInTheDocument();
   });
 
+  it('delivery fees show the old-account note only for a column that holds old-account money', async () => {
+    const pl = monthlyPl();
+    pl.columns[0] = { ...pl.columns[0], deliveryFeesOldAccount: '1500.00' };
+    svc.monthlyPl.mockResolvedValue(pl);
+    render(<ToastProvider><OverviewProfitCards /></ToastProvider>);
+    const table = await screen.findByRole('table', { name: 'Monthly profit and loss' });
+    const notes = within(rowOf(table, 'Delivery fees')).getAllByText(/booked under old account 5040/);
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toHaveTextContent('GH₵1,500 booked under old account 5040');
+  });
+
   it('the cohort card shows the projected October with its yield, and the one-line summary of both readings', async () => {
     render(<ToastProvider><OverviewProfitCards /></ToastProvider>);
     const table = await screen.findByRole('table', { name: 'October order cohort' });

@@ -107,6 +107,10 @@ export const ANONYMOUS_API_LIMIT = 500;
 /** Every call from one client IP, whoever signs in: 20000 per 15 minutes (about 22 a second, enough for ten people clicking fast from one office). */
 export const IP_CEILING_API_LIMIT = 20000;
 
+/** The live user lookup is run once per request: `max` and `keyGenerator` both ask for it. */
+type WithLiveUser = Request & { _liveUserId?: Promise<number | null> };
+const memoLiveUserId = (req: Request): Promise<number | null> => ((req as WithLiveUser)._liveUserId ??= liveUserId(req));
+
 interface ApiBudgets { signedIn: number; anonymous: number; ipCeiling: number }
 
 /**
@@ -116,9 +120,9 @@ interface ApiBudgets { signedIn: number; anonymous: number; ipCeiling: number }
 export function makeApiLimiter(budgets: ApiBudgets) {
   const perCaller = rateLimit({
     windowMs: 15 * 60 * 1000, // 15 minutes
-    max: async (req) => (isDevelopment ? 50000 : (await liveUserId(req)) !== null ? budgets.signedIn : budgets.anonymous),
+    max: async (req) => (isDevelopment ? 50000 : (await memoLiveUserId(req)) !== null ? budgets.signedIn : budgets.anonymous),
     keyGenerator: async (req) => {
-      const id = await liveUserId(req);
+      const id = await memoLiveUserId(req);
       return id !== null ? `user:${id}` : `ip:${req.ip ?? 'unknown'}`;
     },
     message: { message: 'Too many requests, please try again later' },

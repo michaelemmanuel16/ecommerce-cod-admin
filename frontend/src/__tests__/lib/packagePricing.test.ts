@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { applyDiscount, packageDiscountAmount, packageFinalPrice, packageIssue, packageOriginalPrice, packageSaving, withComputedPrices } from '../../lib/packagePricing';
+import { applyDiscount, packageDiscountAmount, packageFinalPrice, packageIssue, packageOriginalPrice, packageSaving, addonSaving, withComputedPrices } from '../../lib/packagePricing';
 import type { ProductPackage } from '../../types/checkout-form';
 
 const pkg = (over: Partial<ProductPackage>): ProductPackage =>
@@ -92,5 +92,26 @@ describe('packageSaving (the one public discount rule)', () => {
 
   it('no originalPrice is no discount', () => {
     expect(packageSaving(pub({ originalPrice: undefined }), 'GHS')).toEqual({ hasDiscount: false, saveLabel: null });
+  });
+});
+
+describe('addonSaving (D6)', () => {
+  const addon = (over: Partial<Parameters<typeof addonSaving>[0]>) => ({ price: 50, originalPrice: 100, discountType: 'percentage' as const, discountValue: 50, ...over });
+
+  it('50% off shows the struck price and "50% off"', () => {
+    expect(addonSaving(addon({}), 'GHS')).toEqual({ hasDiscount: true, offLabel: '50% off' });
+  });
+
+  it('a fixed discount shows the money taken off', () => {
+    expect(addonSaving(addon({ price: 80, discountType: 'fixed', discountValue: 20 }), 'GHS')).toEqual({ hasDiscount: true, offLabel: 'GH₵20 off' });
+  });
+
+  it('no discount type is no discount', () => {
+    expect(addonSaving(addon({ discountType: 'none' }), 'GHS')).toEqual({ hasDiscount: false, offLabel: null });
+    expect(addonSaving(addon({ originalPrice: undefined }), 'GHS')).toEqual({ hasDiscount: false, offLabel: null });
+  });
+
+  it('a percentage with a value of 0 still shows the struck price, with no label', () => {
+    expect(addonSaving(addon({ discountValue: 0 }), 'GHS')).toEqual({ hasDiscount: true, offLabel: null });
   });
 });

@@ -86,8 +86,8 @@ export interface SendSummary { sent: number; failed: number; retrying: number; s
 /** Send the due pending rows of the current tenant. Call inside runInTenant. */
 export async function sendPendingCapiEvents(tenantId: string, now: Date = new Date()): Promise<SendSummary> {
   const summary: SendSummary = { sent: 0, failed: 0, retrying: 0, skipped: 0 };
-  // Staging and local runs never reach the live pixel. Rows are still written on staging (writeCapiEventRows does not
-  // check tracking), but they stay pending there and are never sent.
+  // Staging and local runs never reach the live pixel. writeCapiEventRows writes no rows there either; this guard
+  // also covers rows that were written before it did.
   if (!trackingEnabled()) return summary;
   const rows: Pending[] = await prisma.metaCapiEvent.findMany({
     where: { status: 'pending', OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: now } }] },

@@ -497,6 +497,8 @@ export class CustomerService {
     for (const field of FORM_FIELDS) {
       if (updateData[field] !== undefined) changes[field] = updateData[field];
     }
+    // Normalise on touch: the sent phone is normalised first and compared with the stored one, so the same number typed in
+    // local form (0245...) when +233245... is stored is unchanged: no validation, and the normalised value is stored.
     // A phone that was sent and differs from the stored one must pass the rules; an unchanged legacy phone passes.
     // The phone is required, so a blank or null one always fails (the form sends only changed fields). The alternate phone is optional, so blank clears it.
     const checkPhone = (field: 'phoneNumber' | 'alternatePhone', label: string, required: boolean) => {
