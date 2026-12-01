@@ -9,7 +9,7 @@ import { apiErrorMessage } from '../../utils/apiError';
 import { personName } from '../../utils/people';
 import { count } from '../deliveries/model';
 import { saveBlob } from '../orders/importText';
-import { MOVE_LABEL, MOVE_TONE, MOVE_TYPES, placeName, REASON_LABEL, shortDateTime, signedQuantity, statusView } from './model';
+import { MOVE_LABEL, moveLabel, MOVE_TONE, MOVE_TYPES, placeName, REASON_LABEL, shortDateTime, signedQuantity, statusView } from './model';
 import { StatusCell, TransferActions } from './TransferParts';
 
 const PAGE_SIZE = 15;
@@ -93,7 +93,7 @@ export function HistoryModal({ overview, products, initialId, canMove, canExport
 
   const columns = useMemo<Column<Transfer>[]>(() => [
     { key: 'date', header: 'Date', render: (t) => shortDateTime(t.createdAt) },
-    { key: 'type', header: 'Type', render: (t) => <Tag tone={MOVE_TONE[t.transferType]}>{MOVE_LABEL[t.transferType]}</Tag> },
+    { key: 'type', header: 'Type', render: (t) => <Tag tone={MOVE_TONE[t.transferType]}>{moveLabel(t.transferType)}</Tag> },
     { key: 'from', header: 'From', render: (t) => placeName(t, 'from') },
     { key: 'to', header: 'To', render: (t) => placeName(t, 'to') },
     { key: 'product', header: 'Product', render: (t) => t.product.name },

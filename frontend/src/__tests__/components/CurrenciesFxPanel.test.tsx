@@ -62,7 +62,7 @@ describe('CurrenciesFxPanel', () => {
     render(<CurrenciesFxPanel />);
     await screen.findByTestId('row-NGN');
     expect(await screen.findByText('GH₵92,000')).toBeTruthy();
-    expect(screen.getByTestId('tile-sample-rate').textContent).toContain('1 GH₵ = ₦112');
+    expect(screen.getByTestId('tile-sample-rate').textContent).toContain('1 GH₵ = ₦112.00');
   });
 
   it('shows the currency-change note only after the store currency is changed', async () => {

@@ -20,9 +20,10 @@ export function isStaleManualRate(rate: { source: 'auto' | 'manual'; date: strin
 
 const trimNumber = (n: number): string => Number(n.toPrecision(8)).toString();
 
-/** "1 GH₵ = ₦112" */
+/** "1 GH₵ = ₦115.14". A rate of 1 or more shows 2 decimals; a rate under 1 keeps its precision. */
 export function formatSampleRate(from: string, to: string, rate: number): string {
-  return `1 ${getCurrencySymbol(from)} = ${getCurrencySymbol(to)}${trimNumber(rate)}`;
+  const shown = rate >= 1 ? rate.toFixed(2) : trimNumber(rate);
+  return `1 ${getCurrencySymbol(from)} = ${getCurrencySymbol(to)}${shown}`;
 }
 
 /** Computed helper text: "GH₵100.00 = ₦11,200.00, and ₦100.00 = GH₵0.89". */

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { canConfirmHere, canReturnToSource, cardNote, countTag, placeName, signedQuantity, signedValue, statusView } from '../../pages/inventory/model';
+import { canConfirmHere, canReturnToSource, cardNote, countTag, moveLabel, placeName, signedQuantity, signedValue, statusView } from '../../pages/inventory/model';
 import { parseView, writeView } from '../../pages/inventory/urlState';
 import { CARDS, KOFI, LOGISWIFT, transfer } from '../fixtures/inventory';
 
@@ -80,5 +80,13 @@ describe('Inventory URL state', () => {
     const view = parseView(new URLSearchParams('product=abc&type=moon&action=sell&location=-2'));
     expect(view).toEqual({ product: null, type: null, diff: false, action: null, location: null });
     expect(writeView(view).toString()).toBe('');
+  });
+});
+
+describe('move label', () => {
+  it('names a known type, spells out an unknown one and shows nothing for a missing one', () => {
+    expect(moveLabel('allocation')).toBe('Allocation');
+    expect(moveLabel('stock_gift')).toBe('Stock gift');
+    expect(moveLabel(undefined)).toBe('');
   });
 });

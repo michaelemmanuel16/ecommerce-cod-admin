@@ -58,7 +58,7 @@ describe('McpIntegration (AI Assistant card)', () => {
     expect(screen.getByText('Call rep')).toBeInTheDocument();
     expect(screen.getByText('4 tools')).toBeInTheDocument();
     expect(screen.getByText('mcp_a1b2c3d4...****')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /Roles and tools/i })).toHaveAttribute('href', '/settings?tab=users');
+    expect(screen.getByRole('link', { name: /Roles and tools/i })).toHaveAttribute('href', '/staff');
   });
 
   it('create needs a name and a role, then posts both', async () => {

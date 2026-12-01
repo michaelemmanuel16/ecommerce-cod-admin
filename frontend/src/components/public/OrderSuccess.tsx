@@ -45,16 +45,16 @@ export const OrderSuccess: React.FC<OrderSuccessProps> = ({
         <CheckCircle className="w-9 h-9" style={{ color: primary }} aria-hidden="true" />
       </StatusIcon>
 
-      <h1 className="text-2xl font-bold text-gray-900 mb-1">Order placed</h1>
+      <h1 className="text-xl font-semibold text-[#14211F] mb-1">Order placed</h1>
       {number && (
-        <p className="text-3xl font-bold font-mono mb-1" style={{ color: primary }} data-testid="order-number">
+        <p className="text-[28px] leading-tight font-semibold font-mono mb-1" style={{ color: primary }} data-testid="order-number">
           {number}
         </p>
       )}
 
       <div className="text-left mt-6">
-        <h2 className="font-semibold text-gray-900 mb-2">What happens next</h2>
-        <ul className="space-y-2 text-sm text-gray-700">
+        <h2 className="font-medium text-[#14211F] mb-2">What happens next</h2>
+        <ul className="space-y-2 text-sm text-[#4A5A57]">
           {steps.map((step) => (
             <li key={step} className="flex items-start">
               <span className="inline-block w-1.5 h-1.5 rounded-full mt-1.5 mr-2 flex-shrink-0" style={{ backgroundColor: primary }} />

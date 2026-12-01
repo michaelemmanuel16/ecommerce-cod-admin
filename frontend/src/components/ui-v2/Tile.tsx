@@ -4,8 +4,9 @@ import clsx from 'clsx';
 export type TileTone = 'pine' | 'mint' | 'coral' | 'gold' | 'violet';
 
 interface TileProps {
-  /** A lucide icon element, for example <ShoppingCart />. */
+  /** Kept so callers compile. The tile shows no icon square any more (unslop, 2026-11-30). */
   icon?: ReactNode;
+  /** Kept so callers compile; unused with the icon. */
   tone?: TileTone;
   value: ReactNode;
   label: ReactNode;
@@ -16,13 +17,12 @@ interface TileProps {
   className?: string;
 }
 
-/** A KPI tile: .card.kpi with icon, value, label and footer row. */
-export function Tile({ icon, tone = 'pine', value, label, footer, delta, className }: TileProps) {
+/** A KPI tile: .card.kpi with the label, one figure and an optional footer row. */
+export function Tile({ value, label, footer, delta, className }: TileProps) {
   return (
     <div className={clsx('card kpi', className)}>
-      {icon && <div className={clsx('ic', tone)}>{icon}</div>}
-      <div className="v num">{value}</div>
       <div className="l">{label}</div>
+      <div className="v num">{value}</div>
       {footer && <div className="s">{footer}</div>}
       {delta && <div className="dlt">{delta}</div>}
     </div>

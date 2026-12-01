@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Area, CartesianGrid, ComposedChart, Line, ReferenceDot, ResponsiveContainer, Tooltip as ChartTooltip, XAxis, YAxis } from 'recharts';
 import { Skeleton } from '../../../components/ui-v2';
 import { INFO, LEVER_LABEL, type Info } from '../copy';
-import { chartSummary, compactMoney, compactNumber, gapNumber, monthName, parseDay, plural, shortDay, toChartPoint, type ChartPoint } from '../format';
+import { chartSummary, compactNumber, gapNumber, monthName, parseDay, plural, shortDay, toChartPoint, wholeMoney, type ChartPoint } from '../format';
 import { BlockFrame, Tip } from './Frame';
 import { isBlockError, type Block, type Chart, type Drivers } from '../types';
 
@@ -15,7 +15,7 @@ function Pill({ active, payload, currency, asOfDate, pinned }: { active?: boolea
     <div className="ctip">
       <small>{p.date === asOfDate ? 'Today, ' : ''}{shortDay(p.date)}</small>
       <b>
-        {compactMoney(p.cumulative, currency)}
+        {wholeMoney(p.cumulative, currency)}
         {p.vsPace !== null && ` · ${p.vsPace < 0 ? '−' : '+'}${gapNumber(Math.abs(p.vsPace))} vs pace`}
       </b>
     </div>
@@ -64,7 +64,7 @@ function Plot({ chart, asOfDate }: { chart: Chart; asOfDate: string | null }) {
   const lastActual = [...data].reverse().find((p) => p.cumulative !== null);
   const [width, setWidth] = useState(640);
   const calloutText = lastActual && lastActual.cumulative !== null
-    ? `${compactMoney(lastActual.cumulative, chart.currency)}${lastActual.vsPace !== null ? ` \u00B7 ${lastActual.vsPace < 0 ? '\u2212' : '+'}${gapNumber(Math.abs(lastActual.vsPace))} vs pace` : ''}`
+    ? `${wholeMoney(lastActual.cumulative, chart.currency)}${lastActual.vsPace !== null ? ` \u00B7 ${lastActual.vsPace < 0 ? '\u2212' : '+'}${gapNumber(Math.abs(lastActual.vsPace))} vs pace` : ''}`
     : '';
 
   return (
@@ -124,21 +124,21 @@ export function DriverCards({ drivers, asOfDate }: { drivers: Drivers; asOfDate:
   const cards = [
     <Driver
       key="projected" label={`Projected ${month}`} info={INFO.projected}
-      value={p.tooEarly || p.value === null ? 'Too early to project' : compactMoney(p.value, currency)}
+      value={p.tooEarly || p.value === null ? 'Too early to project' : wholeMoney(p.value, currency)}
       note={p.tooEarly || p.value === null ? 'Needs a few days of data' : p.percentOfTarget === null ? "at today's rate" : `${Math.round(p.percentOfTarget)}% of target at today's rate`}
     />,
   ];
   // No month target (or the last day): the API sends no needed-per-day figure, so the card is left out
   if (n.value !== null) {
     cards.push(
-      <Driver key="needed" label="Needed per day" info={INFO.needed} value={compactMoney(n.value, currency)} note={`for the last ${n.daysLeft === 1 ? 'day' : `${n.daysLeft} days`}`} />,
+      <Driver key="needed" label="Needed per day" info={INFO.needed} value={wholeMoney(n.value, currency)} note={`for the last ${n.daysLeft === 1 ? 'day' : `${n.daysLeft} days`}`} />,
     );
   }
   cards.push(
     <Driver
       key="lever" label="Biggest lever" info={INFO.lever}
       value={l.rate ? LEVER_LABEL[l.rate] : 'None'}
-      note={l.rate && l.value !== null ? `+${plural(l.points, 'pt')} = +${compactMoney(l.value, currency)} this month` : 'Both rates are on target'}
+      note={l.rate && l.value !== null ? `+${plural(l.points, 'pt')} = +${wholeMoney(l.value, currency)} this month` : 'Both rates are on target'}
     />,
   );
   return <div className={`drivers3 n${cards.length}`}>{cards}</div>;

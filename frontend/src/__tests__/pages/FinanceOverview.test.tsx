@@ -88,10 +88,10 @@ describe('Finance Overview (M5-T34)', () => {
     expect(within(t).getByRole('tooltip')).toHaveTextContent('By delivery date. Orders delivered 1 Oct to 17 Oct.');
   });
 
-  it('shows n/a for a figure with no basis', async () => {
+  it('shows a dash for a figure with no basis', async () => {
     get.mockResolvedValue(withTiles((tiles) => tiles.map((t) => (t.key === 'netMargin' && t.status === 'ok' ? { ...t, value: 'n/a', badge: null } : t))));
     renderPage();
-    expect(await tile('Net margin')).toHaveTextContent('n/a');
+    expect(await tile('Net margin')).toHaveTextContent('—');
     expect(document.body.textContent).not.toMatch(/NaN/);
   });
 

@@ -114,6 +114,7 @@ export function Products() {
                 icon={<Trophy />}
                 tone="gold"
                 value={summary.bestSeller?.name ?? '—'}
+                className={summary.bestSeller ? 'kpi-name' : undefined}
                 label="Best seller this month"
                 footer={<><span>{summary.bestSeller ? `${summary.bestSeller.units} delivered` : 'Nothing delivered yet'}</span>{summary.bestSeller && <Tag>Main product</Tag>}</>}
               />

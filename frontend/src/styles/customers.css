@@ -8,7 +8,7 @@
 .v2 .ct2 .mut,.v2 .cdetail .mut{color:var(--ink-3)}
 .v2 .ct2 .num{font-variant-numeric:tabular-nums}
 .v2 .ct2 .r .sorth{justify-content:flex-end}
-.v2 .refs{color:var(--coral);font-weight:700}
+.v2 .refs{color:var(--coral);font-weight:500}
 .v2 .tags2{display:flex;gap:6px;align-items:center}
 .v2 .cfoot{display:flex;align-items:center;justify-content:space-between;padding:12px 20px;border-top:1px solid var(--line);color:var(--ink-3);font-size:13px;gap:12px;flex-wrap:wrap}
 /* new: the table scrolls sideways in the card instead of breaking the page */
@@ -21,22 +21,22 @@
 .v2 .cform{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .v2 .cform .span2{grid-column:1/-1}
 .v2 .cform .fl textarea{min-height:72px;resize:vertical}
-.v2 .cform .dup{margin-top:5px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:12.5px}
-.v2 .cform .dup a{color:var(--pine);font-weight:700}
+.v2 .cform .dup{margin-top:5px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:13px}
+.v2 .cform .dup a{color:var(--pine);font-weight:500}
 
 /* new: customer detail, built from the same cards, tiles and tags as the Dashboard and Orders */
 .v2 .cdetail > * + *{margin-top:16px}
 .v2 .cdetail > .head + *{margin-top:0}
-.v2 .cdetail .back{display:inline-flex;align-items:center;gap:6px;color:var(--ink-3);font-weight:600;font-size:13px;margin-bottom:10px}
+.v2 .cdetail .back{display:inline-flex;align-items:center;gap:6px;color:var(--ink-3);font-weight:500;font-size:13px;margin-bottom:10px}
 .v2 .cdetail .back svg.lucide{width:15px;height:15px}
 .v2 .cdetail .back:hover{color:var(--ink)}
 .v2 .cdetail .who .a.big{width:48px;height:48px;font-size:16px}
 .v2 .cdetail .nm{display:flex;align-items:center;gap:14px}
 .v2 .cdetail .nm h1{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.v2 .cdetail .nm small{display:block;color:var(--ink-3);margin-top:4px;font-size:13.5px}
+.v2 .cdetail .nm small{display:block;color:var(--ink-3);margin-top:4px;font-size:14px}
 .v2 .cdetail .hact{display:flex;gap:8px;flex-wrap:wrap}
 .v2 .cdetail .kpis{grid-template-columns:repeat(6,1fr);margin-top:0}
-.v2 .cdetail .kpis .v{font-size:24px}
+.v2 .cdetail .kpis .v{font-size:28px}
 .v2 .cdetail .cols{display:grid;grid-template-columns:1fr 1fr;gap:16px}
 .v2 .cdetail dl{padding:4px 20px 18px;display:grid;grid-template-columns:130px 1fr;gap:10px 12px}
 .v2 .cdetail dt{color:var(--ink-3);font-size:13px}
@@ -44,12 +44,12 @@
 /* opt-out flags (M9-T35): a dt and dd in one group that the grid still lays out as a row */
 .v2 .cdetail .optrow{display:contents}
 .v2 .cdetail .optsw{display:inline-flex;align-items:center;gap:10px}
-.v2 .cdetail .optnote{padding:0 20px 18px;color:var(--ink-3);font-size:12.5px}
+.v2 .cdetail .optnote{padding:0 20px 18px;color:var(--ink-3);font-size:13px}
 .v2 .cdetail .notes{padding:0 20px 18px;white-space:pre-wrap}
-.v2 .cdetail .bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 16px;border-radius:12px;font-size:13.5px}
+.v2 .cdetail .bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 16px;border-radius:var(--r);font-size:14px}
 .v2 .cdetail .bar.bad{background:var(--coral-soft);color:var(--coral)}
 .v2 .cdetail .bar.warn{background:var(--gold-soft);color:var(--warn-ink)}
-.v2 .cdetail .bar b{font-weight:700}
+.v2 .cdetail .bar b{font-weight:500}
 .v2 .cdetail .orow td:first-child{padding-left:20px}
 @media (max-width:1100px){.v2 .cdetail .kpis{grid-template-columns:repeat(3,1fr)}}
 @media (max-width:760px){

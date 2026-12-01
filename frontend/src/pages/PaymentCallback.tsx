@@ -90,14 +90,14 @@ export const PaymentCallback: React.FC = () => {
       {view === 'confirming' && (
         <>
           {icon(<Loader2 className="w-9 h-9 animate-spin" style={{ color: primary }} aria-hidden="true" />, `${primary}1a`)}
-          <h1 className="text-xl font-bold text-gray-900">Confirming your payment. Please wait.</h1>
+          <h1 className="text-xl font-semibold text-gray-900">Confirming your payment. Please wait.</h1>
         </>
       )}
 
       {view === 'pending' && (
         <>
           {icon(<Clock className="w-9 h-9" style={{ color: primary }} aria-hidden="true" />, `${primary}1a`)}
-          <h1 className="text-xl font-bold text-gray-900">We are waiting for your payment to be confirmed.</h1>
+          <h1 className="text-xl font-semibold text-gray-900">We are waiting for your payment to be confirmed.</h1>
           <p className="text-sm text-gray-600 mt-2">Keep this page open. It updates by itself.</p>
         </>
       )}
@@ -105,7 +105,7 @@ export const PaymentCallback: React.FC = () => {
       {view === 'stalled' && (
         <>
           {icon(<Clock className="w-9 h-9 text-amber-600" aria-hidden="true" />, '#fef3c7')}
-          <h1 className="text-xl font-bold text-gray-900">We have not received your payment yet.</h1>
+          <h1 className="text-xl font-semibold text-gray-900">We have not received your payment yet.</h1>
           <p className="text-sm text-gray-600 mt-2">
             If you were charged, your order will appear within a few minutes. Your reference is <span className="font-mono font-semibold">{reference}</span>.
           </p>
@@ -116,10 +116,10 @@ export const PaymentCallback: React.FC = () => {
       {view === 'success' && (
         <>
           {icon(<CheckCircle className="w-9 h-9" style={{ color: primary }} aria-hidden="true" />, `${primary}1a`)}
-          <h1 className="text-2xl font-bold text-gray-900">Order received.</h1>
+          <h1 className="text-2xl font-semibold text-gray-900">Order received.</h1>
           {outcome?.orderNumber && (
             <p className="text-gray-700 mt-2">
-              Your order number is <span className="font-bold font-mono" style={{ color: primary }} data-testid="order-number">{outcome.orderNumber}</span>.
+              Your order number is <span className="font-semibold font-mono" style={{ color: primary }} data-testid="order-number">{outcome.orderNumber}</span>.
             </p>
           )}
           {outcome?.orderType === 'digital' && (
@@ -133,12 +133,12 @@ export const PaymentCallback: React.FC = () => {
       {view === 'failed' && (
         <>
           {icon(<XCircle className="w-9 h-9 text-red-600" aria-hidden="true" />, '#fee2e2')}
-          <h1 className="text-xl font-bold text-gray-900">The payment did not go through.</h1>
+          <h1 className="text-xl font-semibold text-gray-900">The payment did not go through.</h1>
           {outcome?.formSlug && (
             // Same tab: the Facebook in-app browser loses a new one.
             <a
               href={`/form/${outcome.formSlug}`}
-              className="mt-5 inline-block w-full rounded-lg py-3 font-semibold text-white"
+              className="mt-5 inline-block w-full rounded-[10px] py-3 font-medium text-white"
               style={{ backgroundColor: primary }}
             >
               Try again
@@ -154,7 +154,7 @@ export const PaymentCallback: React.FC = () => {
       {view === 'not_found' && (
         <>
           {icon(<SearchX className="w-9 h-9 text-gray-500" aria-hidden="true" />, '#f3f4f6')}
-          <h1 className="text-xl font-bold text-gray-900">We could not find this payment.</h1>
+          <h1 className="text-xl font-semibold text-gray-900">We could not find this payment.</h1>
           <p className="text-sm text-gray-600 mt-2">Check the link or contact us.</p>
           <SupportLine supportWhatsapp={theme.supportWhatsapp} color={primary} />
         </>

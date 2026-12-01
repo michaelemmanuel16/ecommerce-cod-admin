@@ -2,12 +2,14 @@ import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { format, startOfMonth } from 'date-fns';
 import { Phone, MapPin, RefreshCw, Package, Search, X, ChevronDown } from 'lucide-react';
+import clsx from 'clsx';
 import { useAuthStore } from '../../stores/authStore';
 import { deliveriesService, DeliveryListItem, DeliveryPagination, formatDeliveryAddress } from '../../services/deliveries.service';
-import { Badge } from '../../components/ui/Badge';
-import { Skeleton } from '../../components/ui/Skeleton';
+import { EmptyState, Skeleton, Tag } from '../../components/ui-v2';
+import { STATUS_TONE } from '../orders/model';
 import { ORDER_STATUS_CONFIG } from '../../utils/constants';
 import { OrderStatus } from '../../types';
+import { formatCurrency } from '../../utils/format';
 import toast from 'react-hot-toast';
 
 type Tab = 'all' | 'pending' | 'transit' | 'done';
@@ -158,44 +160,43 @@ export default function MobileDeliveries() {
   ];
 
   return (
-    <div className="flex flex-col h-full bg-gray-50">
+    <div className="m-page">
       {/* Header */}
-      <div className="bg-white px-4 pt-3 pb-2 border-b">
-        <div className="flex items-center justify-between mb-2">
-          <h1 className="text-lg font-semibold text-gray-900">My Deliveries</h1>
-          <span className="text-xs text-gray-500">
+      <div className="m-head">
+        <div className="m-headrow">
+          <h1>My deliveries</h1>
+          <span className="m-date">
             {new Date().toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}
           </span>
         </div>
 
         {/* Search Bar */}
-        <div className="relative mb-2">
-          <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+        <div className="m-search">
+          <Search aria-hidden="true" />
           <input
             type="text"
             value={searchInput}
             onChange={e => handleSearchChange(e.target.value)}
             placeholder="Search name, phone, address, order #..."
-            className="w-full pl-9 pr-8 py-2 bg-gray-100 rounded-lg text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white"
+            aria-label="Search deliveries"
           />
           {searchInput && (
-            <button onClick={clearSearch} className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-gray-400">
-              <X size={14} />
+            <button type="button" onClick={clearSearch} className="m-clear" aria-label="Clear search">
+              <X aria-hidden="true" />
             </button>
           )}
         </div>
 
         {/* Filter Tabs */}
-        <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1" style={{ scrollbarWidth: 'none' }}>
+        <div className="m-chips" role="tablist" aria-label="Filter deliveries">
           {tabs.map(tab => (
             <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === tab.key}
               key={tab.key}
               onClick={() => setActiveTab(tab.key)}
-              className={`flex-shrink-0 px-3 py-1.5 rounded-full text-xs font-medium transition-colors ${
-                activeTab === tab.key
-                  ? 'bg-blue-600 text-white'
-                  : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-              }`}
+              className={clsx('m-chip', activeTab === tab.key && 'on')}
             >
               {tab.label}
               {tabCounts[tab.key] != null ? ` (${tabCounts[tab.key]})` : ''}
@@ -207,64 +208,53 @@ export default function MobileDeliveries() {
       {/* Content */}
       <div
         ref={scrollRef}
-        className="flex-1 overflow-y-auto"
-        style={{ overscrollBehaviorY: 'contain' }}
+        className="m-scroll"
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
       >
         {/* Pull-to-refresh indicator */}
         {pullDistance > 0 && (
-          <div
-            className="flex items-center justify-center text-gray-400 transition-all"
-            style={{ height: pullDistance }}
-          >
-            <RefreshCw
-              size={20}
-              className={pullDistance > 60 ? 'text-blue-500 animate-spin' : ''}
-            />
+          <div className={clsx('m-pull', pullDistance > 60 && 'ready')} style={{ height: pullDistance }}>
+            <RefreshCw aria-hidden="true" />
           </div>
         )}
 
         {/* Refreshing indicator */}
         {refreshing && (
-          <div className="flex items-center justify-center py-3">
-            <RefreshCw size={18} className="text-blue-500 animate-spin" />
-            <span className="ml-2 text-xs text-gray-500">Refreshing...</span>
+          <div className="m-pull" style={{ height: 44 }} role="status">
+            <RefreshCw className="m-spin" aria-hidden="true" />
+            <span>Refreshing...</span>
           </div>
         )}
 
-        <div className="p-4 space-y-3">
+        <div className="m-list">
           {loading ? (
-            Array.from({ length: 4 }).map((_, i) => (
-              <div key={i} className="bg-white rounded-xl p-4 shadow-sm space-y-3">
-                <div className="flex justify-between">
-                  <Skeleton className="h-5 w-32" />
-                  <Skeleton className="h-5 w-16" />
+            <div aria-busy="true" aria-label="Loading" className="m-list" style={{ padding: 0 }}>
+              {Array.from({ length: 4 }).map((_, i) => (
+                <div key={i} className="card m-card">
+                  <div className="m-row">
+                    <Skeleton width={128} height={20} />
+                    <Skeleton width={64} height={20} />
+                  </div>
+                  <Skeleton width={192} height={16} />
+                  <div className="m-row">
+                    <Skeleton width={112} height={20} />
+                    <Skeleton width={48} height={16} />
+                  </div>
                 </div>
-                <Skeleton className="h-4 w-48" />
-                <div className="flex justify-between items-center">
-                  <Skeleton className="h-5 w-28" />
-                  <Skeleton className="h-4 w-12" />
-                </div>
-              </div>
-            ))
+              ))}
+            </div>
           ) : deliveries.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-16 text-gray-400">
-              <Package size={48} strokeWidth={1.5} />
-              <p className="mt-3 text-sm font-medium">
-                {search ? 'No deliveries match your search' :
+            <EmptyState
+              icon={<Package />}
+              title={search ? 'No deliveries match your search' :
                  activeTab === 'all' ? 'No deliveries assigned' :
                  activeTab === 'pending' ? 'No pending deliveries' :
                  activeTab === 'transit' ? 'No deliveries in transit' :
                  'No completed deliveries'}
-              </p>
-              {search && (
-                <button onClick={clearSearch} className="mt-2 text-blue-600 text-sm font-medium">
-                  Clear search
-                </button>
-              )}
-            </div>
+              action={search ? <button type="button" onClick={clearSearch} className="btn">Clear search</button> : undefined}
+            />
           ) : (
             <>
               {deliveries.map(delivery => {
@@ -273,39 +263,40 @@ export default function MobileDeliveries() {
                 const address = formatDeliveryAddress(delivery.order);
                 const status = (delivery.order?.status || '') as OrderStatus;
                 const statusConfig = ORDER_STATUS_CONFIG[status];
+                const open = () => navigate(delivery.id > 0 ? `/m/deliveries/${delivery.id}` : `/m/deliveries/order/${delivery.orderId}`);
 
                 return (
                   <div
                     key={`${delivery.id}-${delivery.orderId}`}
-                    onClick={() => navigate(delivery.id > 0 ? `/m/deliveries/${delivery.id}` : `/m/deliveries/order/${delivery.orderId}`)}
-                    className="bg-white rounded-xl p-4 shadow-sm active:bg-gray-50 cursor-pointer transition-colors"
+                    role="link"
+                    tabIndex={0}
+                    onClick={open}
+                    onKeyDown={e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); open(); } }}
+                    className="card m-card tap"
                   >
-                    <div className="flex justify-between items-start mb-2">
-                      <span className="font-semibold text-gray-900 text-sm">
-                        {customerName}
-                      </span>
-                      <span className="font-bold text-gray-900 text-sm">
-                        GH₵{(delivery.order?.totalAmount || 0).toFixed(2)}
+                    <div className="m-row">
+                      <b>{customerName}</b>
+                      <span className="m-amt num">
+                        {formatCurrency(delivery.order?.totalAmount || 0)}
                       </span>
                     </div>
 
-                    <p className="text-xs text-gray-500 mb-2 line-clamp-1">
-                      {address}
-                    </p>
+                    <p className="m-sub">{address}</p>
 
-                    <div className="flex items-center justify-between">
-                      <Badge variant="status" status={status}>
+                    <div className="m-meta">
+                      <Tag tone={STATUS_TONE[status] ?? 'n'} dot>
                         {statusConfig?.label || status}
-                      </Badge>
+                      </Tag>
 
-                      <div className="flex items-center gap-3">
+                      <div className="m-actions">
                         {customer?.phoneNumber && (
                           <a
                             href={`tel:${customer.phoneNumber}`}
                             onClick={e => e.stopPropagation()}
-                            className="p-1.5 rounded-full bg-green-50 text-green-600 active:bg-green-100"
+                            className="m-iconlink"
+                            aria-label={`Call ${customerName}`}
                           >
-                            <Phone size={14} />
+                            <Phone aria-hidden="true" />
                           </a>
                         )}
                         {delivery.order?.deliveryAddress && (
@@ -314,12 +305,13 @@ export default function MobileDeliveries() {
                             target="_blank"
                             rel="noopener noreferrer"
                             onClick={e => e.stopPropagation()}
-                            className="p-1.5 rounded-full bg-blue-50 text-blue-600 active:bg-blue-100"
+                            className="m-iconlink"
+                            aria-label={`Open ${customerName}'s address in maps`}
                           >
-                            <MapPin size={14} />
+                            <MapPin aria-hidden="true" />
                           </a>
                         )}
-                        <span className="text-xs text-gray-400">
+                        <span className="m-time">
                           {formatTime(delivery.scheduledTime || delivery.createdAt)}
                         </span>
                       </div>
@@ -331,18 +323,19 @@ export default function MobileDeliveries() {
               {/* Load More */}
               {hasMore && (
                 <button
+                  type="button"
                   onClick={handleLoadMore}
                   disabled={loadingMore}
-                  className="w-full py-3 flex items-center justify-center gap-2 text-sm font-medium text-blue-600 bg-white rounded-xl shadow-sm active:bg-gray-50 disabled:opacity-50"
+                  className="btn m-more"
                 >
                   {loadingMore ? (
                     <>
-                      <RefreshCw size={14} className="animate-spin" />
+                      <RefreshCw className="m-spin" aria-hidden="true" />
                       Loading...
                     </>
                   ) : (
                     <>
-                      <ChevronDown size={14} />
+                      <ChevronDown aria-hidden="true" />
                       Load more ({pagination!.total - deliveries.length} remaining)
                     </>
                   )}

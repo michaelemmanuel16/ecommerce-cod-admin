@@ -121,7 +121,7 @@ export const deliveryAgentConfig: DashboardConfig = {
         innerRadius: 60,
         showLabels: true,
         showLegend: true,
-        colors: ['#3B82F6', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6', '#EC4899'],
+        colors: ['var(--pine)', 'var(--violet)', 'var(--gold)', 'var(--coral)', 'var(--mint)', 'var(--ink-3)'],
       },
     },
     // Ready for Pickup — orders the agent needs to pick up

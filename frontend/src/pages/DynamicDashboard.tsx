@@ -10,6 +10,8 @@ import { dashboardConfigs } from '../config/dashboards';
 import { DashboardLayout } from '../components/dashboard/DashboardLayout';
 import { useDashboardData } from '../hooks/useDashboardData';
 import type { DateRangePreset } from '../config/types/dashboard';
+import { useV2Page } from '../components/shell/useV2Page';
+import { EmptyState } from '../components/ui-v2';
 
 export interface DateRangeFilter {
   preset?: DateRangePreset;
@@ -19,6 +21,7 @@ export interface DateRangeFilter {
 
 export const DynamicDashboard: React.FC = () => {
   const { user } = useAuthStore();
+  useV2Page();
 
   // Get config based on user role
   const config = dashboardConfigs[user?.role || 'admin'];
@@ -39,21 +42,17 @@ export const DynamicDashboard: React.FC = () => {
   // Handle no config found
   if (!config) {
     return (
-      <div className="flex items-center justify-center min-h-screen">
-        <div className="text-center">
-          <h2 className="text-2xl font-bold text-gray-900 mb-2">
-            Dashboard Not Available
-          </h2>
-          <p className="text-gray-600">
-            No dashboard configuration found for role: {user?.role || 'unknown'}
-          </p>
-        </div>
+      <div className="card">
+        <EmptyState
+          title="Dashboard not available"
+          text={`No dashboard configuration found for role: ${user?.role || 'unknown'}`}
+        />
       </div>
     );
   }
 
   return (
-    <div className="relative">
+    <div>
       <DashboardLayout
         config={config}
         data={data}

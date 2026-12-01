@@ -1,0 +1,65 @@
+/* Pricing, subscription callback (unslop phase 2C). Public pages: cards, buttons and tags come from components.css,
+   the sheet below holds the page layout only. Colours come from tokens.css only. */
+.v2.pricing{min-height:100vh}
+.v2 .prwrap{max-width:1152px;margin:0 auto;padding-left:24px;padding-right:24px}
+.v2 .prnav{background:var(--card);border-bottom:1px solid var(--line)}
+.v2 .prnavin{height:64px;display:flex;align-items:center;justify-content:space-between}
+.v2 .prbrand{font-family:"Bricolage Grotesque",sans-serif;font-size:20px;font-weight:600;color:var(--pine)}
+.v2 .prnavlinks{display:flex;align-items:center;gap:16px}
+.v2 .prlogin{font-size:14px;font-weight:500;color:var(--ink-2);text-decoration:none}
+.v2 .prlogin:hover{color:var(--ink)}
+.v2 a.btn{text-decoration:none}
+.v2 .prhero{padding-top:64px;padding-bottom:32px}
+.v2 .prhero h1{font-size:28px;font-weight:600;line-height:1.2}
+.v2 .prhero p{margin-top:12px;color:var(--ink-2);font-size:16px;max-width:640px}
+.v2 .prsec{padding-bottom:32px}
+.v2 .prlast{padding-bottom:80px}
+
+/* table, 768px and up */
+.v2 .prtable{overflow:hidden}
+.v2 .prtable table{width:100%;border-collapse:collapse;text-align:left}
+.v2 .prtable th,.v2 .prtable td{padding:20px;border-bottom:1px solid var(--line);vertical-align:bottom;font-size:14px}
+.v2 .prtable thead th{font-weight:500}
+.v2 .prtable tbody th{font-weight:500;color:var(--ink-2);vertical-align:middle}
+.v2 .prtable tbody td{font-weight:500;vertical-align:middle}
+.v2 .prtable tbody th small{display:block;font-size:12px;color:var(--ink-3);font-weight:400}
+.v2 .prtable .prlead{width:33%}
+.v2 .prtable .prkey{color:var(--pine)}
+.v2 .prtable .mut{color:var(--ink-3)}
+.v2 .prtable tr:last-child :is(th,td){border-bottom:0}
+.v2 .prname{display:flex;align-items:center;gap:8px}
+.v2 .prname b{font-size:16px;font-weight:500}
+.v2 .prprice{margin-top:4px;font-size:28px;font-weight:600;line-height:1.2;font-family:"Bricolage Grotesque",sans-serif}
+.v2 .prprice span{font-size:14px;font-weight:400;color:var(--ink-3);font-family:"Plus Jakarta Sans",system-ui,sans-serif}
+.v2 .prcta{display:flex;justify-content:center;width:100%;min-height:44px;align-items:center}
+
+/* cards, under 768px */
+.v2 .prcards{display:none}
+.v2 .prcard{padding:24px;display:flex;flex-direction:column}
+.v2 .prcard.pop{border-color:var(--pine)}
+.v2 .prcard dl{margin:16px 0 20px;display:flex;flex-direction:column;gap:8px;font-size:14px}
+.v2 .prcard dl > div{display:flex;justify-content:space-between;gap:12px}
+.v2 .prcard dt{color:var(--ink-3)}
+.v2 .prcard dd{margin:0;font-weight:500}
+@media (max-width:767px){
+  .v2 .prtable{display:none}
+  .v2 .prcards{display:flex;flex-direction:column;gap:16px}
+  .v2 .prwrap{padding-left:16px;padding-right:16px}
+  .v2 .prhero{padding-top:40px}
+}
+.v2 .prnote{margin-top:16px;font-size:14px;color:var(--ink-3)}
+.v2 .prstrip{padding:24px}
+.v2 .prstrip b{font-weight:500}
+.v2 .prstrip p{margin-top:8px;font-size:14px;color:var(--ink-2)}
+
+/* subscription callback card (inside the app shell) */
+.v2 .cbwrap{max-width:420px;margin:48px auto 0}
+.v2 .cbcard{padding:32px;text-align:center}
+.v2 .cbcard .cbicon{width:48px;height:48px;color:var(--pine);margin:0 auto 16px;display:block}
+.v2 .cbcard .cbicon.ok{color:var(--ok-ink)}
+.v2 .cbcard .cbicon.bad{color:var(--coral)}
+.v2 .cbcard .cbicon.spin{animation:v2spin 1s linear infinite}
+@media (prefers-reduced-motion:reduce){.v2 .cbcard .cbicon.spin{animation:none}}
+.v2 .cbcard h1{font-size:20px;font-weight:600}
+.v2 .cbcard p{margin-top:8px;color:var(--ink-2)}
+.v2 .cbcard .btn{margin-top:24px;width:100%;justify-content:center}

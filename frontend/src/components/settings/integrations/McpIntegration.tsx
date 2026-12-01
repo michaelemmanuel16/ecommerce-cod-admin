@@ -186,7 +186,7 @@ export const McpIntegration: React.FC<McpIntegrationProps> = ({ onKeysChange }) 
       </div>
 
       <div className="px-6 py-2 border-b border-gray-100 text-xs text-gray-500">
-        <Link to="/settings?tab=users" className="text-blue-600 hover:text-blue-800 font-medium">Roles and tools</Link>
+        <Link to="/staff" className="text-blue-600 hover:text-blue-800 font-medium">Roles and tools</Link>
         {' '}decide what each assistant can do.
       </div>
 

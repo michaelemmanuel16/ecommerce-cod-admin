@@ -1,6 +1,7 @@
 import { useNavigate } from 'react-router-dom';
 import clsx from 'clsx';
-import { Skeleton, Table, Tag, type Column, type TagTone } from '../../../components/ui-v2';
+import { Skeleton, Table, Tag, type Column } from '../../../components/ui-v2';
+import { STATUS_TONE } from '../../orders/model';
 import { ORDER_STATUS_LABELS } from '../../../utils/orderStatus';
 import type { OrderStatus } from '../../../types';
 import { formatCurrency } from '../../../utils/format';
@@ -12,13 +13,6 @@ import { PATHS } from '../paths';
 import { BlockFrame, Tip } from './Frame';
 import type { Block, RecentOrder } from '../types';
 
-const STATUS_TONE: Record<string, TagTone> = {
-  delivered: 'ok', digital_delivered: 'ok',
-  out_for_delivery: 'v', preparing: 'v', ready_for_pickup: 'v',
-  pending_confirmation: 'warn', payment_pending: 'warn',
-  confirmed: 'n',
-  failed_delivery: 'bad', returned: 'bad', cancelled: 'bad', payment_failed: 'bad',
-};
 // The avatar colours of the mockup rows, in turn.
 const AVATARS = ['pine', 'gold', 'violet', 'coral'] as const;
 
@@ -43,7 +37,7 @@ function columns(rows: RecentOrder[]): Column<RecentOrder>[] {
       header: 'Status',
       render: (o) => (
         <>
-          <Tag tone={STATUS_TONE[o.status] ?? 'n'}>{ORDER_STATUS_LABELS[o.status as OrderStatus] ?? o.status}</Tag>
+          <Tag tone={STATUS_TONE[o.status as OrderStatus] ?? 'n'}>{ORDER_STATUS_LABELS[o.status as OrderStatus] ?? o.status}</Tag>
           {o.notReachable && <small className="note">Not reachable</small>}
         </>
       ),

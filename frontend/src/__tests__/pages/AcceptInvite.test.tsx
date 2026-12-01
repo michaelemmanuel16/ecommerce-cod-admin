@@ -44,6 +44,17 @@ async function fill(password: string, confirm: string) {
 }
 
 describe('AcceptInvite (M6-T06)', () => {
+  it('shows and hides the password with the eye toggle', async () => {
+    renderAt('/accept-invite?token=abc');
+    const field = await screen.findByLabelText('Password');
+    expect(field).toHaveAttribute('type', 'password');
+    const user = userEvent.setup();
+    await user.click(screen.getAllByRole('button', { name: 'Show password' })[0]);
+    expect(field).toHaveAttribute('type', 'text');
+    await user.click(screen.getByRole('button', { name: 'Hide password' }));
+    expect(field).toHaveAttribute('type', 'password');
+  });
+
   it('ticks the password rules as the password grows', async () => {
     renderAt('/accept-invite?token=abc');
     const rules = await screen.findByRole('list', { name: 'Password rules' });

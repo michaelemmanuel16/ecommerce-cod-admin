@@ -29,7 +29,8 @@ export function buildColumns({ target, total, canSwitch, onSwitch }: ColumnConte
         <div className="who">
           <div className={`a ${toneOf(p.partnerId)}`} aria-hidden="true">{initials(p.name)}</div>
           <div>
-            <b>{p.name}</b> <Tag tone={TYPE_TONE[p.type]}>{TYPE_LABEL[p.type]}</Tag>
+            <b className="pname" title={p.name}>{p.name}</b>
+            <Tag tone={TYPE_TONE[p.type]}>{TYPE_LABEL[p.type]}</Tag>
             {rowTags(p).map((t) => <Tag key={t.text} tone={t.tone}>{t.text}</Tag>)}
           </div>
         </div>

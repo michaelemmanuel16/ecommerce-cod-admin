@@ -18,7 +18,6 @@ const OUTCOME: Record<string, { label: string; color: string }> = {
   cancelled: { label: 'Cancelled', color: 'var(--ink-3)' },
   other: { label: 'Other', color: 'var(--ink-3)' },
 };
-const REASON_COLOR = ['var(--coral)', 'var(--gold)', 'var(--violet)', 'var(--ink-3)', 'var(--ink-3)'];
 const AVATAR = ['mint', 'violet', 'gold', 'coral'] as const;
 
 /** 190 minutes -> "3 h 10 min". */
@@ -102,12 +101,12 @@ export function TeamTab({ report, delivery, ctl, deliveryCtl }: { report: TeamRe
               <Card title="Why customers decline" aside={`${count(t.tiles.totalDeclined)} declined`}>
                 {t.declineReasons.length === 0 ? <EmptyState title="No declined orders" text="Nothing to explain in this range." /> : (
                   <div className="bars">
-                    {t.declineReasons.map((x, i) => {
+                    {t.declineReasons.map((x) => {
                       const top = Math.max(1, ...t.declineReasons.map((r) => r.count));
                       return (
                         <div className="bar-row" key={x.reason}>
                           <span>{reasonLabel(x.reason)}</span>
-                          <div className="track"><i style={{ width: `${(x.count / top) * 100}%`, background: REASON_COLOR[i % REASON_COLOR.length] }} /></div>
+                          <div className="track"><i style={{ width: `${(x.count / top) * 100}%` }} /></div>
                           <span className="val num">{wholePercent(x.percent)} <small>{count(x.count)}</small></span>
                         </div>
                       );

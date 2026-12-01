@@ -4,6 +4,7 @@ import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { useAuthStore } from '../stores/authStore';
 import { features } from '../config/features';
 import { Button, Input } from '../components/ui-v2';
+import { PasswordInput } from '../components/auth/PasswordInput';
 import { AuthLayout } from '../components/auth/AuthLayout';
 
 const loginSchema = z.object({
@@ -53,7 +54,7 @@ export const Login: React.FC = () => {
   };
 
   return (
-    <AuthLayout title="Sign in" subtitle="Welcome back. Sign in to your store.">
+    <AuthLayout title="Sign in" subtitle="Sign in to your store">
       <form onSubmit={onSubmit} noValidate>
         {notice && <div className="authnote ok" role="status">{notice}</div>}
         {errorMessage && <div className="authnote bad" role="alert">{errorMessage}</div>}
@@ -66,9 +67,8 @@ export const Login: React.FC = () => {
           error={errors.email}
           placeholder="you@example.com"
         />
-        <Input
+        <PasswordInput
           label="Password"
-          type="password"
           autoComplete="current-password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}

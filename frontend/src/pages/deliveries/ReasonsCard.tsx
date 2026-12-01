@@ -4,14 +4,6 @@ import type { FailureReasons, ReturnsSummary } from '../../services/delivery-par
 import { failureReasonLabel } from '../orders/reasons';
 import { count } from './model';
 
-const COLOR: Record<string, string> = {
-  not_reachable: 'var(--coral)',
-  refused: 'var(--gold)',
-  wrong_address: 'var(--violet)',
-  rescheduled: 'var(--ink-3)',
-  other: 'var(--ink-3)',
-};
-
 interface ReasonsCardProps {
   reasons: FailureReasons | null;
   /** Null when the role may not read stock: the missing-units line is left out. */
@@ -63,7 +55,7 @@ export function ReasonsCard({ reasons, returns, phrase, range }: ReasonsCardProp
                 aria-label={`${failureReasonLabel(r.reason)}, ${r.count} orders. Open them in Orders`}
               >
                 <span>{failureReasonLabel(r.reason)}</span>
-                <div className="track"><i style={{ width: `${(r.count / top) * 100}%`, background: COLOR[r.reason] }} /></div>
+                <div className="track"><i style={{ width: `${(r.count / top) * 100}%` }} /></div>
                 <span className="val num">{r.percent === null ? '—' : `${Math.round(r.percent)}%`} <small>{count(r.count)}</small></span>
               </Link>
             ))}

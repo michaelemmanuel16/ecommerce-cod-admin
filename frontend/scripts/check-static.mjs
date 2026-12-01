@@ -60,6 +60,19 @@ export const SCANNED = [
   'src/pages/financial/overview',
   'src/styles/financeOverview.css',
   'src/services/finance-overview.service.ts',
+  // unslop phase 2C
+  'src/pages/DynamicDashboard.tsx',
+  'src/components/dashboard',
+  'src/pages/AgentMyInventory.tsx',
+  'src/pages/EarningsHistory.tsx',
+  'src/pages/Pricing.tsx',
+  'src/pages/Register.tsx',
+  'src/pages/SubscriptionCallback.tsx',
+  'src/components/layout/MobileLayout.tsx',
+  'src/pages/mobile',
+  'src/styles/agentHome.css',
+  'src/styles/pricing.css',
+  'src/styles/mobile.css',
   // later tasks: 'src/pages/v2', ...
 ];
 

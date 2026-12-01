@@ -4,7 +4,8 @@ import { readPref, writePref } from './prefs';
 export type ColumnId = 'select' | 'order' | 'customer' | 'altPhone' | 'product' | 'status' | 'rep' | 'agent' | 'amount' | 'date' | 'assign';
 
 const DEFAULT_WIDTHS: Record<ColumnId, number> = {
-  select: 48, order: 96, customer: 220, altPhone: 140, product: 180, status: 180, rep: 150, agent: 160, amount: 110, date: 130, assign: 64,
+  // sums to 1,104 with the alternate phone off: the table fits a 1,440 screen with Amount and Date in view
+  select: 40, order: 76, customer: 168, altPhone: 140, product: 160, status: 176, rep: 96, agent: 136, amount: 112, date: 108, assign: 44,
 };
 const MIN_WIDTH = 64;
 /** F-307: the alternate phone is off until the person turns it on from the column menu. */

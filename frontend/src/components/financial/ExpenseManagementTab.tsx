@@ -124,7 +124,7 @@ export const ExpenseManagementTab: React.FC = () => {
                     <td>{formatDate(expense.expenseDate, 'd MMM')}</td>
                     <td><Tag>{expense.category}</Tag></td>
                     <td className="desc">{expense.description}</td>
-                    <td>{expense.paidFrom ? PAID_FROM_LABELS[expense.paidFrom] : '-'}</td>
+                    <td>{expense.paidFrom ? PAID_FROM_LABELS[expense.paidFrom] : '—'}</td>
                     <td className="r num"><b>{formatCurrency(expense.amount)}</b></td>
                     <td className="r">
                       <span className="rowact">

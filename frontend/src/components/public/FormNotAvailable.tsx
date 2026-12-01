@@ -12,10 +12,10 @@ interface FormNotAvailableProps {
 /** The form is missing, switched off or archived. No link to the admin app. */
 export const FormNotAvailable: React.FC<FormNotAvailableProps> = ({ supportWhatsapp, message = 'This form is not available.', embedded }) => (
   <PublicScreen embedded={embedded}>
-    <StatusIcon tint="#f3f4f6">
-      <XCircle className="w-9 h-9 text-gray-500" aria-hidden="true" />
+    <StatusIcon tint="#F0F4F3">
+      <XCircle className="w-9 h-9 text-[#4A5A57]" aria-hidden="true" />
     </StatusIcon>
-    <h1 className="text-xl font-bold text-gray-900">{message}</h1>
+    <h1 className="text-xl font-semibold text-[#14211F]">{message}</h1>
     <SupportLine supportWhatsapp={supportWhatsapp} lead="Need help?" />
   </PublicScreen>
 );

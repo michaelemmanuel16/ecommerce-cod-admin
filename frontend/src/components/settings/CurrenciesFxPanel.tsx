@@ -1,27 +1,34 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Save } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { Card } from '../ui/Card';
-import { Button } from '../ui/Button';
+import { Button, Card, Input, Select, Table, Tag, Tile } from '../ui-v2';
+import type { Column } from '../ui-v2/Table';
 import { adminService } from '../../services/admin.service';
 import { analyticsService } from '../../services/analytics.service';
 import { fxService, FxCurrentRate, FxHistoryRow, FxRatesResponse } from '../../services/fx.service';
 import { SUPPORTED_CURRENCIES, getCurrencyOptionLabel } from '../../utils/countries';
 import { formatCurrency } from '../../utils/format';
 import { STALE_MANUAL_DAYS, formatRateHelper, formatSampleRate, isStaleManualRate } from '../../utils/fx';
+import '../../styles/currencies.css';
 
 interface Props {
   /** Called after the store currency was saved, so the rest of the app reloads its config. */
   onStoreCurrencySaved?: () => void;
 }
 
-const inputClass = 'px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500';
-
 /**
- * Settings, Currencies and FX tab (M1-T32). Plain styling; M3 restyles it.
+ * Settings, Currencies and FX tab (M1-T32), in the v2 look.
  * Tiles: revenue in the store currency and a sample rate. The ad spend tile is left out: the app stores no ad
  * account currency yet, so there is nothing to show.
  */
+type HistoryColumn = Column<FxHistoryRow>;
+
+const HISTORY_COLUMNS: HistoryColumn[] = [
+  { key: 'date', header: 'Date', render: (h) => h.date },
+  { key: 'pair', header: 'Pair', render: (h) => `${h.from} to ${h.to}` },
+  { key: 'rate', header: 'Rate', render: (h) => h.rate },
+  { key: 'source', header: 'Source', render: (h) => (h.source === 'manual' ? 'Manual' : 'Automatic') },
+];
+
 export const CurrenciesFxPanel: React.FC<Props> = ({ onStoreCurrencySaved }) => {
   const [data, setData] = useState<FxRatesResponse | null>(null);
   const [history, setHistory] = useState<FxHistoryRow[]>([]);
@@ -53,7 +60,7 @@ export const CurrenciesFxPanel: React.FC<Props> = ({ onStoreCurrencySaved }) => 
 
   useEffect(() => { loadRates(); loadRevenue(); }, [loadRates, loadRevenue]);
 
-  if (!data) return <Card><div className="p-6 text-sm text-gray-500">Loading currencies...</div></Card>;
+  if (!data) return <Card><p className="setnote">Loading currencies</p></Card>;
 
   const storeCurrency = currencyOverride ?? data.storeCurrency;
   const currencyChanged = storeCurrency !== data.storeCurrency;
@@ -114,157 +121,118 @@ export const CurrenciesFxPanel: React.FC<Props> = ({ onStoreCurrencySaved }) => 
   };
 
   return (
-    <form onSubmit={handleSave} className="space-y-6">
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <Card>
-          <div className="p-4" data-testid="tile-revenue">
-            <div className="text-sm text-gray-500">Revenue this month, in {data.storeCurrency}</div>
-            <div className="text-2xl font-semibold text-gray-900">
-              {revenue ? formatCurrency(revenue.value, revenue.currency) : '-'}
-            </div>
-          </div>
-        </Card>
-        <Card>
-          <div className="p-4" data-testid="tile-sample-rate">
-            <div className="text-sm text-gray-500">Sample rate</div>
-            <div className="text-2xl font-semibold text-gray-900">
-              {sample && sample.rate !== null ? formatSampleRate(sample.from, sample.to, sample.rate) : 'No rate yet'}
-            </div>
-          </div>
-        </Card>
+    <form onSubmit={handleSave} className="secs">
+      <div className="curtiles">
+        <div data-testid="tile-revenue">
+          <Tile
+            label={`Revenue this month, in ${data.storeCurrency}`}
+            value={revenue ? formatCurrency(revenue.value, revenue.currency) : '-'}
+          />
+        </div>
+        <div data-testid="tile-sample-rate">
+          <Tile
+            label="Sample rate"
+            value={sample && sample.rate !== null ? formatSampleRate(sample.from, sample.to, sample.rate) : 'No rate yet'}
+          />
+        </div>
       </div>
 
-      <Card>
-        <div className="p-6 space-y-3">
-          <h3 className="text-lg font-semibold text-gray-900">Store currency</h3>
-          <select
-            aria-label="Store currency"
+      <Card title="Store currency">
+        <div className="fields">
+          <Select
+            label="Store currency"
+            className="full"
             value={storeCurrency}
             onChange={(e) => setCurrencyOverride(e.target.value)}
-            className={`${inputClass} w-full md:w-1/2`}
+            hint="All figures show in the store currency. You can change it at any time."
           >
             {!SUPPORTED_CURRENCIES.includes(storeCurrency as any) && <option value={storeCurrency}>{storeCurrency}</option>}
             {SUPPORTED_CURRENCIES.map((c) => (
               <option key={c} value={c}>{getCurrencyOptionLabel(c)}</option>
             ))}
-          </select>
-          <p className="text-sm text-gray-500">All figures show in the store currency. You can change it at any time.</p>
-          {currencyChanged && (
-            <p data-testid="currency-change-note" className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-3">
-              Old orders keep the currency they were entered in. Nothing is rewritten. Reports convert each record
-              at the rate of its own date, so every past day needs a rate; a missing day uses the nearest earlier rate.
-            </p>
+          </Select>
+        </div>
+        {currencyChanged && (
+          <p data-testid="currency-change-note" className="setbar warn curnote">
+            Old orders keep the currency they were entered in. Nothing is rewritten. Reports convert each record
+            at the rate of its own date, so every past day needs a rate; a missing day uses the nearest earlier rate.
+          </p>
+        )}
+      </Card>
+
+      <Card title="Extra currencies">
+        {data.rates.length === 0 && <p className="setnote">No extra currency in use. Add one below.</p>}
+        {data.rates.map((r) => {
+          const stale = isStaleManualRate(r, data.today);
+          const draft = drafts[r.to] ?? '';
+          const shown = draft !== '' && Number(draft) > 0 ? Number(draft) : r.rate;
+          return (
+            <div key={r.to} className="currow" data-testid={`row-${r.to}`}>
+              <div className="curhead">
+                <b>{r.to}</b>
+                <span>{r.rate !== null ? formatSampleRate(r.from, r.to, r.rate) : 'No rate yet'}</span>
+                <Tag data-testid={`source-${r.to}`}>{r.source === 'manual' ? 'Manual' : 'Automatic'}</Tag>
+                <small>{r.exact ? `Rate of ${r.date}` : `Nearest earlier rate, ${r.date}`}</small>
+              </div>
+              {stale && (
+                <p data-testid={`stale-warning-${r.to}`} className="setbar warn">
+                  This manual rate is more than {STALE_MANUAL_DAYS} days old. Enter a new one or use today&apos;s rate.
+                </p>
+              )}
+              <div className="curact">
+                <Input
+                  compact
+                  label={`Manual rate for ${r.to}`}
+                  type="number"
+                  step="any"
+                  min="0"
+                  placeholder={`Manual rate (1 ${r.from} = ? ${r.to})`}
+                  value={draft}
+                  onChange={(e) => setDrafts({ ...drafts, [r.to]: e.target.value })}
+                />
+                <Button onClick={() => handleUseToday(r.to)}>Use today&apos;s rate</Button>
+              </div>
+              {shown !== null && <p className="hint">{formatRateHelper(r.from, r.to, shown)}</p>}
+            </div>
+          );
+        })}
+
+        <div className="curadd">
+          <Select compact label="Add a currency" value={newCurrency} onChange={(e) => setNewCurrency(e.target.value)}>
+            <option value="">Add a currency</option>
+            {addable.map((c) => (
+              <option key={c} value={c}>{getCurrencyOptionLabel(c)}</option>
+            ))}
+          </Select>
+          <Input
+            compact
+            label="Rate for the new currency"
+            type="number"
+            step="any"
+            min="0"
+            placeholder={`1 ${data.storeCurrency} = ?`}
+            value={newRate}
+            onChange={(e) => setNewRate(e.target.value)}
+          />
+          <Button onClick={handleAdd}>Add</Button>
+        </div>
+      </Card>
+
+      <Card title="Rate history">
+        <div data-testid="fx-history">
+          {history.length === 0 ? (
+            <p className="setnote">No rates stored yet.</p>
+          ) : (
+            <Table label="Rate history" columns={HISTORY_COLUMNS} rows={history} rowKey={(h) => h.id} />
           )}
         </div>
+        <p className="hint curprov">
+          Daily rates by <a href={data.provider.url}>{data.provider.name}</a>.
+        </p>
       </Card>
 
-      <Card>
-        <div className="p-6 space-y-4">
-          <h3 className="text-lg font-semibold text-gray-900">Extra currencies</h3>
-          {data.rates.length === 0 && <p className="text-sm text-gray-500">No extra currency in use. Add one below.</p>}
-          {data.rates.map((r) => {
-            const stale = isStaleManualRate(r, data.today);
-            const draft = drafts[r.to] ?? '';
-            const shown = draft !== '' && Number(draft) > 0 ? Number(draft) : r.rate;
-            return (
-              <div key={r.to} className="border border-gray-200 rounded-lg p-4 space-y-2" data-testid={`row-${r.to}`}>
-                <div className="flex flex-wrap items-center gap-3">
-                  <span className="font-medium text-gray-900">{r.to}</span>
-                  <span>{r.rate !== null ? formatSampleRate(r.from, r.to, r.rate) : 'No rate yet'}</span>
-                  <span
-                    data-testid={`source-${r.to}`}
-                    className={`text-xs px-2 py-0.5 rounded-full ${r.source === 'manual' ? 'bg-purple-100 text-purple-800' : 'bg-gray-100 text-gray-700'}`}
-                  >
-                    {r.source === 'manual' ? 'Manual' : 'Automatic'}
-                  </span>
-                  <span className="text-xs text-gray-500">{r.exact ? `Rate of ${r.date}` : `Nearest earlier rate, ${r.date}`}</span>
-                </div>
-                {stale && (
-                  <p data-testid={`stale-warning-${r.to}`} className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-2">
-                    This manual rate is more than {STALE_MANUAL_DAYS} days old. Enter a new one or use today&apos;s rate.
-                  </p>
-                )}
-                <div className="flex flex-wrap items-center gap-3">
-                  <input
-                    type="number"
-                    step="any"
-                    min="0"
-                    aria-label={`Manual rate for ${r.to}`}
-                    placeholder={`Manual rate (1 ${r.from} = ? ${r.to})`}
-                    value={draft}
-                    onChange={(e) => setDrafts({ ...drafts, [r.to]: e.target.value })}
-                    className={`${inputClass} w-56`}
-                  />
-                  <Button type="button" variant="outline" onClick={() => handleUseToday(r.to)}>
-                    Use today&apos;s rate
-                  </Button>
-                </div>
-                {shown !== null && <p className="text-xs text-gray-500">{formatRateHelper(r.from, r.to, shown)}</p>}
-              </div>
-            );
-          })}
-
-          <div className="flex flex-wrap items-center gap-3 pt-2">
-            <select aria-label="Add a currency" value={newCurrency} onChange={(e) => setNewCurrency(e.target.value)} className={inputClass}>
-              <option value="">Add a currency...</option>
-              {addable.map((c) => (
-                <option key={c} value={c}>{getCurrencyOptionLabel(c)}</option>
-              ))}
-            </select>
-            <input
-              type="number"
-              step="any"
-              min="0"
-              aria-label="Rate for the new currency"
-              placeholder={`1 ${data.storeCurrency} = ?`}
-              value={newRate}
-              onChange={(e) => setNewRate(e.target.value)}
-              className={`${inputClass} w-40`}
-            />
-            <Button type="button" variant="outline" onClick={handleAdd}>Add</Button>
-          </div>
-        </div>
-      </Card>
-
-      <Card>
-        <div className="p-6">
-          <h3 className="text-lg font-semibold text-gray-900 mb-3">Rate history</h3>
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm" data-testid="fx-history">
-              <thead>
-                <tr className="text-left text-gray-500">
-                  <th className="py-2 pr-4">Date</th>
-                  <th className="py-2 pr-4">Pair</th>
-                  <th className="py-2 pr-4">Rate</th>
-                  <th className="py-2">Source</th>
-                </tr>
-              </thead>
-              <tbody>
-                {history.length === 0 && (
-                  <tr><td colSpan={4} className="py-3 text-gray-500">No rates stored yet.</td></tr>
-                )}
-                {history.map((h) => (
-                  <tr key={h.id} className="border-t border-gray-100">
-                    <td className="py-2 pr-4">{h.date}</td>
-                    <td className="py-2 pr-4">{h.from} to {h.to}</td>
-                    <td className="py-2 pr-4">{h.rate}</td>
-                    <td className="py-2">{h.source === 'manual' ? 'Manual' : 'Automatic'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <p className="text-xs text-gray-500 mt-3">
-            Daily rates by <a href={data.provider.url} className="underline">{data.provider.name}</a>.
-          </p>
-        </div>
-      </Card>
-
-      <div className="flex justify-end">
-        <Button variant="primary" type="submit" disabled={saving}>
-          <Save className="w-4 h-4 mr-2" />
-          Save
-        </Button>
+      <div className="curfoot">
+        <Button variant="primary" type="submit" disabled={saving}>Save</Button>
       </div>
     </form>
   );

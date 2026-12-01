@@ -4,7 +4,7 @@ import { Button, Skeleton, Tag, Tile, Tooltip, type TileTone } from '../../../co
 import { NOT_AVAILABLE, type Badge, type OkTile, type Tile as TileData, type TileKey } from '../../../services/finance-overview.service';
 import { PROGRESS_TAG } from '../../dashboard/copy';
 import { compactMoney, plural } from '../../dashboard/format';
-import { money, TILE_ORDER, wholePct } from './model';
+import { EMPTY, money, TILE_ORDER, wholePct } from './model';
 
 /** The icon and its tint per tile. Everything written on the tile comes from the API. */
 const ICON: Record<TileKey, { icon: ReactNode; tone: TileTone }> = {
@@ -64,7 +64,7 @@ function parts(t: OkTile, currency: string): { value: ReactNode; text: ReactNode
     case 'cashRunway': {
       const d = t.detail;
       return {
-        value: t.value === NOT_AVAILABLE ? NOT_AVAILABLE : `${t.value} ${t.value === 1 ? 'day' : 'days'}`,
+        value: t.value === NOT_AVAILABLE ? EMPTY : `${t.value} ${t.value === 1 ? 'day' : 'days'}`,
         text: t.value === NOT_AVAILABLE ? `No Meta spend in the last ${d.adDays} days` : `${money(d.cash, currency)} cash ÷ ${money(d.adsPerDay, currency)} ads a day`,
       };
     }

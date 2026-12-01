@@ -1,7 +1,7 @@
 import { TrendingUp } from 'lucide-react';
 import { Tag } from '../../../components/ui-v2';
 import { BAR_OF_PROGRESS, INFO, PROGRESS_TAG } from '../copy';
-import { compactMoney, hundredsMoney, monthName, plural, quarterOf, wholeMoney, wholePercent, parseDay } from '../format';
+import { hundredsMoney, monthName, plural, quarterOf, wholeMoney, wholePercent, parseDay } from '../format';
 import { PageLink } from '../links';
 import { PATHS } from '../paths';
 import { Tip } from './Frame';
@@ -28,7 +28,8 @@ function RungView({ label, info, rung, currency }: { label: string; info: typeof
       <small>
         <PageLink to={PATHS.targets} className="plain" tip={info}>{label}</PageLink>
       </small>
-      <div className="v num">{compactMoney(rung.actual, currency)} <Tag tone={tag.tone}>{tag.label}</Tag></div>
+      {/* "No target" is already said by the line under the figure and the empty bar: no tag for it */}
+      <div className="v num">{wholeMoney(rung.actual, currency)} {rung.tag !== 'no_target' && <Tag tone={tag.tone}>{tag.label}</Tag>}</div>
       <div className="t">
         {rung.target === null ? 'No target set' : `of ${wholeMoney(rung.target, currency)} · ${plural(rung.daysLeft, 'day')} left`}
       </div>
@@ -48,7 +49,7 @@ export function LadderCard({ ladder, asOfDate }: { ladder: Ladder; asOfDate: str
     <div className="card ladder">
       <div className="ns">
         <small><Tip info={INFO.northStar}>North Star{y ? ` ${y}` : ''} {'·'} delivered revenue</Tip></small>
-        <div className="big num">{compactMoney(year.actual, currency)}</div>
+        <div className="big num">{wholeMoney(year.actual, currency)}</div>
         <div className="of">{year.target === null ? 'No North Star target set yet' : `of ${wholeMoney(year.target, currency)} this year`}</div>
         {year.percent !== null && (
           <svg className="nsring" width="92" height="92" viewBox="0 0 92 92" aria-hidden="true">
@@ -57,7 +58,7 @@ export function LadderCard({ ladder, asOfDate }: { ladder: Ladder; asOfDate: str
               cx="46" cy="46" r="38" fill="none" stroke="var(--white)" strokeWidth="9" strokeLinecap="round"
               strokeDasharray={RING} strokeDashoffset={RING * (1 - Math.min(year.percent, 100) / 100)} transform="rotate(-90 46 46)"
             />
-            <text x="46" y="52" textAnchor="middle" fill="currentColor" fontFamily="Bricolage Grotesque" fontWeight="800" fontSize="19">{wholePercent(year.percent)}</text>
+            <text x="46" y="52" textAnchor="middle" fill="currentColor" fontFamily="Bricolage Grotesque" fontWeight="600" fontSize="20">{wholePercent(year.percent)}</text>
           </svg>
         )}
         {chip && (
@@ -73,7 +74,7 @@ export function LadderCard({ ladder, asOfDate }: { ladder: Ladder; asOfDate: str
         <RungView label={asOfDate ? `${monthName(asOfDate)} target` : 'Month target'} info={INFO.month} rung={month} currency={currency} />
         <div className="rung">
           <small><Tip info={INFO.today}>Today's target</Tip></small>
-          <div className="v num">{compactMoney(day.actual, currency)} <Tag tone={dayTag.tone}>{dayTag.label}</Tag></div>
+          <div className="v num">{wholeMoney(day.actual, currency)} {day.tag !== 'no_target' && <Tag tone={dayTag.tone}>{dayTag.label}</Tag>}</div>
           <div className="t">
             {day.target === null ? 'No target set' : `of ${hundredsMoney(day.target, currency)}`} {'\u00B7'} {day.deliveredOrders} delivered so far
           </div>

@@ -242,7 +242,7 @@ describe('Shell', () => {
     await screen.findByRole('link', { name: /Orders/ });
     expect(document.getElementById('command-palette-root')).not.toBeNull();
     expect(document.getElementById('ai-drawer-root')).not.toBeNull();
-    await userEvent.click(screen.getByRole('button', { name: /Search orders/ }));
+    await userEvent.click(screen.getByRole('button', { name: /Search or ask the agent/ }));
     expect(useShellStore.getState().paletteOpen).toBe(true);
     await userEvent.click(screen.getByRole('button', { name: /Ask agent/ }));
     expect(useShellStore.getState().drawerOpen).toBe(true);

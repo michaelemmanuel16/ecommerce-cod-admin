@@ -6,8 +6,10 @@ export type TagTone = 'ok' | 'bad' | 'warn' | 'v' | 'n';
 
 interface TagProps extends HTMLAttributes<HTMLSpanElement> {
   tone?: TagTone;
+  /** A small coloured dot and plain text, for a status. Inside a table cell, a detail value or a status cell the dot look is automatic. */
+  dot?: boolean;
 }
 
-export function Tag({ tone = 'n', className, ...rest }: TagProps) {
-  return <span className={clsx('tag', tone, className)} {...rest} />;
+export function Tag({ tone = 'n', dot, className, ...rest }: TagProps) {
+  return <span className={clsx('tag', tone, dot && 'dot', className)} {...rest} />;
 }
