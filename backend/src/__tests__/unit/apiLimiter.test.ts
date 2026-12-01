@@ -1,33 +1,76 @@
-import { describe, it, expect, jest } from '@jest/globals';
+import { describe, it, expect, beforeEach, jest } from '@jest/globals';
 import express from 'express';
 import request from 'supertest';
 import { generateAccessToken } from '../../utils/jwt';
 
+const sessions = new Set<number>();
+const activeUsers = new Set<number>();
+jest.mock('../../utils/prisma', () => ({
+  prismaBase: {
+    userSession: { findFirst: async ({ where }: any) => (sessions.has(where.id) ? { id: where.id } : null) },
+    user: { findFirst: async ({ where }: any) => (activeUsers.has(where.id) ? { id: where.id } : null) },
+  },
+}));
+
+// The limiter reads NODE_ENV when it loads; the production budgets are the ones under test.
+function load(budgets: { signedIn: number; anonymous: number; ipCeiling: number }) {
+  const before = process.env.NODE_ENV;
+  process.env.NODE_ENV = 'production';
+  let mod: any;
+  jest.isolateModules(() => { mod = require('../../middleware/rateLimiter'); });
+  process.env.NODE_ENV = before;
+  const app = express();
+  app.set('trust proxy', true);
+  app.use(mod.makeApiLimiter(budgets));
+  app.get('/x', (_req, res) => { res.json({ ok: true }); });
+  return { app, mod };
+}
+const token = (id: number, sid?: number) => generateAccessToken({ id, email: 'a@b.c', role: 'admin', tenantId: 't', ...(sid !== undefined && { sid }) } as any);
+const get = (app: express.Express, auth?: string, ip = '203.0.113.1') =>
+  request(app).get('/x').set('X-Forwarded-For', ip).set(auth ? { Authorization: `Bearer ${auth}` } : {});
+
 describe('apiLimiter budgets', () => {
-  it('counts a signed-in person on their own and gives them the larger budget', async () => {
-    // The limiter reads NODE_ENV when it loads; the production budgets are the ones under test.
-    const before = process.env.NODE_ENV;
-    process.env.NODE_ENV = 'production';
-    let limiter: any;
-    let limits: { SIGNED_IN_API_LIMIT: number; ANONYMOUS_API_LIMIT: number };
-    jest.isolateModules(() => {
-      const mod = require('../../middleware/rateLimiter');
-      limiter = mod.apiLimiter;
-      limits = mod;
-    });
-    process.env.NODE_ENV = before;
-    expect(limits!.SIGNED_IN_API_LIMIT).toBeGreaterThanOrEqual(5000);
+  beforeEach(() => { sessions.clear(); activeUsers.clear(); });
 
-    const app = express();
-    app.use(limiter);
-    app.get('/x', (_req, res) => { res.json({ ok: true }); });
-    const token = generateAccessToken({ id: 7, email: 'a@b.c', role: 'admin', tenantId: 't' } as any);
+  it('a live session of an active user gets the per-person budget (not the IP one); normal use stays under it', async () => {
+    const { app, mod } = load({ signedIn: 5, anonymous: 2, ipCeiling: 20000 });
+    sessions.add(11); activeUsers.add(7);
+    const codes: number[] = [];
+    for (let i = 0; i < 6; i++) codes.push((await get(app, token(7, 11))).status);
+    expect(codes).toEqual([200, 200, 200, 200, 200, 429]);
+    expect(mod.SIGNED_IN_API_LIMIT).toBe(6000);
+    expect(mod.IP_CEILING_API_LIMIT).toBe(20000);
+  });
 
-    const signed = await request(app).get('/x').set('Authorization', `Bearer ${token}`);
-    expect(Number(signed.headers['ratelimit-limit'])).toBe(limits!.SIGNED_IN_API_LIMIT);
-    const anon = await request(app).get('/x');
-    expect(Number(anon.headers['ratelimit-limit'])).toBe(limits!.ANONYMOUS_API_LIMIT);
-    const forged = await request(app).get('/x').set('Authorization', 'Bearer not-a-token');
-    expect(Number(forged.headers['ratelimit-limit'])).toBe(limits!.ANONYMOUS_API_LIMIT);
+  it('a revoked session, a deactivated user, a token with no session id and a bad token all get the small IP budget', async () => {
+    const { app } = load({ signedIn: 50, anonymous: 2, ipCeiling: 20000 });
+    activeUsers.add(7); sessions.add(12);
+    const cases: Array<[string, string]> = [
+      ['revoked', token(7, 99)],            // no session row
+      ['deactivated', token(8, 12)],        // session row, user not active
+      ['no sid', token(7)],
+      ['bad token', 'not-a-token'],
+    ];
+    for (const [i, [name, t]] of cases.entries()) {
+      const ip = `203.0.113.${100 + i}`;
+      const codes = [(await get(app, t, ip)).status, (await get(app, t, ip)).status, (await get(app, t, ip)).status];
+      expect([name, codes]).toEqual([name, [200, 200, 429]]);
+    }
+  });
+
+  it('many dead tokens from one IP share the one IP budget', async () => {
+    const { app } = load({ signedIn: 6000, anonymous: 3, ipCeiling: 20000 });
+    const codes: number[] = [];
+    for (let i = 0; i < 5; i++) codes.push((await get(app, token(100 + i, 900 + i), '198.51.100.9')).status);
+    expect(codes).toEqual([200, 200, 200, 429, 429]);
+  });
+
+  it('the per-IP ceiling trips across two live users from one IP, and not for another IP', async () => {
+    const { app } = load({ signedIn: 6000, anonymous: 500, ipCeiling: 4 });
+    sessions.add(1); sessions.add(2); activeUsers.add(1); activeUsers.add(2);
+    const codes: number[] = [];
+    for (const [u, s] of [[1, 1], [2, 2], [1, 1], [2, 2], [1, 1]]) codes.push((await get(app, token(u, s), '192.0.2.50')).status);
+    expect(codes).toEqual([200, 200, 200, 200, 429]);
+    expect((await get(app, token(1, 1), '192.0.2.51')).status).toBe(200);
   });
 });
