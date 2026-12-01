@@ -84,4 +84,16 @@ describe('/m delivery detail', () => {
     expect(screen.queryByRole('button', { name: 'Failed' })).not.toBeInTheDocument();
     expect(getDeliveryByOrderId).toHaveBeenCalledTimes(2);
   });
+
+  it('a delivered order shows a tick in the last step, not the number 3', async () => {
+    getDeliveryByOrderId.mockResolvedValue(row('delivered'));
+    render(
+      <MemoryRouter initialEntries={['/m/deliveries/order/1']}>
+        <Routes><Route path="/m/deliveries/order/:orderId" element={<MobileDeliveryDetail />} /></Routes>
+      </MemoryRouter>,
+    );
+    const steps = await screen.findByRole('list', { name: 'Delivery progress' });
+    expect(steps.textContent).not.toMatch(/[123]/);
+    expect(steps.querySelectorAll('.m-dot.on svg')).toHaveLength(3);
+  });
 });

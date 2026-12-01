@@ -8,7 +8,7 @@ export const LEGACY_ENDS = {
 } as const;
 
 type Person = { firstName: string; lastName: string } | null;
-const personName = (p: Person) => (p ? `${p.firstName} ${p.lastName}`.trim() : null);
+const personName = (p: Person) => (p ? [p.firstName, p.lastName].filter(Boolean).join(' ') || null : null);
 
 /** The name of one end when the row has no location: the agent, or "Store stock" for an allocation with no sender. */
 export function legacyEndNames(t: { transferType: string; fromLocation: unknown; toLocation: unknown; fromAgent: Person; toAgent: Person }) {

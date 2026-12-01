@@ -195,8 +195,10 @@ const SEGMENTS: Segment[] = ['delivered', 'failed', 'returned', 'outForDelivery'
 
 /** Everything the Overview needs for one period. */
 async function overviewFigures(tenantId: string, p: Period) {
-  const [r, revenue, byDay, placed, confirmed] = await Promise.all([
+  const [r, closed, revenue, byDay, placed, confirmed] = await Promise.all([
     rates(tenantId, p.from, p.to, { basis: 'cohort' }),
+    // Delivered, failed and returned count orders closed in the period, by the date of the outcome (as on the agent dashboard)
+    rates(tenantId, p.from, p.to, { basis: 'delivery' }),
     deliveredRevenue(tenantId, p.from, p.to),
     deliveredRevenueByDay(tenantId, p.from, p.to),
     ordersPlacedByDay(tenantId, p.from, p.to),
@@ -204,6 +206,7 @@ async function overviewFigures(tenantId: string, p: Period) {
   ]);
   return {
     rates: r,
+    closed,
     revenue,
     revenueByDay: new Map(byDay.map((d) => [d.date, d])),
     placedByDay: new Map(placed.map((d) => [d.date, d.count])),
@@ -224,9 +227,9 @@ function dayRow(f: OverviewFigures, date: string) {
 
 function overviewTiles(c: OverviewFigures, p: OverviewFigures | null, t: Awaited<ReturnType<typeof targetsOf>>, currency: string) {
   const conf = c.rates.confirmationRate;
-  const success = c.rates.deliverySuccessRate;
+  const success = c.closed.deliverySuccessRate;
   const pConf = p?.rates.confirmationRate;
-  const pSuccess = p?.rates.deliverySuccessRate;
+  const pSuccess = p?.closed.deliverySuccessRate;
   return {
     currency,
     /** Orders placed in the range (cohort), the same count the Dashboard confirmation rate is read from. */
@@ -241,7 +244,7 @@ function overviewTiles(c: OverviewFigures, p: OverviewFigures | null, t: Awaited
       dateBasis: 'deliveryDate',
       deliverySuccessRate: {
         ...rateTile(success.value, p ? pSuccess?.value ?? null : undefined),
-        target: t.successTarget, tag: rateTag(success.value, t.successTarget), basis: 'cohort',
+        target: t.successTarget, tag: rateTag(success.value, t.successTarget), basis: 'delivery',
         delivered: success.detail?.delivered ?? 0, closed: success.detail?.closed ?? 0,
       },
     },
@@ -252,13 +255,23 @@ function overviewTiles(c: OverviewFigures, p: OverviewFigures | null, t: Awaited
 
 function endedUp(c: OverviewFigures, statuses: Map<OrderStatus, number>) {
   const counts = new Map<Segment, number>(SEGMENTS.map((s) => [s, 0]));
-  for (const [status, n] of statuses) counts.set(SEGMENT_OF[status], (counts.get(SEGMENT_OF[status]) ?? 0) + n);
+  // Orders still open (out, waiting, pending, cancelled, other) are the ones placed in the range, by their status now.
+  // The three outcomes are the orders closed in the range, by outcome date, so this card and the tiles agree.
+  for (const [status, n] of statuses) {
+    const segment = SEGMENT_OF[status];
+    if (segment === 'delivered' || segment === 'failed' || segment === 'returned') continue;
+    counts.set(segment, (counts.get(segment) ?? 0) + n);
+  }
+  const outcome = c.closed.deliverySuccessRate.detail;
+  counts.set('delivered', outcome?.delivered ?? 0);
+  counts.set('failed', outcome?.failed ?? 0);
+  counts.set('returned', outcome?.returned ?? 0);
   const total = [...counts.values()].reduce((a, b) => a + b, 0);
   return {
     total,
     segments: SEGMENTS.map((key) => ({ key, count: counts.get(key) ?? 0, percent: sharePercent(counts.get(key) ?? 0, total) })),
     /** The note under the chart: "48% success, 34% yield". */
-    deliverySuccessRate: c.rates.deliverySuccessRate.value,
+    deliverySuccessRate: c.closed.deliverySuccessRate.value,
     orderToCashYield: c.rates.orderToCashYield.value,
   };
 }

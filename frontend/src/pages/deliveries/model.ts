@@ -50,7 +50,7 @@ export const toneOf = (id: number): (typeof AVATAR_TONES)[number] => AVATAR_TONE
 /** The small tags after a partner name: trial, inactive, unavailable (F-709). */
 export const rowTags = (row: Pick<PartnerRow, 'isActive' | 'isAvailable' | 'isTrial'>): Array<{ tone: TagTone; text: string }> => [
   ...(row.isTrial ? [{ tone: 'warn' as const, text: 'Trial' }] : []),
-  ...(!row.isActive ? [{ tone: 'n' as const, text: 'Inactive' }] : []),
+  ...(!row.isActive ? [{ tone: 'n' as const, text: 'Deactivated' }] : []),
   ...(row.isActive && !row.isAvailable ? [{ tone: 'bad' as const, text: 'Unavailable' }] : []),
 ];
 

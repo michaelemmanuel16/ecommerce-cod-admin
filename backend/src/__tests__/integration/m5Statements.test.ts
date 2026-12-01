@@ -71,7 +71,7 @@ describe('GET /api/financial/monthly-pl', () => {
   it('returns Aug, Sep, same days last month and to-date', async () => {
     const res = await pl(ownerA);
     expect(res.status).toBe(200);
-    expect(res.body.columns.map((c: any) => c.label)).toEqual(['Aug', 'Sep', '1-17 Sep', '1-17 Oct']);
+    expect(res.body.columns.map((c: any) => c.label)).toEqual(['Aug 2026', 'Sep 2026', '1-17 Sep 2026', '1-17 Oct 2026']);
     expect(res.body.targetNetMargin).toBe(35);
   });
 
@@ -81,6 +81,7 @@ describe('GET /api/financial/monthly-pl', () => {
     expect(aug.productCost).toBe('300.00');
     expect(aug.otherExpenses).toBe('100.00');
     expect(aug.deliveryFees).toBe('80.00'); // the retired 5040 holds the old delivery fee
+    expect(aug.deliveryFeesOldAccount).toBe('80.00'); // and the column says how much of the line sits there
     expect(aug.netProfit).toBe('520.00');
     expect(aug.netMarginPct).toBe(52);
     expect(aug.note).toBe('Booked with the older cost per set. Not restated.');
@@ -98,6 +99,7 @@ describe('GET /api/financial/monthly-pl', () => {
     expect(same.note).toBeNull();
     expect(to.revenue).toBe('3000.00');
     expect(to.deliveryFees).toBe('400.00');
+    expect(to.deliveryFeesOldAccount).toBe('0.00'); // new fees sit in 5070
     expect(to.repCommission).toBe('2768.00');
     expect(to.metaSpend).toBe('1000.00');
     expect(to.otherExpenses).toBe('0.00'); // the 20 Oct expense is after asOf
@@ -129,7 +131,7 @@ describe('GET /api/financial/monthly-pl', () => {
     const mine = await pl(ownerA);
     expect(JSON.stringify(mine.body)).not.toContain('999.00');
     const theirs = (await pl(ownerB)).body.columns;
-    expect(theirs.map((c: any) => c.label)).toEqual(['1-17 Sep', '1-17 Oct']); // no month column before B's first entry
+    expect(theirs.map((c: any) => c.label)).toEqual(['1-17 Sep 2026', '1-17 Oct 2026']); // no month column before B's first entry
     expect(theirs[1].revenue).toBe('999.00');
   });
 
@@ -197,7 +199,7 @@ describe('one ledger reader and the "not split out" rule', () => {
 
   it('a column is "not split out" only before the tenant\'s first 5050 posting; default notes follow it', async () => {
     const c8 = (await pl(ownerC, 'asOf=2026-10-17')).body.columns[0];
-    expect(c8.label).toBe('Aug');
+    expect(c8.label).toBe('Aug 2026');
     expect(c8.repCommission).toBe('50.00');
     expect(c8.repCommissionNote).toBeNull();
     expect(c8.note).toBeNull(); // the August default note belongs to columns booked before commission had its line

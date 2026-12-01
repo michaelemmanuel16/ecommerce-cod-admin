@@ -79,28 +79,31 @@ describe('cash position (F-928)', () => {
   });
 });
 
-describe('days to pay from settlement history', () => {
+describe('days to pay from the partners', () => {
   it('defaults to 7 days with no history (and tenant B never sees A history later)', async () => {
     const res = await cash(ownerA);
-    expect(res.body.payDays).toMatchObject({ default: 7, overall: 7, fromHistory: false });
+    expect(res.body.payDays).toMatchObject({ default: 7, overall: 7, fromPartners: false });
     const other = await cash(ownerB);
     expect(other.body.payDays.overall).toBe(7);
     expect(other.body.kpis.totalCashPosition).toBe('77.00');
     expect(other.body.kpis.supplierPayables).toBe('0.00');
   });
 
-  it('uses the partner average from settled lines, and lands the held cash on that day', async () => {
-    const delivered = await mkOrder(worldA, partner, 'delivered', { total: 100, deliveryDate: new Date('2026-10-01T00:00:00Z') });
+  it('uses each partner\'s own days to pay, not the gap in settlement history, and lands the held cash on that day', async () => {
+    // A settlement paid 54 days after delivery must not move the forecast: the partner's own value (3) rules.
+    const paying = (await mkPartner(a, 'pay3', { fees: { delivered: 0 }, daysToPay: 3 })).id;
+    const delivered = await mkOrder(worldA, paying, 'delivered', { total: 100, deliveryDate: new Date('2026-08-01T00:00:00Z') });
     const settlement = await prismaBase.partnerSettlement.create({
-      data: { tenantId: a, partnerId: partner, payoutDate: new Date('2026-10-04T00:00:00Z'), payoutAmount: 100, reference: 'S-1', status: 'matched' },
+      data: { tenantId: a, partnerId: paying, payoutDate: new Date('2026-09-24T00:00:00Z'), payoutAmount: 100, reference: 'S-1', status: 'matched' },
     });
     await prismaBase.partnerSettlementLine.create({ data: { tenantId: a, settlementId: settlement.id, orderId: delivered, externalOrderRef: 'X1', expAmount: 100, matched: true } });
-    const heldOrder = await mkOrder(worldA, partner, 'delivered', { total: 500 });
-    await mkCollection(a, heldOrder, partner, 500, 'approved', new Date());
+    const heldOrder = await mkOrder(worldA, paying, 'delivered', { total: 500 });
+    await mkCollection(a, heldOrder, paying, 500, 'approved', new Date());
 
     const res = await cash(ownerA);
-    expect(res.body.payDays).toMatchObject({ overall: 3, fromHistory: true });
-    expect(res.body.payDays.byPartner[String(partner)]).toBe(3);
+    expect(res.body.payDays.fromPartners).toBe(true);
+    expect(res.body.payDays.byPartner[String(paying)]).toBe(3);
+    expect(res.body.payDays.overall).toBe(3); // the only partner with a profile
     const landing = res.body.forecast.findIndex((f: any) => Number(f.expectedCollection) > 0);
     expect(landing + 1).toBe(3); // collection dated today + 3 days
     expect(res.body.forecast[landing].expectedCollection).toBe('500.00');

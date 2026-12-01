@@ -99,7 +99,7 @@ export const AgentEditModal: React.FC<AgentEditModalProps> = ({
       } catch (error) {
         // The person part is saved: the drawer reloads, and the message says what did not save
         onPartialSave?.();
-        setSaveError(`Name, email, phone and status were saved. The vehicle and base town were not: ${apiErrorMessage(error, 'the change could not be saved.')}`);
+        setSaveError(`Name, email, phone and status were saved. The vehicle and base town were not saved. ${apiErrorMessage(error, 'The change could not be saved.')}`);
         return;
       }
       onClose();

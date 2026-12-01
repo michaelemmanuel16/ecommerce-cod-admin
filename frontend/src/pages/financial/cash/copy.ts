@@ -34,9 +34,9 @@ export function cashFinding(r: Report): Finding {
 export function assumptions(r: Report): string[] {
   const days = r.payDays.overall;
   const lines = [
-    r.payDays.fromHistory
-      ? `New deliveries are paid after ${days} ${days === 1 ? 'day' : 'days'} on average, from partner payout history.`
-      : `No payout history yet, so new deliveries are paid after ${r.payDays.default} days.`,
+    r.payDays.fromPartners
+      ? `New deliveries are paid after ${days} ${days === 1 ? 'day' : 'days'} on average: the average of your partners' days to pay.`
+      : `No partner has a days to pay set, so new deliveries are paid after ${days} ${days === 1 ? 'day' : 'days'}.`,
     'Cash a partner holds lands on that partner\'s usual pay day. Spending is the average of the last 30 days.',
   ];
   if (parseMoney(r.kpis.supplierPayables) > 0) lines.push(`Supplier payables of ${money(r.kpis.supplierPayables)} go out on the first day.`);

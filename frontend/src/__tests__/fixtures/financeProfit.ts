@@ -7,7 +7,7 @@ import type {
 
 const col = (over: Partial<PlColumn>): PlColumn => ({
   key: 'to-date', label: '1-17 Oct', kind: 'to_date', from: '2026-10-01', to: '2026-10-17',
-  revenue: '92000.00', productCost: '12000.00', grossProfit: '80000.00', grossMarginPct: 87, deliveryFees: '12200.00',
+  revenue: '92000.00', productCost: '12000.00', grossProfit: '80000.00', grossMarginPct: 87, deliveryFees: '12200.00', deliveryFeesOldAccount: '0.00',
   metaSpend: '76200.00', paystackFees: '0.00', otherExpenses: '3100.00', totalExpenses: '94268.00',
   netProfit: '-14268.00', netMarginPct: -15.5, hasData: true, note: null, repCommission: '2768.00', repCommissionNote: null,
   metaRate: { kind: 'single', ngnPerGhs: 112 },
@@ -28,7 +28,7 @@ export const monthlyPl = (): MonthlyPl => ({
 
 export const incomeStatement = (): IncomeStatement => ({
   from: '2026-10-01', to: '2026-10-17', revenue: '92000.00', productCost: '12000.00', grossProfit: '80000.00', grossMarginPct: 87,
-  deliveryFees: '12200.00', repCommission: '2768.00', metaSpend: '76200.00', paystackFees: '0.00', otherExpenses: '3100.00',
+  deliveryFees: '12200.00', deliveryFeesOldAccount: '0.00', repCommission: '2768.00', metaSpend: '76200.00', paystackFees: '0.00', otherExpenses: '3100.00',
   totalExpenses: '94268.00', netProfit: '-14268.00', netMarginPct: -15.5, hasData: true,
 });
 
@@ -97,7 +97,7 @@ export const cashFlow = (scenario: Scenario): CashFlowForecastReport => {
   });
   return {
     kpis: { cashInHand: '41900.00', cashInTransit: '23400.00', cashExpected: '14800.00', cashAvailableNow: '41900.00', totalCashPosition: '65300.00', totalCashPipeline: '80100.00', supplierPayables: '5000.00' },
-    payDays: { default: 7, overall: 4.5, fromHistory: true, byPartner: {} },
+    payDays: { default: 7, overall: 4.5, fromPartners: true, byPartner: {} },
     scenario: { key: scenario, currentRate: 48, targetRate: 60, multiplier: target ? 1.25 : 1 },
     forecast,
     summary: target

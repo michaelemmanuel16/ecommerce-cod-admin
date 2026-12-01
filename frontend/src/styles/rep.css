@@ -278,11 +278,10 @@
 }
 
 .v2 .rep-shell .hero {
-  /* flat pine, ruled like a ledger slip (24px rows), perforated edge: the same slip as the North Star card */
+  /* flat pine with a perforated edge; no ruling behind the text, it cut through the figures */
   position: relative;
   padding: 24px;
   background-color: var(--ns-bg);
-  background-image: repeating-linear-gradient(to bottom, var(--ns-rule) 0 1px, transparent 1px 24px);
   color: var(--ns-ink);
   border-radius: var(--r-lg);
 }

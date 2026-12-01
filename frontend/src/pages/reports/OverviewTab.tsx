@@ -96,7 +96,7 @@ export function OverviewTab({ report, ctl }: { report: OverviewReport | null; ct
                 </div>
                 <p className="note">
                   <b>{wholePercent(e.deliverySuccessRate)} success, {wholePercent(e.orderToCashYield)} yield.</b>{' '}
-                  Delivery success is delivered out of closed orders. Yield is delivered out of all orders placed.
+                  Delivered, failed and returned count orders closed in the period, by the date of the outcome. Delivery success is delivered out of closed orders. Yield is delivered out of all orders placed.
                 </p>
               </Card>
             );

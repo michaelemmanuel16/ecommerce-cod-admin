@@ -82,6 +82,8 @@ export interface IncomeStatement {
   grossMarginPct: number | null;
   /** 5070: one line for 3PLs and agents, all outcomes. */
   deliveryFees: string;
+  /** The part of `deliveryFees` booked under the retired 5040 (Delivery Agent Commission), so the page can say where it sits in the ledger. */
+  deliveryFeesOldAccount: string;
   /** 5050: rep commission and rewards. */
   repCommission: string;
   /** 5080 */
@@ -119,6 +121,7 @@ export function incomeStatementOf(rows: LedgerAccount[], from: string, to: strin
     grossProfit: Money.toApi(grossProfit),
     grossMarginPct: Money.percentOrNull(grossProfit, revenue),
     deliveryFees: Money.toApi(delivery),
+    deliveryFeesOldAccount: Money.toApi(codeOf(rows, GL_ACCOUNTS.DELIVERY_AGENT_COMMISSION)),
     repCommission: Money.toApi(commission),
     metaSpend: Money.toApi(meta),
     paystackFees: Money.toApi(paystack),
@@ -312,7 +315,7 @@ function metaRateOf(history: Array<{ fromCurrency: string; rate: Money.Money; da
   return rates.size === 1 ? { kind: 'single', ngnPerGhs: [...rates][0] } : { kind: 'mixed', ngnPerGhs: null };
 }
 
-/** Column label for the 1st to day N of a month: "1-17 Oct", and "1 Oct" (not "1-1 Oct") on the first day. */
+/** Column label for the 1st to day N of a month: "1-17 Oct 2026", and "1 Oct 2026" (not "1-1 Oct 2026") on the first day. The caller adds the year to the month name. */
 export const dayRangeLabel = (lastDay: number, monthName: string): string => (lastDay === 1 ? `1 ${monthName}` : `1-${lastDay} ${monthName}`);
 
 /**
@@ -341,13 +344,13 @@ export async function monthlyPl(opts: { months?: number; compare?: 'to-date' | '
   // the whole months before the current one: every window but the last (the current month)
   for (const w of monthWindows(months + 1, today).slice(0, -1)) {
     if (firstDay === null || w.to < firstDay) continue;
-    specs.push({ ...w, kind: 'month' });
+    specs.push({ ...w, label: `${w.label} ${w.key.slice(0, 4)}`, kind: 'month' });
   }
   if (compare === 'to-date') {
     const prev = monthsBefore(year, month, 1);
     const prevDay = Math.min(day, daysInMonth(prev.year, prev.month));
-    specs.push({ key: 'same-days-last-month', label: dayRangeLabel(prevDay, MONTH_NAMES[prev.month - 1]), kind: 'same_days_last_month', from: ymdOf(prev.year, prev.month, 1), to: ymdOf(prev.year, prev.month, prevDay) });
-    specs.push({ key: 'to-date', label: dayRangeLabel(day, MONTH_NAMES[month - 1]), kind: 'to_date', from: ymdOf(year, month, 1), to: ymdOf(year, month, day) });
+    specs.push({ key: 'same-days-last-month', label: dayRangeLabel(prevDay, `${MONTH_NAMES[prev.month - 1]} ${prev.year}`), kind: 'same_days_last_month', from: ymdOf(prev.year, prev.month, 1), to: ymdOf(prev.year, prev.month, prevDay) });
+    specs.push({ key: 'to-date', label: dayRangeLabel(day, `${MONTH_NAMES[month - 1]} ${year}`), kind: 'to_date', from: ymdOf(year, month, 1), to: ymdOf(year, month, day) });
   }
 
   const statements = await Promise.all(specs.map(async (spec) => ({

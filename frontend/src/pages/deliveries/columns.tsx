@@ -14,13 +14,15 @@ interface ColumnContext {
   /** The viewer may turn availability on and off (owner, admin, manager). */
   canSwitch: boolean;
   onSwitch: (row: PartnerRow, on: boolean) => void;
+  /** Opens the partner drawer. The name is a button, so a keyboard or screen reader user can open a row. */
+  onOpen: (row: PartnerRow) => void;
 }
 
 const num = (n: number): ReactNode => <span className="num">{count(n)}</span>;
 const dash = <span className="mut">—</span>;
 
 /** The 15 columns of the partner table: the 12 of F-700, base town, days to pay and the availability switch (F-709). */
-export function buildColumns({ target, total, canSwitch, onSwitch }: ColumnContext): Column<PartnerRow>[] {
+export function buildColumns({ target, total, canSwitch, onSwitch, onOpen }: ColumnContext): Column<PartnerRow>[] {
   return [
     {
       key: 'partner',
@@ -30,7 +32,7 @@ export function buildColumns({ target, total, canSwitch, onSwitch }: ColumnConte
         <div className="who">
           <div className={`a ${toneOf(p.partnerId)}`} aria-hidden="true">{initials(p.name)}</div>
           <div>
-            <b className="pname" title={p.name}>{p.name}</b>
+            <button type="button" className="pname" title={p.name} aria-label={`Open ${p.name}`} onClick={(e) => { e.stopPropagation(); onOpen(p); }}>{p.name}</button>
             <Tag tone={TYPE_TONE[p.type]}>{TYPE_LABEL[p.type]}</Tag>
             {rowTags(p).map((t) => <Tag key={t.text} tone={t.tone}>{t.text}</Tag>)}
           </div>

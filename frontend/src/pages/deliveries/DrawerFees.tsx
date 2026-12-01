@@ -65,7 +65,7 @@ function ProfileForm({ partner, canEdit, onSaved }: ProfileFormProps) {
         dataSource: fields.dataSource,
         isTrial: fields.isTrial,
         baseTown: fields.baseTown.trim() || null,
-        ...(fields.vehicleType && { vehicleType: fields.vehicleType }),
+        vehicleType: fields.vehicleType || null, // "Not set" clears it
         vehicleId: fields.vehicleId.trim() || null,
       });
       onSaved(saved);

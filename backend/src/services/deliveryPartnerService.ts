@@ -66,7 +66,7 @@ export interface PartnerRow {
   /** failed + returned (the column "Failed or returned"). */
   failedOrReturned: number;
   outNow: number;
-  /** Orders the partner holds that have not been dispatched yet. Not part of `assigned`. */
+  /** Orders the partner holds in a waiting status right now (a live snapshot, like `outNow`, not limited to the period). Not part of `assigned`. */
   notYetDispatched: number;
   deliverySuccessRate: KpiResult<number | null>;
   confirmedToDispatchedDays: number | null;
@@ -136,6 +136,7 @@ export async function listPartners(
       orderBy: [{ firstName: 'asc' }, { id: 'asc' }],
     }))),
     outcomesByPartner(tenantId, from, to),
+    // Out now is a live count: no date filter
     runInTenant(tenantId, () => prisma.order.groupBy({
       by: ['deliveryAgentId'],
       where: { deletedAt: null, status: 'out_for_delivery', deliveryAgentId: { not: null } },
@@ -171,9 +172,10 @@ export async function listPartners(
   const all: PartnerRow[] = [];
   for (const u of users) {
     const r = ratedBy.get(u.id);
-    // A deactivated partner shows only when it has orders in the period (F-700)
+    // A deactivated partner shows only while it still matters: orders in the period, orders out or waiting now, or cash it holds.
+    // Every order and every naira on the tiles then sits in a row of the table.
     const closed = closedBy.get(u.id);
-    if (!u.isActive && !r && !closed) continue;
+    if (!u.isActive && !r && !closed && !outBy.has(u.id) && !waitBy.has(u.id) && !balances?.has(u.id)) continue;
 
     const delivered = closed?.delivered ?? 0;
     const failed = closed?.failed ?? 0;
@@ -248,10 +250,12 @@ export async function partnerSummary(tenantId: string, from: Date, to: Date, opt
   const targetPct = target ? Money.parse(target.value).toNumber() : DEFAULT_SUCCESS_TARGET;
   const value = rate.value;
   return {
-    outNow: { orders: out.total, partners: out.byPartner.size },
+    // Orders out with a partner: the sum of the table's Out now column. An order out with no partner is not in a row, so not here.
+    outNow: { orders: [...out.byPartner.values()].reduce((a, b) => a + b, 0), partners: out.byPartner.size },
     waiting: { orders: waiting.count.value, oldestDays: waiting.oldestDays },
     delivered: {
-      orders: revenue.deliveredOrders.value,
+      // Delivered in the period by delivery date, non-digital: the same count as the table's Delivered column (not the signed revenue rows)
+      orders: Number(closedRates.deliverySuccessRate.detail?.delivered ?? 0),
       ...(opts.showMoney ? { revenue: revenue.total.value, currency: revenue.total.currency } : {}),
     },
     ...(cash ? { cash: { value: cash.value, currency: cash.currency, partners: Number(cash.detail?.partners ?? 0), overdueOrders: Number(cash.detail?.overdueOrders ?? 0) } } : {}),

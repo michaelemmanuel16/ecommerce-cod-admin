@@ -17,26 +17,26 @@ jest.mock('../../services/kpi/successTarget', () => ({ successTargetPct: async (
 import { prismaMock } from '../mocks/prisma.mock';
 import { FinancialService } from '../../services/financialService';
 import { GL_ACCOUNTS } from '../../config/glAccounts';
+import { adminService } from '../../services/adminService';
 import { useTestTenant } from '../mocks/tenant.mock';
 import * as Money from '../../utils/money';
 import { cashBuckets, partnerPayDays, buildForecast, DEFAULT_DAYS_TO_PAY, type CashBalances } from '../../services/finance/cashFlowService';
 
 const money = (v: number) => Money.parse(v);
 const balances = (cash1010: number, cash1015: number, payables2050 = 0): CashBalances => ({ cash1010: money(cash1010), cash1015: money(cash1015), payables2050: money(payables2050) });
-const NO_HISTORY = { overall: DEFAULT_DAYS_TO_PAY, fromHistory: false, byPartner: new Map<number, number>() };
+const NO_HISTORY = { overall: DEFAULT_DAYS_TO_PAY, fromPartners: false, byPartner: new Map<number, number>() };
 
 describe('FinancialService Cash Flow Report', () => {
     useTestTenant();
     let financialService: FinancialService;
     const agentCollections = () => (prismaMock as any).agentCollection.findMany as jest.Mock;
-    const settlementLines = () => (prismaMock as any).partnerSettlementLine.findMany as jest.Mock;
 
     beforeEach(() => {
         financialService = new FinancialService();
         jest.clearAllMocks();
-        // The forecast reads open collections and settlement history (none here: default 7 days to pay).
+        // The forecast reads open collections and partner days to pay (none here: default 7 days to pay).
         (prismaMock as any).agentCollection = { ...(prismaMock as any).agentCollection, findMany: jest.fn().mockResolvedValue([]), groupBy: jest.fn().mockResolvedValue([]) };
-        (prismaMock as any).partnerSettlementLine = { findMany: jest.fn().mockResolvedValue([]) };
+        (prismaMock as any).deliveryPartnerProfile = { findMany: jest.fn().mockResolvedValue([]) };
         prismaMock.transaction.aggregate.mockResolvedValue({ _sum: { amount: null } } as any);
         prismaMock.expense.aggregate.mockResolvedValue({ _sum: { amount: null } } as any);
         prismaMock.agentBalance.findMany.mockResolvedValue([] as any);
@@ -101,28 +101,34 @@ describe('FinancialService Cash Flow Report', () => {
         it('an open collection lands on its partner pay day from history', async () => {
             const now = new Date('2026-10-10T00:00:00Z');
             agentCollections().mockResolvedValue([{ agentId: 5, amount: 2000, allocatedAmount: 0, collectionDate: now }]);
-            const forecast = await buildForecast({ balances: balances(0, 2000), payDays: { overall: 3.5, fromHistory: true, byPartner: new Map([[5, 3.5]]) }, now });
+            const forecast = await buildForecast({ balances: balances(0, 2000), payDays: { overall: 3.5, fromPartners: true, byPartner: new Map([[5, 3.5]]) }, now });
             const landed = forecast.findIndex((f) => Money.toApi(f.expectedCollection) === '2000.00');
             expect(landed + 1).toBe(4); // ceil(3.5 days) = day 4
         });
     });
 
     describe('partnerPayDays', () => {
-        it('defaults to 7 days with no settlement history', async () => {
+        const profiles = () => (prismaMock as any).deliveryPartnerProfile.findMany as jest.Mock;
+        const operations = (defaultDaysToPay: number) => jest.spyOn(adminService, 'getOperationsSettings').mockResolvedValue({ defaultDaysToPay } as any);
+
+        it('defaults to 7 days with no partner profile', async () => {
+            (prismaMock as any).deliveryPartnerProfile = { findMany: jest.fn().mockResolvedValue([]) };
+            operations(7);
             const days = await partnerPayDays();
             expect(DEFAULT_DAYS_TO_PAY).toBe(7);
-            expect(days).toMatchObject({ overall: 7, fromHistory: false });
+            expect(days).toMatchObject({ overall: 7, fromPartners: false });
         });
 
-        it('averages per partner and overall from settled lines', async () => {
-            const delivered = new Date('2026-10-01T00:00:00Z');
-            const line = (partnerId: number, payout: string) => ({ settlement: { partnerId, payoutDate: new Date(payout) }, order: { deliveryDate: delivered } });
-            settlementLines().mockResolvedValue([line(5, '2026-10-04T00:00:00Z'), line(5, '2026-10-05T00:00:00Z'), line(6, '2026-10-11T00:00:00Z')]);
+        it('uses each partner\'s own days to pay, the Settings default for a partner with none, and averages them', async () => {
+            (prismaMock as any).deliveryPartnerProfile = { findMany: jest.fn().mockResolvedValue([{ userId: 5, daysToPay: 3 }, { userId: 6, daysToPay: 10 }, { userId: 7, daysToPay: 0 }]) };
+            operations(5);
             const days = await partnerPayDays();
-            expect(days.byPartner.get(5)).toBe(3.5);
+            expect(days.byPartner.get(5)).toBe(3);
             expect(days.byPartner.get(6)).toBe(10);
-            expect(days.overall).toBe(5.7); // (3 + 4 + 10) / 3
-            expect(days.fromHistory).toBe(true);
+            expect(days.byPartner.get(7)).toBe(5); // 0 = not set: the Settings default
+            expect(days.overall).toBe(6); // (3 + 10 + 5) / 3
+            expect(days.fromPartners).toBe(true);
+            expect(profiles()).toHaveBeenCalled();
         });
     });
 

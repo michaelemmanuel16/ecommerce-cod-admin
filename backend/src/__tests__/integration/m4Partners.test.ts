@@ -157,6 +157,27 @@ describe('partner row with every kind of order', () => {
     expect(Number(sum.body.cash.value)).toBeGreaterThanOrEqual(250);
   });
 
+  it('a deactivated partner shows while it holds cash or has orders out, and the Out now and Delivered tiles equal the table total', async () => {
+    const holder = await mkPartner('vdl-cash', { isActive: false });
+    const outer = await mkPartner('vdl-out', { isActive: false });
+    await prismaBase.agentBalance.create({ data: { agentId: holder.id, isBlocked: false, tenantId, currentBalance: 330, totalCollected: 330, totalDeposited: 0 } });
+    await mkOrder('out_for_delivery', outer.id);
+    const now = new Date();
+    const from = new Date(now.getTime() - 86_400_000).toISOString().slice(0, 10);
+    const to = new Date(now.getTime() + 86_400_000).toISOString().slice(0, 10);
+
+    const list = await request(app).get(`/api/delivery-partners?from=${from}&to=${to}`).set(bearer(admin.token));
+    const ids = list.body.rows.map((r: any) => r.partnerId);
+    expect(ids).toContain(holder.id);
+    expect(ids).toContain(outer.id);
+    expect(list.body.rows.find((r: any) => r.partnerId === holder.id)).toMatchObject({ isActive: false, cashHeld: '330.00' });
+    expect(ids).not.toContain(P.gone); // deactivated, no orders, no cash: stays hidden
+
+    const sum = await request(app).get(`/api/delivery-partners/summary?from=${from}&to=${to}`).set(bearer(admin.token));
+    expect(sum.body.outNow.orders).toBe(list.body.total.outNow);
+    expect(sum.body.delivered.orders).toBe(list.body.total.delivered);
+  });
+
   it('failure reasons count orders closed in the range, like the table; cash held is the partner balance and oldest unpaid the age of its oldest open delivered order', async () => {
     const p = await mkPartner('reasons');
     await prismaBase.agentBalance.create({ data: { agentId: p.id, isBlocked: false, tenantId, currentBalance: 420, totalCollected: 420, totalDeposited: 0 } });

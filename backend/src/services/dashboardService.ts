@@ -242,10 +242,12 @@ async function questsBlock(c: Context) {
 
 async function tilesBlock(c: Context) {
   const { start, end } = { start: startOfDay(c.rangeFrom, c.zone), end: endOfDay(c.rangeTo, c.zone) };
-  const [l, days, r, cash, currency] = await Promise.all([
+  const [l, days, r, closed, cash, currency] = await Promise.all([
     c.lead(),
     c.placedDays(),
     rates(c.tenantId, start, end, { basis: 'cohort' }),
+    // Delivery success counts orders closed in the range, by the date of the outcome: the same basis as the agent dashboard and Deliveries
+    rates(c.tenantId, start, end, { basis: 'delivery' }),
     cashHeldByPartners(c.tenantId),
     c.currency(),
   ]);
@@ -258,10 +260,10 @@ async function tilesBlock(c: Context) {
   const delta = changePercent(ordersToday, lastWeek);
 
   const conf = r.confirmationRate;
-  const success = r.deliverySuccessRate;
+  const success = closed.deliverySuccessRate;
   return {
     currency,
-    /** The rates below cover this range, orders by the date they were placed. */
+    /** The confirmation rate and yield cover orders placed in this range; delivery success covers orders closed in it. */
     range: { from: c.rangeFrom, to: c.rangeTo },
     ordersToday: {
       value: ordersToday,
@@ -274,7 +276,7 @@ async function tilesBlock(c: Context) {
     },
     deliverySuccessRate: {
       value: success.value, target: successTarget, gapPoints: gap(success.value, successTarget),
-      tag: rateTag(success.value, successTarget), basis: 'cohort', yield: r.orderToCashYield.value,
+      tag: rateTag(success.value, successTarget), basis: 'delivery', yield: r.orderToCashYield.value,
       delivered: success.detail?.delivered ?? 0, closed: success.detail?.closed ?? 0,
     },
     /** overdueOrders: partner collections still open (draft, verified or approved) and collected more than 8 days ago ("38 orders over 8 days"). */
