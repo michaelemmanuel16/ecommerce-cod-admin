@@ -55,7 +55,9 @@ describe('Targets page: calls the role cannot use or the plan cannot answer', ()
     svc.tree.mockResolvedValue({ ...TREE, northStar: null, months: [] });
     renderPage();
     await waitFor(() => expect(svc.tree).toHaveBeenCalled());
-    await new Promise((r) => setTimeout(r, 20));
+    // settle marker: the sibling blocks fire in the same render pass, so once they have been asked the calculators call would have fired too
+    await waitFor(() => expect(svc.rewardSettings).toHaveBeenCalled());
+    await waitFor(() => expect(svc.attainment).toHaveBeenCalled());
     expect(svc.calculators).not.toHaveBeenCalled();
   });
 
@@ -63,7 +65,9 @@ describe('Targets page: calls the role cannot use or the plan cannot answer', ()
     svc.tree.mockResolvedValue({ ...TREE, months: TREE.months.filter((m) => m.periodStart.slice(0, 7) !== '2026-10') });
     renderPage();
     await waitFor(() => expect(svc.tree).toHaveBeenCalled());
-    await new Promise((r) => setTimeout(r, 20));
+    // settle marker: the sibling blocks fire in the same render pass, so once they have been asked the calculators call would have fired too
+    await waitFor(() => expect(svc.rewardSettings).toHaveBeenCalled());
+    await waitFor(() => expect(svc.attainment).toHaveBeenCalled());
     expect(svc.calculators).not.toHaveBeenCalled();
   });
 });

@@ -6,6 +6,7 @@ import { deliveriesService } from '../../services/deliveries.service';
 import { resizeImage } from '../../utils/imageResize';
 import { currencySymbol, formatCurrency } from '../../utils/format';
 import { EmptyState, Select, Skeleton, Tag, type TagTone } from '../../components/ui-v2';
+import { DEPOSIT_METHOD_LABELS } from '../financial/collections/model';
 import clsx from 'clsx';
 import toast from 'react-hot-toast';
 
@@ -17,10 +18,6 @@ const DEPOSIT_METHODS = [
   { value: 'cash', label: 'Cash' },
   { value: 'check', label: 'Cheque' },
 ] as const;
-
-const DEPOSIT_METHOD_LABELS: Record<string, string> = Object.fromEntries(
-  DEPOSIT_METHODS.map(m => [m.value, m.label])
-);
 
 // Collection and deposit statuses (not order statuses): a Tag tone and a label each
 const COLLECTION_STATUS_CONFIG: Record<string, { tone: TagTone; label: string }> = {

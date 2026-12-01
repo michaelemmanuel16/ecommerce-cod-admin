@@ -9,7 +9,7 @@ import { actorOf, allowedTransitions, ownsOrder } from './orderStateMachine';
 import orderFlagService from './orderFlagService';
 import { paymentTagOf } from './orderPaymentTag';
 import { buildTimeline, TimelineEdit } from './orderTimeline';
-import { signedProofPhotoUrl } from './deliveryProofService';
+import { canReadDeliveryProof, signedProofPhotoUrl } from './deliveryProofService';
 import { fullName } from '../utils/nameUtils';
 import { resolveTenantId } from '../utils/tenantContext';
 
@@ -78,9 +78,7 @@ export const orderDetailService = {
       : agentCollection ? `${agentCollection.agent.firstName} ${agentCollection.agent.lastName}`.trim()
       : 'Nobody yet';
     // The proof photo the agent took on delivery: a signed link that expires, never the stored address.
-    // Same readers as the deliveries API (canRead): owner, admin, manager, accountant, or the order's own agent; never a call rep.
-    const canSeeProof = ['super_admin', 'admin', 'manager', 'accountant'].includes(requester.role)
-      || (requester.role === 'delivery_agent' && order.deliveryAgentId === requester.id);
+    const canSeeProof = canReadDeliveryProof(requester, order);
     const proof = canSeeProof && order.delivery?.proofImageUrl ? order.delivery : null;
 
     return {
