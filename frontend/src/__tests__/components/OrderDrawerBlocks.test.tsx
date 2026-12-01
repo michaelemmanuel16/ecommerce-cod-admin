@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
-import { PaymentView, CustomerView } from '../../pages/orders/drawer/ViewBlocks';
+import { render, screen, fireEvent } from '@testing-library/react';
+import { PaymentView, CustomerView, ProofView } from '../../pages/orders/drawer/ViewBlocks';
 import { Timeline } from '../../pages/orders/drawer/Timeline';
 import { useConfigStore } from '../../stores/configStore';
 import { DETAIL, TIMELINE } from '../fixtures/orderDetail';
@@ -40,6 +40,24 @@ describe('payment block and tag (F-323)', () => {
   it('a deposit order shows "Deposit GH₵X paid. GH₵Y due on delivery"', () => {
     render(<PaymentView order={{ ...DETAIL, payment: { ...DETAIL.payment, method: 'paystack_deposit', deposit: { paid: '100.00', due: '149.00' } } }} />);
     expect(screen.getByText('Deposit GH₵100 paid. GH₵149 due on delivery')).toBeInTheDocument();
+  });
+});
+
+describe('proof of delivery block', () => {
+  const proof = { photoUrl: '/api/deliveries/proof-photo/9?t=x&exp=1&sig=y', deliveredBy: 'Kofi Appiah', time: '2026-10-14T10:30:00.000Z' };
+
+  it('shows a thumbnail that opens the full photo, and who delivered', () => {
+    render(<ProofView order={{ ...DETAIL, deliveryProof: proof }} />);
+    expect(screen.getByText('Proof of delivery')).toBeInTheDocument();
+    expect(screen.getByText('Kofi Appiah')).toBeInTheDocument();
+    expect(screen.getByAltText('Delivery proof').getAttribute('src')).toContain('/api/deliveries/proof-photo/9');
+    fireEvent.click(screen.getByRole('button', { name: 'Open the delivery proof photo' }));
+    expect(screen.getAllByAltText('Delivery proof').length).toBe(2);
+  });
+
+  it('shows nothing when the delivery has no photo', () => {
+    const { container } = render(<ProofView order={{ ...DETAIL, deliveryProof: null }} />);
+    expect(container).toBeEmptyDOMElement();
   });
 });
 

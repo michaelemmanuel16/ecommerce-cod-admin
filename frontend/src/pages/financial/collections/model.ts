@@ -49,3 +49,8 @@ export const receiptName = (url: string): string => decodeURIComponent(url.split
 /** Who paid a pay-in in: the name the server sent, or the partner's number when it sent none. */
 export const partnerName = (d: { agentId: number; agent?: { firstName: string; lastName: string } }): string =>
   (d.agent ? `${d.agent.firstName} ${d.agent.lastName}`.trim() : '') || `Partner #${d.agentId}`;
+
+/** The deposit method as the person reads it; the stored value stays "check", Ghana says "Cheque". */
+export const DEPOSIT_METHOD_LABELS: Record<string, string> = {
+  mobile_money: 'Mobile money', bank_transfer: 'Bank transfer', cash: 'Cash', check: 'Cheque',
+};

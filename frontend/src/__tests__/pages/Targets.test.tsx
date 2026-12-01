@@ -16,7 +16,8 @@ vi.mock('../../services/targets.service', async (orig) => ({ ...(await orig<type
 
 let canEdit = true;
 let isSuperAdmin = false;
-vi.mock('../../hooks/usePermissions', () => ({ usePermissions: () => ({ can: () => canEdit, isSuperAdmin, user: { role: 'admin' } }) }));
+let settingsView = true;
+vi.mock('../../hooks/usePermissions', () => ({ usePermissions: () => ({ can: (resource: string) => (resource === 'settings' ? settingsView : canEdit), isSuperAdmin, user: { role: 'admin' } }) }));
 
 const navigated = vi.fn();
 vi.mock('react-router-dom', async (orig) => ({ ...(await orig<typeof import('react-router-dom')>()), useNavigate: () => navigated }));
@@ -29,6 +30,7 @@ beforeEach(() => {
   clearBlockCache();
   canEdit = true;
   isSuperAdmin = false;
+  settingsView = true;
   Object.values(svc).forEach((f) => f.mockReset());
   svc.tree.mockResolvedValue(TREE);
   svc.attainment.mockResolvedValue(ATTAINMENT);
@@ -39,6 +41,32 @@ beforeEach(() => {
     : { metric, date: '2026-10-17', id: 91, unit: 'count', target: 40, actual: null, message: 'No data for this metric' }));
 });
 afterEach(() => vi.useRealTimers());
+
+describe('Targets page: calls the role cannot use or the plan cannot answer', () => {
+  it('a role without settings:view never asks for the reward settings (no 403 in the console)', async () => {
+    settingsView = false;
+    renderPage();
+    await screen.findByText(/North Star:/);
+    await waitFor(() => expect(svc.calculators).toHaveBeenCalled());
+    expect(svc.rewardSettings).not.toHaveBeenCalled();
+  });
+
+  it('a plan with no North Star does not ask for the calculators (the API would answer 400)', async () => {
+    svc.tree.mockResolvedValue({ ...TREE, northStar: null, months: [] });
+    renderPage();
+    await waitFor(() => expect(svc.tree).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 20));
+    expect(svc.calculators).not.toHaveBeenCalled();
+  });
+
+  it('a month with no target does not ask for the calculators', async () => {
+    svc.tree.mockResolvedValue({ ...TREE, months: TREE.months.filter((m) => m.periodStart.slice(0, 7) !== '2026-10') });
+    renderPage();
+    await waitFor(() => expect(svc.tree).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 20));
+    expect(svc.calculators).not.toHaveBeenCalled();
+  });
+});
 
 describe('Targets page: the tree', () => {
   it('writes the North Star card from the tree: title and the tag with done %, pts behind and margin', async () => {

@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import prisma from '../utils/prisma';
+import { withSoftDeleted } from '../utils/prismaExtensions';
 import logger from '../utils/logger';
 import { resolveTenantId } from '../utils/tenantContext';
 import * as Money from '../utils/money';
@@ -213,7 +214,8 @@ export class AgingService {
     const ids = [...new Set([...byPartner.keys(), ...balances.filter((b) => !Money.orZero(b.currentBalance).isZero()).map((b) => b.agentId)])];
 
     const [users, findings] = await Promise.all([
-      prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, firstName: true, lastName: true, email: true } }),
+      // A partner can be deactivated while it still holds cash; the soft-delete filter would hide its name ("Partner #4")
+      withSoftDeleted(() => prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, firstName: true, lastName: true, email: true } })),
       prisma.finding.findMany({ where: { type: 'negative_cash_held', subjectType: 'delivery_partner', status: 'open' }, select: { id: true, subjectId: true } }),
     ]);
     const userOf = new Map(users.map((u) => [u.id, u]));
@@ -300,7 +302,7 @@ export class AgingService {
     }
     if (byPartner.size === 0) return [];
 
-    const users = await prisma.user.findMany({ where: { id: { in: [...byPartner.keys()] } }, select: { id: true, firstName: true, lastName: true } });
+    const users = await withSoftDeleted(() => prisma.user.findMany({ where: { id: { in: [...byPartner.keys()] } }, select: { id: true, firstName: true, lastName: true } }));
     const nameOf = new Map(users.map((u) => [u.id, fullName(u)]));
     const out: { agentId: number; agentName: string; totalBalance: Money.Money; warningAmount: Money.Money; criticalAmount: Money.Money }[] = [];
     for (const [agentId, t] of byPartner) {

@@ -6,7 +6,7 @@ import { collectionsService, type PartnerDeposit } from '../../../services/colle
 import { apiErrorMessage } from '../../../utils/apiError';
 import { formatCurrency, formatDate } from '../../../utils/format';
 import { isPdfUrl, isSafeReceiptUrl } from '../../../utils/expenseRules';
-import { DEPOSIT_TONE, REJECT_REASONS, depositLabel, ordersCovered, ordersText, partnerName, receiptName, rejectText } from '../../../pages/financial/collections/model';
+import { DEPOSIT_METHOD_LABELS, DEPOSIT_TONE, REJECT_REASONS, depositLabel, ordersCovered, ordersText, partnerName, receiptName, rejectText } from '../../../pages/financial/collections/model';
 
 interface Props {
   deposit: PartnerDeposit;
@@ -96,7 +96,7 @@ export function CollectionActionModal({ deposit, cashHeld, onClose, onChanged }:
             </div>
           </div>
           <div className="revfacts">
-            <div className="drv"><small>Amount paid</small><b>{formatCurrency(deposit.amount)}</b><em>{deposit.depositMethod} · {deposit.referenceNumber}</em></div>
+            <div className="drv"><small>Amount paid</small><b>{formatCurrency(deposit.amount)}</b><em>{DEPOSIT_METHOD_LABELS[deposit.depositMethod] || deposit.depositMethod} · {deposit.referenceNumber}</em></div>
             <div className="drv">
               <small>Orders covered</small>
               <b>{orders === null ? '—' : orders.toLocaleString('en-GB')}</b>

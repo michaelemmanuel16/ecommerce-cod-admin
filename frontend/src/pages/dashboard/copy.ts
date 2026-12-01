@@ -90,7 +90,7 @@ export const INFO = {
   },
   cash: {
     name: 'Cash still with agents',
-    formula: 'Cash that delivery agents and 3PL partners collected and have not yet paid in',
+    formula: 'Each delivery agent and 3PL partner has a running balance: cash collected on delivered orders, less what they paid in. This adds up the balances above zero. Finance "Cash outstanding" counts unpaid delivered orders one by one, so the two can differ',
     basis: 'Right now. The range does not change it',
   },
   chart: {

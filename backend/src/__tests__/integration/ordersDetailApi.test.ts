@@ -69,6 +69,39 @@ afterAll(async () => {
   await prismaBase.$disconnect();
 });
 
+describe('GET /api/orders/:id delivery proof photo', () => {
+  it('gives a signed photo link, who delivered and when; never the stored address', async () => {
+    const id = await mkOrder('delivered', { deliveryAgentId: U.agent.id, customerRepId: U.rep.id, deliveryDate: new Date() });
+    const when = new Date('2026-11-30T10:30:00.000Z');
+    const d = await prismaBase.delivery.create({
+      data: { orderId: id, agentId: U.agent.id, actualDeliveryTime: when, proofType: 'photo', proofImageUrl: '/uploads/proof/secret-name.jpg', tenantId },
+    });
+    const res = await detail('owner', id);
+    expect(res.status).toBe(200);
+    const proof = res.body.order.deliveryProof;
+    expect(proof.photoUrl).toMatch(new RegExp(`^/api/deliveries/proof-photo/${d.id}\\?t=${tenantId}&exp=\\d+&sig=[0-9a-f]{64}$`));
+    expect(proof.photoUrl).not.toContain('secret-name');
+    expect(proof.deliveredBy).toBe('agent Detail');
+    expect(proof.time).toBe(when.toISOString());
+  });
+
+  it('is null when the delivery has no photo, or there is no delivery row', async () => {
+    const noPhoto = await mkOrder('delivered', { deliveryAgentId: U.agent.id, deliveryDate: new Date() });
+    await prismaBase.delivery.create({ data: { orderId: noPhoto, agentId: U.agent.id, tenantId } });
+    expect((await detail('owner', noPhoto)).body.order.deliveryProof).toBeNull();
+    const noRow = await mkOrder('confirmed');
+    expect((await detail('owner', noRow)).body.order.deliveryProof).toBeNull();
+  });
+
+  it('another tenant owner cannot read the order, so never gets its photo link', async () => {
+    const id = await mkOrder('delivered', { deliveryAgentId: U.agent.id, deliveryDate: new Date() });
+    await prismaBase.delivery.create({ data: { orderId: id, agentId: U.agent.id, proofImageUrl: '/uploads/proof/x.jpg', tenantId } });
+    const res = await detail('otherOwner', id);
+    expect(res.status).toBe(404);
+    expect(res.body.order).toBeUndefined();
+  });
+});
+
 describe('GET /api/orders/:id', () => {
   it('returns items, customer, assignees, history, calls, messages, flags, transitions, paymentTag and displayNumber', async () => {
     const id = await mkOrder('confirmed', { customerRepId: U.rep.id, deliveryAgentId: U.agent.id, source: 'import' });

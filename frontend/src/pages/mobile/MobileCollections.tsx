@@ -15,7 +15,7 @@ const DEPOSIT_METHODS = [
   { value: 'mobile_money', label: 'Mobile money' },
   { value: 'bank_transfer', label: 'Bank transfer' },
   { value: 'cash', label: 'Cash' },
-  { value: 'check', label: 'Check' },
+  { value: 'check', label: 'Cheque' },
 ] as const;
 
 const DEPOSIT_METHOD_LABELS: Record<string, string> = Object.fromEntries(
