@@ -12,8 +12,11 @@ const DEFAULT_TTL = 300;
 
 function getCacheKey(req: Request): string {
   const query = JSON.stringify(req.query);
-  const tenantId = (req as AuthRequest).user?.tenantId || 'no-tenant';
-  return req.method + ':' + req.path + ':' + tenantId + ':' + query;
+  const user = (req as AuthRequest).user;
+  const tenantId = user?.tenantId || 'no-tenant';
+  // The full path (baseUrl + path), so clearCache('/api/analytics') finds the keys. The user too: the analytics answers
+  // are scoped to the person (a delivery agent sees only their own row), so two people must never share an entry.
+  return req.method + ':' + req.baseUrl + req.path + ':' + tenantId + ':' + (user?.id ?? 'anon') + ':' + query;
 }
 
 export function cacheMiddleware(ttl: number = DEFAULT_TTL) {

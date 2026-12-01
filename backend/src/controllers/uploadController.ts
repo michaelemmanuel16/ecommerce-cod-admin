@@ -4,7 +4,7 @@ import path from 'path';
 import { AuthRequest } from '../types';
 import { AppError } from '../middleware/errorHandler';
 import { uploadDir } from '../config/multer';
-import { isR2Configured, uploadToR2, buildImageKey } from '../config/r2';
+import { isR2Configured, uploadToR2, buildImageKey, uploadKindOf } from '../config/r2';
 import logger from '../utils/logger';
 import { fileSignatureError } from '../utils/fileSignature';
 
@@ -18,7 +18,8 @@ export const uploadImage = async (req: AuthRequest, res: Response): Promise<void
     const signatureError = fileSignatureError(file.mimetype, file.buffer);
     if (signatureError) throw new AppError(signatureError, 400);
     const tenantId = req.user?.tenantId;
-    const key = buildImageKey(file.originalname, tenantId);
+    // Proofs, deposit slips and receipts get their own folder; no kind (or an unknown one) is a product image
+    const key = buildImageKey(file.originalname, tenantId, uploadKindOf(req.body?.kind));
 
     let imageUrl: string;
     if (isR2Configured()) {

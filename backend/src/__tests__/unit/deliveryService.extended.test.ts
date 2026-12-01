@@ -233,13 +233,17 @@ describe('DeliveryService (extended branch coverage)', () => {
       (prismaMock.order.findMany as any).mockResolvedValue([] as any);
       (prismaMock.order.count as any).mockResolvedValue(0);
       (prismaMock.order.groupBy as any).mockResolvedValue([] as any);
-      const createdAt = () => (prismaMock.order.findMany as any).mock.calls.at(-1)[0].where.OR[1].createdAt;
+      // A finished order is dated by its outcome: delivery date for delivered, last change for a failed attempt
+      const finished = () => (prismaMock.order.findMany as any).mock.calls.at(-1)[0].where.OR[1].OR;
+      const createdAt = () => finished()[0].deliveryDate;
 
       await deliveryService.getAgentOrders(2, { startDate: '2024-12-01', endDate: '2024-12-31' });
       expect(createdAt()).toEqual({ gte: new Date('2024-12-01T00:00:00.000Z'), lte: new Date('2024-12-31T23:59:59.999Z') });
 
       await deliveryService.getAgentOrders(2, { startDate: '2024-12-01', endDate: '2024-12-31T10:00:00.000Z' });
       expect(createdAt().lte).toEqual(new Date('2024-12-31T10:00:00.000Z'));
+      expect(finished()[0]).toMatchObject({ status: 'delivered' });
+      expect(finished()[1]).toMatchObject({ status: 'failed_delivery', updatedAt: createdAt() });
     });
 
     it('handles text search for agent orders', async () => {

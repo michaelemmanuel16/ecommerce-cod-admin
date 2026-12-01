@@ -16,6 +16,7 @@ import { partnerNetCash } from './feeRuleService';
 import { notifyDeliveryRescheduled } from './inbox/agentEvents';
 import { customerPhoneSearch } from '../utils/phone';
 import { isUploadedFileUrl } from '../utils/uploadedFileUrl';
+import { outcomeIn } from '../utils/outcomeDate';
 
 
 interface CreateDeliveryData {
@@ -488,24 +489,25 @@ export class DeliveryService {
 
     const hasDateFilter = !!(filters?.startDate || filters?.endDate);
     const zone = getStoreTimeZone(getTenantId());
-    const dateCondition: Prisma.OrderWhereInput = {};
+    // A finished order belongs to the day of its outcome (delivery date, or the failed attempt), not the day it was placed
+    const range: Prisma.DateTimeFilter = {};
     if (hasDateFilter) {
-      dateCondition.createdAt = {};
       if (filters!.startDate) {
         try {
-          dateCondition.createdAt.gte = parseInclusiveBound(filters!.startDate, 'from', zone);
+          range.gte = parseInclusiveBound(filters!.startDate, 'from', zone);
         } catch {
           throw new AppError('Invalid startDate', 400);
         }
       }
       if (filters!.endDate) {
         try {
-          dateCondition.createdAt.lte = parseInclusiveBound(filters!.endDate, 'to', zone);
+          range.lte = parseInclusiveBound(filters!.endDate, 'to', zone);
         } catch {
           throw new AppError('Invalid endDate', 400);
         }
       }
     }
+    const finishedIn = (statuses: OrderStatus[]): Prisma.OrderWhereInput => ({ OR: statuses.map((s) => outcomeIn(s, range)) });
 
     // Build the base where clause
     // When date filter is present: active statuses (no date) OR terminal statuses (with date)
@@ -517,7 +519,7 @@ export class DeliveryService {
     if (hasDateFilter) {
       baseWhere.OR = [
         { status: { in: ACTIVE_STATUSES } },
-        { status: { in: TERMINAL_STATUSES }, ...dateCondition },
+        finishedIn(TERMINAL_STATUSES),
       ];
     } else {
       baseWhere.status = { in: [...ACTIVE_STATUSES, ...TERMINAL_STATUSES] };
@@ -536,7 +538,7 @@ export class DeliveryService {
           orConditions.push({ status: { in: requestedActive } });
         }
         if (requestedTerminal.length > 0) {
-          orConditions.push({ status: { in: requestedTerminal }, ...dateCondition });
+          orConditions.push(finishedIn(requestedTerminal));
         }
         if (orConditions.length > 0) {
           delete where.OR;
@@ -582,7 +584,7 @@ export class DeliveryService {
     if (hasDateFilter) {
       countWhere.OR = [
         { status: { in: ACTIVE_STATUSES } },
-        { status: { in: TERMINAL_STATUSES }, ...dateCondition },
+        finishedIn(TERMINAL_STATUSES),
       ];
     } else {
       countWhere.status = { in: [...ACTIVE_STATUSES, ...TERMINAL_STATUSES] };
