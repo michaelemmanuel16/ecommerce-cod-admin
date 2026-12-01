@@ -4,7 +4,7 @@ import { useAuthStore } from '../../stores/authStore';
 import { financialService, CollectionRecord } from '../../services/financial.service';
 import { deliveriesService } from '../../services/deliveries.service';
 import { resizeImage } from '../../utils/imageResize';
-import { formatCurrency } from '../../utils/format';
+import { currencySymbol, formatCurrency } from '../../utils/format';
 import { EmptyState, Select, Skeleton, Tag, type TagTone } from '../../components/ui-v2';
 import clsx from 'clsx';
 import toast from 'react-hot-toast';
@@ -457,7 +457,7 @@ export default function MobileCollections() {
               <div className="fl">
                 <label htmlFor="m-dep-amount">Amount</label>
                 <div className="m-money">
-                  <span aria-hidden="true">GH₵</span>
+                  <span aria-hidden="true">{currencySymbol()}</span>
                   <input
                     id="m-dep-amount"
                     type="number"

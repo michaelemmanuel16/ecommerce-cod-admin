@@ -4,7 +4,7 @@ import { ArrowLeft, Phone, MapPin, Camera, Check, X, AlertTriangle, RotateCcw } 
 import { deliveriesService, DeliveryListItem, formatDeliveryAddress } from '../../services/deliveries.service';
 import { ordersService } from '../../services/orders.service';
 import { resizeImage } from '../../utils/imageResize';
-import { formatCurrency } from '../../utils/format';
+import { currencySymbol, formatCurrency } from '../../utils/format';
 import { EmptyState, Input, Select, Skeleton } from '../../components/ui-v2';
 import clsx from 'clsx';
 import { OrderStatus, FailureReason } from '../../types';
@@ -425,7 +425,7 @@ export default function MobileDeliveryDetail() {
               <div className="fl">
                 <label htmlFor="m-cod-amount">COD amount collected</label>
                 <div className="m-money">
-                  <span aria-hidden="true">GH₵</span>
+                  <span aria-hidden="true">{currencySymbol()}</span>
                   <input
                     id="m-cod-amount"
                     type="number"

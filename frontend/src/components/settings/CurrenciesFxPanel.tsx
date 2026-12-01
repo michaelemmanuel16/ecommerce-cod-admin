@@ -132,7 +132,7 @@ export const CurrenciesFxPanel: React.FC<Props> = ({ onStoreCurrencySaved }) => 
         <div data-testid="tile-sample-rate">
           <Tile
             label="Sample rate"
-            value={sample && sample.rate !== null ? formatSampleRate(sample.from, sample.to, sample.rate, true) : 'No rate yet'}
+            value={sample && sample.rate !== null ? formatSampleRate(sample.from, sample.to, sample.rate) : 'No rate yet'}
           />
         </div>
       </div>
@@ -170,7 +170,7 @@ export const CurrenciesFxPanel: React.FC<Props> = ({ onStoreCurrencySaved }) => 
             <div key={r.to} className="currow" data-testid={`row-${r.to}`}>
               <div className="curhead">
                 <b>{r.to}</b>
-                <span>{r.rate !== null ? formatSampleRate(r.from, r.to, r.rate, true) : 'No rate yet'}</span>
+                <span>{r.rate !== null ? formatSampleRate(r.from, r.to, r.rate) : 'No rate yet'}</span>
                 <Tag data-testid={`source-${r.to}`}>{r.source === 'manual' ? 'Manual' : 'Automatic'}</Tag>
                 <small>{r.exact ? `Rate of ${r.date}` : `Nearest earlier rate, ${r.date}`}</small>
               </div>

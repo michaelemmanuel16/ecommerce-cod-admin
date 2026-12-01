@@ -147,7 +147,7 @@ export default function AgentMyInventory() {
               return (
                 <li key={t.id}>
                   <div className="asmain">
-                    <b>{moveLabel(t.transferType) ? `${moveLabel(t.transferType)}: ` : ''}{t.product.name}</b>
+                    <b>{[moveLabel(t.transferType), t.product.name].filter(Boolean).join(': ')}</b>
                     <small>{placeName(t, 'from')} &rarr; {placeName(t, 'to')} · {shortDateTime(t.createdAt)}</small>
                     {s.sub && <small>{s.sub}</small>}
                   </div>
