@@ -10,6 +10,7 @@ import { isStorageUrl } from '../config/r2';
 import { getTenantId } from '../utils/tenantContext';
 import { supportWhatsappForTenant } from './tenantLookupService';
 import { getAvailableMany } from './stockService';
+import { trackingEnabled } from '../utils/trackingEnabled';
 
 // Shared PUBLIC render payload — the fields safe to expose on the public
 // checkout page and the embed widget config endpoint. Reused so the page and
@@ -40,6 +41,7 @@ const PUBLIC_FORM_SELECT = {
       price: true,
       imageUrl: true,
       stockQuantity: true,
+      stopAtZeroStock: true,
       productType: true,
     },
   },
@@ -77,7 +79,7 @@ const PUBLIC_FORM_SELECT = {
       // Read to hide an upsell whose product is inactive or out of stock; removed again before the response.
       isActive: true,
       productId: true,
-      product: { select: { isActive: true, productType: true } },
+      product: { select: { isActive: true, productType: true, stopAtZeroStock: true } },
     },
   },
 } satisfies Prisma.CheckoutFormSelect;
@@ -93,13 +95,14 @@ function withStorageBanner<D>(design: D): D {
   return { ...design, page } as D;
 }
 
-async function sanitizePublicForm<T extends { productId: number; product: { stockQuantity: number; productType: string }; country: string | null; regions: unknown; upsells: Array<{ productId: number | null; isActive: boolean; product: { isActive: boolean; productType: string } | null }> }>(form: T) {
+async function sanitizePublicForm<T extends { productId: number; product: { stockQuantity: number; productType: string; stopAtZeroStock: boolean }; country: string | null; regions: unknown; upsells: Array<{ productId: number | null; isActive: boolean; product: { isActive: boolean; productType: string; stopAtZeroStock: boolean } | null }> }>(form: T) {
   const { productId, ...rest } = form;
   const { stockQuantity: _cached, ...productData } = form.product;
   const available = await getAvailableMany([productId, ...form.upsells.map((u) => u.productId).filter((id): id is number => id != null)]);
   const upsells = form.upsells.filter((u) => isUpsellAvailable(u, available)).map(({ productId: _productId, product: _product, isActive: _isActive, ...visible }) => visible);
   return {
-    ...rest, upsells, design: withStorageBanner((form as { design?: unknown }).design),
+    // No pixel ids off the real app: the page then loads no pixel and sends no InitiateCheckout (see utils/trackingEnabled).
+    ...rest, pixelConfig: trackingEnabled() ? (form as { pixelConfig?: unknown }).pixelConfig : {}, upsells, design: withStorageBanner((form as { design?: unknown }).design),
     product: { ...productData, inStock: productInStock(productId, form.product, available) },
     towns: townsForForm(form.country, form.regions),
   };
@@ -444,6 +447,7 @@ export class CheckoutFormService {
             price: true,
             imageUrl: true,
             stockQuantity: true,
+            stopAtZeroStock: true,
             productType: true,
           },
         },
@@ -493,6 +497,7 @@ export class CheckoutFormService {
     const available = await getAvailableMany([productId]);
     return {
       ...rest,
+      pixelConfig: trackingEnabled() ? (form as { pixelConfig?: unknown }).pixelConfig : {},
       // An upsell switched off in the editor is hidden here as on the public form.
       upsells: form.upsells.filter((u) => isUpsellAvailable(u, available)),
       design: withStorageBanner(form.design),

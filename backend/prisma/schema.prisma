@@ -319,6 +319,8 @@ model Product {
   weight                  Float?
   dimensions              Json?
   isActive                Boolean                @default(true) @map("is_active")
+  // Off by default: checkout takes orders at 0 or negative stock. On: the public form refuses once available stock hits 0.
+  stopAtZeroStock         Boolean                @default(false) @map("stop_at_zero_stock")
   createdAt               DateTime               @default(now()) @map("created_at")
   updatedAt               DateTime               @updatedAt @map("updated_at")
   batch_quantity          Int                    @default(1)

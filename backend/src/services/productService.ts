@@ -252,7 +252,7 @@ export async function getProduct(id: number) {
 
 const FIELDS = [
   'sku', 'name', 'description', 'category', 'price', 'cogs', 'imageUrl', 'weight', 'dimensions', 'isActive', 'productType',
-  'lowStockDays', 'lowStockThreshold', 'digitalFileUrl', 'digitalFileType', 'downloadLinkExpiryHours', 'maxDownloads',
+  'lowStockDays', 'stopAtZeroStock', 'lowStockThreshold', 'digitalFileUrl', 'digitalFileType', 'downloadLinkExpiryHours', 'maxDownloads',
 ] as const;
 
 function pick(body: Record<string, unknown>) {

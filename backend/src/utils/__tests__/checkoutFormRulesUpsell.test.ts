@@ -20,8 +20,10 @@ describe('isUpsellAvailable (F-415)', () => {
   });
 
   it('a product-linked upsell needs an active product available to sell (digital needs no stock)', () => {
-    expect(isUpsellAvailable({ productId: 1, product: { isActive: true, productType: 'physical' } }, stock(0))).toBe(false);
-    expect(isUpsellAvailable({ productId: 1, product: { isActive: true, productType: 'physical' } }, none)).toBe(false);
+    expect(isUpsellAvailable({ productId: 1, product: { isActive: true, productType: 'physical', stopAtZeroStock: true } }, stock(0))).toBe(false);
+    expect(isUpsellAvailable({ productId: 1, product: { isActive: true, productType: 'physical', stopAtZeroStock: true } }, none)).toBe(false);
+    // Switch off (the default): no stock does not hide the add-on.
+    expect(isUpsellAvailable({ productId: 1, product: { isActive: true, productType: 'physical' } }, stock(-5))).toBe(true);
     expect(isUpsellAvailable({ productId: 1, product: { isActive: false, productType: 'physical' } }, stock(5))).toBe(false);
     expect(isUpsellAvailable({ productId: 1, product: { isActive: true, productType: 'physical' } }, stock(5))).toBe(true);
     expect(isUpsellAvailable({ productId: 1, product: { isActive: true, productType: 'digital' } }, none)).toBe(true);
@@ -30,8 +32,9 @@ describe('isUpsellAvailable (F-415)', () => {
 
 describe('productInStock', () => {
   it('a physical product is in stock when units are available to sell, whatever the cached number says', () => {
-    expect(productInStock(1, { productType: 'physical', stockQuantity: 40 }, stock(0))).toBe(false);
-    expect(productInStock(1, { productType: 'physical', stockQuantity: 0 }, stock(3))).toBe(true);
+    expect(productInStock(1, { productType: 'physical', stockQuantity: 40, stopAtZeroStock: true }, stock(0))).toBe(false);
+    expect(productInStock(1, { productType: 'physical', stockQuantity: 40 }, stock(-5))).toBe(true);
+    expect(productInStock(1, { productType: 'physical', stockQuantity: 0, stopAtZeroStock: true }, stock(3))).toBe(true);
   });
   it('a digital product keeps its old rule: the cached number above 0', () => {
     expect(productInStock(1, { productType: 'digital', stockQuantity: 0 }, none)).toBe(false);

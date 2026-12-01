@@ -64,13 +64,17 @@ const SIZE_CLASS: Record<NonNullable<OrderSummaryProps['buttonSize']>, string> =
   lg: 'py-4 text-xl',
 };
 
-/** The product row above the summary. An image that fails to load leaves no empty frame: the whole row goes. Display only. */
+/**
+ * The product row above the summary. An image that fails to load leaves no empty frame: the whole row goes. Display only.
+ * It loads eagerly (the row is in view on first paint; lazy plus async decode left a blank white frame while a large
+ * upload came down) and the frame has its own tint, so a slow image never looks like an empty white box.
+ */
 export const SummaryProduct: React.FC<{ imageUrl: string; name: string }> = ({ imageUrl, name }) => {
   const [failed, setFailed] = useState(false);
   if (failed) return null;
   return (
     <div className="flex items-center gap-3 mb-4" data-testid="summary-product">
-      <img src={imageUrl} alt="" width={64} height={64} loading="lazy" decoding="async" onError={() => setFailed(true)} className="w-16 h-16 rounded-[10px] border border-[#E4EAE8] object-cover flex-none" />
+      <img src={imageUrl} alt="" width={64} height={64} loading="eager" onError={() => setFailed(true)} className="w-16 h-16 rounded-[10px] border border-[#E4EAE8] bg-[#F4F7F6] object-cover flex-none" />
       <p className="font-medium text-[#14211F] min-w-0">{name}</p>
     </div>
   );

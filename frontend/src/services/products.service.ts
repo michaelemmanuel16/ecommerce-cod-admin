@@ -21,6 +21,8 @@ export interface ProductRow {
   isActive: boolean;
   productType: 'physical' | 'digital';
   lowStockDays: number | null;
+  /** Checkout refuses orders once available stock is 0 (off by default). */
+  stopAtZeroStock?: boolean;
   digitalFileUrl: string | null;
   digitalFileType: string | null;
   downloadLinkExpiryHours: number | null;
@@ -112,6 +114,7 @@ export interface ProductPayload {
   isActive?: boolean;
   imageUrl?: string;
   lowStockDays?: number | null;
+  stopAtZeroStock?: boolean;
   digitalFileUrl?: string;
   digitalFileType?: string;
   downloadLinkExpiryHours?: number;

@@ -6,6 +6,7 @@ import { withSoftDeleted } from '../utils/prismaExtensions';
 import { redactSecrets } from '../utils/safeError';
 import { buildUserData, postCapiEvents, metaConfigFromOrder, metaConfigFormOf, orderClientData, MetaConfig } from './metaCapiService';
 import { META_CONFIG_ORDER_SELECT } from './metaConfigSelect';
+import { trackingEnabled } from '../utils/trackingEnabled';
 
 /**
  * M8b (COD-202): the sender behind the OrderConfirmed / OrderDelivered outbox (COD-201). Runs once per tenant
@@ -85,6 +86,8 @@ export interface SendSummary { sent: number; failed: number; retrying: number; s
 /** Send the due pending rows of the current tenant. Call inside runInTenant. */
 export async function sendPendingCapiEvents(tenantId: string, now: Date = new Date()): Promise<SendSummary> {
   const summary: SendSummary = { sent: 0, failed: 0, retrying: 0, skipped: 0 };
+  // Staging and local runs never reach the live pixel; the rows stay pending.
+  if (!trackingEnabled()) return summary;
   const rows: Pending[] = await prisma.metaCapiEvent.findMany({
     where: { status: 'pending', OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: now } }] },
     orderBy: { eventTime: 'asc' },

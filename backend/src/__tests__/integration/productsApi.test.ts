@@ -403,6 +403,18 @@ describe('PUT /api/products/:id and the removed stock overwrite', () => {
     expect((await send('put', 'keeper', `/${pens}`, { lowStockDays: null })).body.product.lowStockDays).toBeNull();
   });
 
+  it('"Stop orders at 0 stock" is off on a new product, saves on and off, and reads back from the detail', async () => {
+    const created = await send('post', 'owner', '', newProduct());
+    expect(created.status).toBe(201);
+    const id = created.body.product.id;
+    expect((await get('owner', `/${id}`)).body.product.stopAtZeroStock).toBe(false);
+    expect((await send('put', 'owner', `/${id}`, { stopAtZeroStock: true })).body.product.stopAtZeroStock).toBe(true);
+    expect((await get('owner', `/${id}`)).body.product.stopAtZeroStock).toBe(true);
+    expect((await send('put', 'owner', `/${id}`, { stopAtZeroStock: false })).body.product.stopAtZeroStock).toBe(false);
+    expect((await get('owner', `/${id}`)).body.product.stopAtZeroStock).toBe(false);
+    expect((await send('put', 'owner', `/${id}`, { stopAtZeroStock: 'yes' })).status).toBe(400);
+  });
+
   it('stockQuantity returns 400 and changes nothing; openingStock on an edit returns 400', async () => {
     const before = await cacheOf(copybook);
     const res = await send('put', 'owner', `/${copybook}`, { stockQuantity: 5 });

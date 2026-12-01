@@ -22,7 +22,7 @@ import { missingKeysMessage } from '../../lib/standardFields';
 import { packageIssue, withComputedPrices } from '../../lib/packagePricing';
 import { effectiveToggles } from '../../lib/paymentMatrix';
 import { CAPI_MASK, pixelConfigError } from '../../lib/trackingRules';
-import { NEW_FORM_FIELDS } from '../../lib/defaultFields';
+import { NEW_FORM_FIELDS, withTownAndLandmark } from '../../lib/defaultFields';
 import { useConfigStore } from '../../stores/configStore';
 import { CheckoutBuilderProvider } from './builder/CheckoutBuilderContext';
 import {
@@ -108,6 +108,15 @@ const initialValues = (form: CheckoutForm | undefined): BuilderFormValues => ({
   metaCapiTestEventCode: form?.metaCapiTestEventCode || '',
 });
 
+/**
+ * The fields the editor lists: the saved ones, plus City/Town and Nearest landmark when an older physical form never
+ * saved them (the public form shows both, so the owner must be able to edit both). A digital form shows neither.
+ */
+const editorFields = (form?: { fields?: FormField[]; formType?: string } | null): FormField[] => {
+  if (!form?.fields) return NEW_FORM_FIELDS;
+  return form.formType === 'digital' ? form.fields : withTownAndLandmark(form.fields);
+};
+
 export const CheckoutFormBuilder = forwardRef<CheckoutFormBuilderHandle, CheckoutFormBuilderProps>(({
   onSave,
   initialData,
@@ -121,7 +130,7 @@ export const CheckoutFormBuilder = forwardRef<CheckoutFormBuilderHandle, Checkou
     defaultValues: initialValues(initialData),
   });
 
-  const [fields, setFields] = useState<FormField[]>(initialData?.fields || NEW_FORM_FIELDS);
+  const [fields, setFields] = useState<FormField[]>(editorFields(initialData));
   const [packages, setPackages] = useState<ProductPackage[]>(withOneDefault(initialData?.packages || []));
   const [upsells, setUpsells] = useState<Upsell[]>(initialData?.upsells?.map(hydrateUpsell) || []);
   const [upsellImages, setUpsellImages] = useState<Map<number, { file: File; preview: string }>>(new Map());
@@ -166,7 +175,7 @@ export const CheckoutFormBuilder = forwardRef<CheckoutFormBuilderHandle, Checkou
     if (initialData) {
       reset(initialValues(initialData));
       setRegions(savedRegions(initialData, allRegions));
-      setFields(initialData.fields || NEW_FORM_FIELDS);
+      setFields(editorFields(initialData));
       setPackages(withOneDefault(initialData.packages || []));
       setUpsells(initialData.upsells?.map(hydrateUpsell) || []);
       setSavedCapi(capiOf(initialData));

@@ -8,6 +8,7 @@ import { ADS_GRAPH_API_VERSION } from './metaOAuthService';
 import { redactSecrets } from '../utils/safeError';
 import { CONFIG_FORM_SELECT, META_CONFIG_ORDER_SELECT } from './metaConfigSelect';
 import { isPixelId } from '../utils/checkoutFormRules';
+import { trackingEnabled } from '../utils/trackingEnabled';
 
 // Meta Conversion API (server-side Purchase events). Restores conversion signal
 // that iOS / in-app-browser blockers eat from the client-side Pixel. Events
@@ -288,6 +289,8 @@ export async function postCapiEvents(
  * everything it needs from the orderId so each call site is a one-liner.
  */
 async function fireCapiPurchaseEvent(orderId: number): Promise<void> {
+  // Staging and local runs never reach the live pixel.
+  if (!trackingEnabled()) return;
   try {
     // The order, its customer and the checkout submission (IP/UA). The Meta config
     // (pixel, token, form settings) comes from metaConfigFromOrder, off the same read.
@@ -380,6 +383,7 @@ async function fireCapiInitiateCheckoutEvent(params: {
   clientIpAddress?: string | null;
   clientUserAgent?: string | null;
 }): Promise<void> {
+  if (!trackingEnabled()) return;
   try {
     const form = await prisma.checkoutForm.findFirst({
       where: { slug: params.slug, isActive: true },

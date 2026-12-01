@@ -97,6 +97,7 @@ const NO_STOCK_QUANTITY = 'stockQuantity is not accepted. Give openingStock when
 const productFieldRules = (): ValidationChain[] => [
   body('stockQuantity').not().exists().withMessage(NO_STOCK_QUANTITY),
   body('lowStockDays').optional({ nullable: true }).isInt({ min: 1, max: 365 }).withMessage('lowStockDays must be a whole number of days, 1 to 365'),
+  body('stopAtZeroStock').optional().isBoolean({ strict: true }).withMessage('stopAtZeroStock must be true or false'),
   body('maxDownloads').optional({ nullable: true }).isInt({ min: 1, max: 100 }).withMessage('maxDownloads must be a whole number, 1 to 100'),
   body('downloadLinkExpiryHours').optional({ nullable: true }).isInt({ min: 1 }).withMessage('downloadLinkExpiryHours must be a whole number above 0'),
 ];
