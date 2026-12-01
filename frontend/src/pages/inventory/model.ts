@@ -72,6 +72,14 @@ export const MOVE_LABEL: Record<TransferType, string> = {
   order_reversal: 'Order reversed',
   count_adjustment: 'Count adjustment',
 };
+/** The label of a move type; a type this build does not know shows its raw name in sentence case, and no type shows nothing. */
+export function moveLabel(type: string | null | undefined): string {
+  if (!type) return '';
+  const known = (MOVE_LABEL as Record<string, string | undefined>)[type];
+  if (known) return known;
+  const words = type.replace(/_/g, ' ').trim();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
 export const MOVE_TONE: Record<TransferType, TagTone> = {
   allocation: 'v', order_fulfillment: 'ok', agent_transfer: 'n', return_to_warehouse: 'warn', adjustment: 'n',
   receipt: 'ok', opening: 'n', order_reversal: 'warn', count_adjustment: 'n',

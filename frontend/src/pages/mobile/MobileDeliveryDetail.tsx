@@ -4,6 +4,7 @@ import { ArrowLeft, Phone, MapPin, Camera, Check, X, AlertTriangle, RotateCcw } 
 import { deliveriesService, DeliveryListItem, formatDeliveryAddress } from '../../services/deliveries.service';
 import { ordersService } from '../../services/orders.service';
 import { resizeImage } from '../../utils/imageResize';
+import { formatCurrency } from '../../utils/format';
 import { EmptyState, Input, Select, Skeleton } from '../../components/ui-v2';
 import clsx from 'clsx';
 import { OrderStatus, FailureReason } from '../../types';
@@ -16,7 +17,7 @@ const FAILURE_REASONS: { value: FailureReason; label: string }[] = [
 ];
 import toast from 'react-hot-toast';
 
-const STEPS = ['Pickup', 'In Transit', 'Delivered'] as const;
+const STEPS = ['Pickup', 'In transit', 'Delivered'] as const;
 
 function getStepIndex(status: string): number {
   if (status === 'ready_for_pickup') return 0;
@@ -273,13 +274,13 @@ export default function MobileDeliveryDetail() {
                   <span>
                     {item.product?.name || 'Item'} <small>×{item.quantity}</small>
                   </span>
-                  <b className="num">GH₵{(item.totalPrice ?? item.unitPrice * item.quantity).toFixed(2)}</b>
+                  <b className="num">{formatCurrency(item.totalPrice ?? item.unitPrice * item.quantity)}</b>
                 </div>
               ))}
             </div>
             <div className="m-total">
               <span>COD total</span>
-              <span className="num">GH₵{totalAmount.toFixed(2)}</span>
+              <span className="num">{formatCurrency(totalAmount)}</span>
             </div>
           </div>
         )}
@@ -290,7 +291,7 @@ export default function MobileDeliveryDetail() {
             <h2>Order</h2>
             <div className="m-item">
               <b>COD total</b>
-              <b className="num">GH₵{totalAmount.toFixed(2)}</b>
+              <b className="num">{formatCurrency(totalAmount)}</b>
             </div>
           </div>
         )}

@@ -31,6 +31,17 @@ describe('Agent stock screen (own stock only)', () => {
     expect(document.body.textContent).not.toMatch(/GH₵|cost|value/i);
   });
 
+  it('a recent move reads "Allocation: product"; an unreadable type shows the product alone', async () => {
+    transfers.mockResolvedValue({
+      transfers: [transfer({ id: 1, quantity: 20 }), transfer({ id: 3, quantity: 5, transferType: undefined as never })],
+      typeCounts: {}, pagination: { page: 1, limit: 20, total: 2, pages: 1 },
+    });
+    render(<AgentMyInventory />);
+    await screen.findByRole('table', { name: 'My stock' });
+    expect(screen.getByText('Allocation: Magic Groove copybook set')).toBeInTheDocument();
+    expect(screen.queryByText(/^: /)).not.toBeInTheDocument();
+  });
+
   it('stock addressed to the agent waits for a count and a confirm', async () => {
     render(<AgentMyInventory />);
     await userEvent.click(await screen.findByRole('button', { name: /Confirm received: Magic Groove copybook set/ }));

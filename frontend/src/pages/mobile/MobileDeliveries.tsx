@@ -9,6 +9,7 @@ import { EmptyState, Skeleton, Tag } from '../../components/ui-v2';
 import { STATUS_TONE } from '../orders/model';
 import { ORDER_STATUS_CONFIG } from '../../utils/constants';
 import { OrderStatus } from '../../types';
+import { formatCurrency } from '../../utils/format';
 import toast from 'react-hot-toast';
 
 type Tab = 'all' | 'pending' | 'transit' | 'done';
@@ -276,7 +277,7 @@ export default function MobileDeliveries() {
                     <div className="m-row">
                       <b>{customerName}</b>
                       <span className="m-amt num">
-                        GH₵{(delivery.order?.totalAmount || 0).toFixed(2)}
+                        {formatCurrency(delivery.order?.totalAmount || 0)}
                       </span>
                     </div>
 

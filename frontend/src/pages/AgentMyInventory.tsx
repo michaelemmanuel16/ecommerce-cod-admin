@@ -6,7 +6,7 @@ import { ReceiveDialog } from './inventory/TransferDialogs';
 import { count } from './deliveries/model';
 import { Button, Card, EmptyState, Skeleton, Tag, Tile } from '../components/ui-v2';
 import { useV2Page } from '../components/shell/useV2Page';
-import { MOVE_LABEL, placeName, shortDateTime, signedQuantity, statusView } from './inventory/model';
+import { moveLabel, placeName, shortDateTime, signedQuantity, statusView } from './inventory/model';
 
 const HISTORY_LIMIT = 20;
 
@@ -147,7 +147,7 @@ export default function AgentMyInventory() {
               return (
                 <li key={t.id}>
                   <div className="asmain">
-                    <b>{MOVE_LABEL[t.transferType]}: {t.product.name}</b>
+                    <b>{moveLabel(t.transferType) ? `${moveLabel(t.transferType)}: ` : ''}{t.product.name}</b>
                     <small>{placeName(t, 'from')} &rarr; {placeName(t, 'to')} · {shortDateTime(t.createdAt)}</small>
                     {s.sub && <small>{s.sub}</small>}
                   </div>
