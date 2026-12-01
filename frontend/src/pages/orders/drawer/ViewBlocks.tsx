@@ -1,9 +1,12 @@
 import { MessageCircle, Phone } from 'lucide-react';
-import { Tag } from '../../../components/ui-v2';
+import { useState } from 'react';
+import { Modal, Tag } from '../../../components/ui-v2';
+import { ProofThumb } from '../../deliveries/ProofBlock';
 import type { OrderDetail } from '../../../services/orders.service';
 import { formatCurrency, formatPhoneLocal } from '../../../utils/format';
 import { personName } from '../../../utils/people';
 import { methodLabel, num, PAYMENT_TONE, telUrl, whatsappUrl } from './model';
+import { shortDate } from '../model';
 
 /** Items block: one row per line, then the total (mockup .oi). */
 export function ItemsView({ order }: { order: OrderDetail }) {
@@ -117,6 +120,28 @@ export function PaymentView({ order }: { order: OrderDetail }) {
           </>
         )}
       </dl>
+    </div>
+  );
+}
+
+/** Proof of delivery: the photo the agent took (a small thumbnail that opens large) and who delivered. Nothing when the delivery has no photo. */
+export function ProofView({ order }: { order: OrderDetail }) {
+  const [open, setOpen] = useState(false);
+  const proof = order.deliveryProof;
+  if (!proof) return null;
+  return (
+    <div className="sec">
+      <h4>Proof of delivery</h4>
+      <div className="proofrow">
+        <ProofThumb url={proof.photoUrl} onOpen={() => setOpen(true)} />
+        <dl>
+          <div><dt>Delivered by</dt><dd>{proof.deliveredBy ?? '—'}</dd></div>
+          {proof.time && <div><dt>Time</dt><dd>{shortDate(proof.time)}</dd></div>}
+        </dl>
+      </div>
+      <Modal open={open} onClose={() => setOpen(false)} title="Delivery proof">
+        <ProofThumb url={proof.photoUrl} big />
+      </Modal>
     </div>
   );
 }

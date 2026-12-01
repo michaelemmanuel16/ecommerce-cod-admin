@@ -200,6 +200,8 @@ export interface OrderDetail {
   flags: Array<{ code: string; label: string }>;
   transitions: OrderTransitions;
   paymentTag: { code: PaymentTagCode; label: string };
+  /** The delivery proof photo (signed link that expires) and who delivered; null when the delivery has no photo. */
+  deliveryProof: { photoUrl: string; deliveredBy: string | null; time: string | null } | null;
   payment: {
     method: string;
     status: string;

@@ -24,7 +24,7 @@ import { CustomerEdit, ItemsEdit, PaymentEdit } from './EditBlocks';
 import { personName } from '../../../utils/people';
 import { buildEdit, accraTime, draftOf, type EditDraft } from './model';
 import { Timeline } from './Timeline';
-import { CustomerView, ItemsView, PaymentView } from './ViewBlocks';
+import { CustomerView, ItemsView, PaymentView, ProofView } from './ViewBlocks';
 
 interface OrderDrawerProps {
   /** null: closed. */
@@ -278,6 +278,7 @@ export function OrderDrawer({ id, onClose }: OrderDrawerProps) {
                   </div>
                 )}
                 <PaymentView order={order} />
+                <ProofView order={order} />
               </>
             )}
 

@@ -6,21 +6,14 @@ import { deliveriesService } from '../../services/deliveries.service';
 import { resizeImage } from '../../utils/imageResize';
 import { currencySymbol, formatCurrency, storeDate, storeDayLabel } from '../../utils/format';
 import { EmptyState, Select, Skeleton, Tag, type TagTone } from '../../components/ui-v2';
+import { DEPOSIT_METHOD_LABELS } from '../financial/collections/model';
 import clsx from 'clsx';
 import toast from 'react-hot-toast';
 
 type Tab = 'collections' | 'deposits' | 'new';
 
-const DEPOSIT_METHODS = [
-  { value: 'mobile_money', label: 'Mobile money' },
-  { value: 'bank_transfer', label: 'Bank transfer' },
-  { value: 'cash', label: 'Cash' },
-  { value: 'check', label: 'Check' },
-] as const;
-
-const DEPOSIT_METHOD_LABELS: Record<string, string> = Object.fromEntries(
-  DEPOSIT_METHODS.map(m => [m.value, m.label])
-);
+// One source for the method list and its labels (model.ts), so a new method can never show its raw value
+const DEPOSIT_METHODS = Object.entries(DEPOSIT_METHOD_LABELS).map(([value, label]) => ({ value, label }));
 
 // Collection and deposit statuses (not order statuses): a Tag tone and a label each
 const COLLECTION_STATUS_CONFIG: Record<string, { tone: TagTone; label: string }> = {

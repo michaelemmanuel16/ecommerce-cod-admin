@@ -41,8 +41,12 @@ export function Targets() {
   const tree = useBlock(`targets/tree|${month}`, () => targetsService.tree(year, month));
   // These are extras: when one fails the table still shows, with "—" where it would have written the figure
   const attainment = useBlock(`rewards/attainment|${month}`, () => targetsService.attainment(month).catch(() => null), started);
-  const settings = useBlock('rewards/settings', () => targetsService.rewardSettings().catch(() => null));
-  const calculators = useBlock(`targets/calculators|${month}`, () => targetsService.calculators(month).catch(() => null));
+  // Only for who may read them: a manager would get a 403 on the reward tiers
+  const settings = useBlock('rewards/settings', () => targetsService.rewardSettings().catch(() => null), can('settings', 'view'));
+  // The tiles need a North Star and a target for this month: without them the API answers 400, so nothing is asked
+  // False while the tree loads, so the calculators call waits; useBlock fires it once the tree shows a month target.
+  const hasMonthTarget = !!tree.data?.northStar && !!tree.data.months?.some((m) => m.periodStart.slice(0, 7) === month);
+  const calculators = useBlock(`targets/calculators|${month}`, () => targetsService.calculators(month).catch(() => null), hasMonthTarget);
   const daily = useBlock(`targets/daily|${today}`, () =>
     Promise.all(DAILY_METRICS.map((m) => targetsService.daily(m.key, today).catch((): DailyProgress | null => null))));
 

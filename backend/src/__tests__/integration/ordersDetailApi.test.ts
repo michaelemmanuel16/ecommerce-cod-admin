@@ -69,6 +69,66 @@ afterAll(async () => {
   await prismaBase.$disconnect();
 });
 
+describe('GET /api/orders/:id delivery proof photo', () => {
+  it('gives a signed photo link, who delivered and when; never the stored address', async () => {
+    const id = await mkOrder('delivered', { deliveryAgentId: U.agent.id, customerRepId: U.rep.id, deliveryDate: new Date() });
+    const when = new Date('2026-11-30T10:30:00.000Z');
+    const d = await prismaBase.delivery.create({
+      data: { orderId: id, agentId: U.agent.id, actualDeliveryTime: when, proofType: 'photo', proofImageUrl: '/uploads/proof/secret-name.jpg', proofData: '/uploads/proof/secret-name.jpg', recipientName: 'Door Recipient', tenantId },
+    });
+    const res = await detail('owner', id);
+    expect(res.status).toBe(200);
+    const proof = res.body.order.deliveryProof;
+    expect(proof.photoUrl).toMatch(new RegExp(`^/api/deliveries/proof-photo/${d.id}\\?t=${tenantId}&exp=\\d+&sig=[0-9a-f]{64}$`));
+    expect(proof.photoUrl).not.toContain('secret-name');
+    expect(proof.deliveredBy).toBe('agent Detail');
+    expect(proof.time).toBe(when.toISOString());
+    expect(res.body.order.delivery.proofImageUrl).toBeNull();
+    expect(JSON.stringify(res.body)).not.toContain('secret-name');
+    // A call rep who owns the order may read it, but not the doorstep photo (deliveries API never lets reps read proofs)
+    const asRep = await detail('rep', id);
+    expect(asRep.status).toBe(200);
+    expect(asRep.body.order.deliveryProof).toBeNull();
+    expect(JSON.stringify(asRep.body)).not.toContain('secret-name');
+    expect(asRep.body.order.delivery.recipientName).toBeNull();
+    expect(asRep.body.order.delivery.proofType).toBeNull();
+    expect(res.body.order.delivery.recipientName).toBe('Door Recipient');
+  });
+
+  it('the order\'s own delivery agent sees the proof; another delivery agent gets 404', async () => {
+    await mkUser('agent2', 'delivery_agent');
+    const id = await mkOrder('delivered', { deliveryAgentId: U.agent.id, deliveryDate: new Date() });
+    await prismaBase.delivery.create({
+      data: { orderId: id, agentId: U.agent.id, actualDeliveryTime: new Date(), proofType: 'photo', proofImageUrl: '/uploads/proof/own.jpg', recipientName: 'Door Recipient', tenantId },
+    });
+    const own = await detail('agent', id);
+    expect(own.status).toBe(200);
+    expect(own.body.order.deliveryProof.photoUrl).toContain('/api/deliveries/proof-photo/');
+    expect(own.body.order.delivery.recipientName).toBe('Door Recipient');
+    expect(own.body.order.delivery).not.toHaveProperty('route');
+    expect(own.body.order.delivery).not.toHaveProperty('tenantId');
+    const other = await detail('agent2', id);
+    expect(other.status).toBe(404);
+    expect(other.body.order?.deliveryProof).toBeUndefined();
+  });
+
+  it('is null when the delivery has no photo, or there is no delivery row', async () => {
+    const noPhoto = await mkOrder('delivered', { deliveryAgentId: U.agent.id, deliveryDate: new Date() });
+    await prismaBase.delivery.create({ data: { orderId: noPhoto, agentId: U.agent.id, tenantId } });
+    expect((await detail('owner', noPhoto)).body.order.deliveryProof).toBeNull();
+    const noRow = await mkOrder('confirmed');
+    expect((await detail('owner', noRow)).body.order.deliveryProof).toBeNull();
+  });
+
+  it('another tenant owner cannot read the order, so never gets its photo link', async () => {
+    const id = await mkOrder('delivered', { deliveryAgentId: U.agent.id, deliveryDate: new Date() });
+    await prismaBase.delivery.create({ data: { orderId: id, agentId: U.agent.id, proofImageUrl: '/uploads/proof/x.jpg', tenantId } });
+    const res = await detail('otherOwner', id);
+    expect(res.status).toBe(404);
+    expect(res.body.order).toBeUndefined();
+  });
+});
+
 describe('GET /api/orders/:id', () => {
   it('returns items, customer, assignees, history, calls, messages, flags, transitions, paymentTag and displayNumber', async () => {
     const id = await mkOrder('confirmed', { customerRepId: U.rep.id, deliveryAgentId: U.agent.id, source: 'import' });

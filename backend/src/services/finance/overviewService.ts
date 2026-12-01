@@ -189,7 +189,7 @@ export async function financeOverview(opts: OverviewOptions) {
         const u = await unpaid();
         return {
           dateBasis: 'today', badge: u.overdue.orders > 0 ? { label: 'Chase', tone: 'warn' } : { label: 'On time', tone: 'ok' }, value: u.total.amount,
-          tooltip: 'As of today. Delivered orders whose cash a partner still holds, net of the delivery fee the partner keeps. Not limited to the dates you picked.',
+          tooltip: 'As of today. Delivered orders whose cash a partner still holds, counted order by order and net of the delivery fee the partner keeps. The Dashboard tile "Cash still with agents" adds up each partner\'s running balance instead, so the two can differ. Not limited to the dates you picked.',
           detail: { orders: u.total.orders, overdueOrders: u.overdue.orders },
         };
       }),

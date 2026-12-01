@@ -9,6 +9,9 @@ import { actorOf, allowedTransitions, ownsOrder } from './orderStateMachine';
 import orderFlagService from './orderFlagService';
 import { paymentTagOf } from './orderPaymentTag';
 import { buildTimeline, TimelineEdit } from './orderTimeline';
+import { canReadDeliveryProof, signedProofPhotoUrl } from './deliveryProofService';
+import { fullName } from '../utils/nameUtils';
+import { resolveTenantId } from '../utils/tenantContext';
 
 const userName = { select: { id: true, firstName: true, lastName: true } } as const;
 
@@ -41,7 +44,7 @@ const metaIds = (m: unknown): number[] => {
 export const orderDetailService = {
   /**
    * Order detail (F-321, F-323, F-300). The order row keeps the keys the old read-only page used; `items`, `history`,
-   * `assignees`, `calls`, `messages`, `flags`, `transitions`, `payment`, `paymentTag`, `sourceLabel` and `displayNumber` are added.
+   * `assignees`, `calls`, `messages`, `flags`, `transitions`, `payment`, `paymentTag`, `deliveryProof`, `sourceLabel` and `displayNumber` are added.
    * `messages` stays empty until the message log is wired to orders (M9).
    */
   async getDetail(orderId: number, requester: Requester) {
@@ -74,9 +77,31 @@ export const orderDetailService = {
       : order.paymentStatus === 'reconciled' || agentCollection?.status === 'reconciled' ? 'Paid in'
       : agentCollection ? `${agentCollection.agent.firstName} ${agentCollection.agent.lastName}`.trim()
       : 'Nobody yet';
+    // The proof photo the agent took on delivery: a signed link that expires, never the stored address.
+    const canSeeProof = canReadDeliveryProof(requester, order);
+    const proof = canSeeProof && order.delivery?.proofImageUrl ? order.delivery : null;
 
     return {
       ...row,
+      // The stored photo address is a public storage link: it must never leave the server (deliveryProof gives a signed link).
+      // proofData can hold the same link. A reader without proof access also gets no proof type or recipient.
+      // An explicit list: a column added to the table later never reaches the response by itself.
+      delivery: row.delivery && {
+        id: row.delivery.id,
+        orderId: row.delivery.orderId,
+        agentId: row.delivery.agentId,
+        scheduledTime: row.delivery.scheduledTime,
+        actualDeliveryTime: row.delivery.actualDeliveryTime,
+        notes: row.delivery.notes,
+        deliveryAttempts: row.delivery.deliveryAttempts,
+        createdAt: row.delivery.createdAt,
+        updatedAt: row.delivery.updatedAt,
+        proofImageUrl: null,
+        proofData: null,
+        proofType: canSeeProof ? row.delivery.proofType : null,
+        recipientName: canSeeProof ? row.delivery.recipientName : null,
+        recipientPhone: canSeeProof ? row.delivery.recipientPhone : null,
+      },
       displayNumber: formatOrderNumber(order.id),
       sourceLabel: sourceLabelOf(order.source, formSubmissions[0]?.form.name),
       items: order.orderItems,
@@ -87,6 +112,11 @@ export const orderDetailService = {
       flags: flags.get(orderId) ?? [],
       transitions: { status: order.status, ...allowedTransitions(order, actor, { canForce }) },
       paymentTag: paymentTagOf(order),
+      deliveryProof: proof ? {
+        photoUrl: signedProofPhotoUrl({ id: proof.id, tenantId: resolveTenantId() }),
+        deliveredBy: fullName(order.deliveryAgent) || null,
+        time: proof.actualDeliveryTime ? proof.actualDeliveryTime.toISOString() : null,
+      } : null,
       payment: {
         method: order.paymentMethod,
         status: order.paymentStatus,

@@ -12,6 +12,13 @@ import * as Money from '../utils/money';
 import { fullName } from '../utils/nameUtils';
 import { resolveTenantId } from '../utils/tenantContext';
 
+/** Who may see a delivery's proof: owner, admin, manager, accountant, or the order's own delivery agent; never a call rep. Same readers as the deliveries API. */
+export const canReadDeliveryProof = (
+  requester: { id: number; role: string },
+  order: { deliveryAgentId: number | null },
+): boolean => ['super_admin', 'admin', 'manager', 'accountant'].includes(requester.role)
+  || (requester.role === 'delivery_agent' && order.deliveryAgentId === requester.id);
+
 export const PROOF_LINK_TTL_SECONDS = 10 * 60;
 
 const sign = (tenantId: string, deliveryId: number, exp: number): string => {
