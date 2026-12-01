@@ -259,6 +259,12 @@ describe('1. /api/rep/orders (my orders, search by id, phone, name; real status 
     // A raw id is also matched as text inside phone numbers, and the phones come from Date.now() digits, so another
     // order can match by phone. The raw search must contain order1; the exact one-row check is the #id search below.
     expect(resRaw.body.orders.map((o: { id: number }) => o.id)).toContain(order1.id);
+    // Any other row is there only because one of its customer's phones contains the id.
+    const phonesOf: Record<string, string[]> = { [phone(1)]: [phone(1), phone(2)], [phone(3)]: [phone(3), phone(4)] };
+    for (const o of resRaw.body.orders as { id: number; customer: { phone: string } }[]) {
+      if (o.id === order1.id) continue;
+      expect((phonesOf[o.customer.phone] ?? []).some((p) => p.includes(String(order1.id)))).toBe(true);
+    }
 
     const resHash = await request(app)
       .get(`/api/rep/orders?q=%23${order1.id}`)

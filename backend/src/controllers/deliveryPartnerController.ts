@@ -129,7 +129,6 @@ export const csvPreview = async (req: AuthRequest, res: Response): Promise<void>
 /** POST /api/delivery-partners/:id/csv/apply { csv, fileHash }: applies the rows the preview showed as changed, through the order status service. */
 export const csvApply = async (req: AuthRequest, res: Response): Promise<void> => {
   const result = await applyPartnerCsv(req.user!, partnerIdOf(req), req.body?.csv, req.body?.fileHash);
-  // The file moves orders to delivered, failed_delivery and returned: the agent dashboard counts change with it
   clearCache('/api/analytics');
   res.json(result);
 };
