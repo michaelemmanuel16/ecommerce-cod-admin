@@ -56,6 +56,8 @@ describe('agent outcome cache and day edge', () => {
   });
 
   it('an order at 23:59:59.999 is on its own day in the dashboard and the Done list, and 00:00:00.000 is the next day', async () => {
+    // The test tenant uses Africa/Accra (UTC+0 all year), so UTC midnight is store midnight.
+    // If the tenant time zone changes, move these times to that zone's midnight.
     const lastMs = await makeOrder({ tenantId, customerId, deliveryAgentId: agent.id, status: 'delivered', deliveryDate: new Date('2026-11-20T23:59:59.999Z') });
     const firstMs = await makeOrder({ tenantId, customerId, deliveryAgentId: agent.id, status: 'delivered', deliveryDate: new Date('2026-11-21T00:00:00.000Z') });
     const day = (d: string) => `startDate=${d}&endDate=${d}`;
