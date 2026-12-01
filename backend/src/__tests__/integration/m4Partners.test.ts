@@ -190,6 +190,32 @@ describe('partner row with every kind of order', () => {
     expect([idle.cashHeld, idle.oldestUnpaidDays]).toEqual([null, null]);
   });
 
+  it('a click from a reasons-card row (failure + dates + dateBasis=closed) lands on an Orders list with the same count; the default basis is unchanged', async () => {
+    const p = await mkPartner('clicker');
+    const DAY = 86_400_000;
+    const now = new Date();
+    const old = new Date(now.getTime() - 40 * DAY);
+    await mkOrder('failed_delivery', p.id, { createdAt: old, failureReason: 'wrong_address' }); // placed long ago, failed today
+    await mkOrder('returned', p.id, { createdAt: old, failureReason: 'wrong_address', returnedAt: now });
+    const early = await mkOrder('failed_delivery', p.id, { createdAt: now, failureReason: 'wrong_address' }); // placed today, failed long ago
+    await prismaBase.order.update({ where: { id: early }, data: { updatedAt: old } });
+    const day = (d: Date) => d.toISOString().slice(0, 10);
+    const from = day(new Date(now.getTime() - DAY));
+    const to = day(new Date(now.getTime() + DAY));
+
+    const card = await request(app).get(`/api/delivery-partners/failure-reasons?from=${from}&to=${to}`).set(bearer(admin.token));
+    const cardCount = card.body.reasons.find((r: any) => r.reason === 'wrong_address').count;
+    expect(cardCount).toBeGreaterThanOrEqual(2);
+    const closed = await request(app).get(`/api/orders?failureReason=wrong_address&startDate=${from}&endDate=${to}&dateBasis=closed&limit=100`).set(bearer(admin.token));
+    expect(closed.status).toBe(200);
+    expect(closed.body.pagination.total).toBe(cardCount);
+    // the order basis (default) still filters on the placed date: it finds the order placed today, not the two placed long ago
+    const placed = await request(app).get(`/api/orders?failureReason=wrong_address&startDate=${from}&endDate=${to}&limit=100`).set(bearer(admin.token));
+    expect(placed.body.pagination.total).not.toBe(cardCount);
+    const ids = placed.body.orders.map((o: any) => o.id);
+    expect(ids).toContain(early);
+  });
+
   it('failure reasons of the partner: failed 2 and returned 1 are counted by reason, an order with no reason is "other"', async () => {
     const mix = P.mix;
     await mkOrder('failed_delivery', mix);

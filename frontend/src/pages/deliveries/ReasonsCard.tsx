@@ -51,7 +51,7 @@ export function ReasonsCard({ reasons, returns, phrase, range }: ReasonsCardProp
               <Link
                 key={r.reason}
                 className="bar-row reasonlink"
-                to={`/orders?failure=${r.reason}&from=${range.from}&to=${range.to}`}
+                to={`/orders?failure=${r.reason}&from=${range.from}&to=${range.to}&basis=closed`}
                 aria-label={`${failureReasonLabel(r.reason)}, ${r.count} orders. Open them in Orders`}
               >
                 <span>{failureReasonLabel(r.reason)}</span>

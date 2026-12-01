@@ -205,7 +205,7 @@ export const orderListValidation: ValidationChain[] = [
   query('search').optional().isString().isLength({ max: 100 }),
   query('sortOrder').optional().isIn(['asc', 'desc']),
   query('tab').optional().isIn(['unpaid_by_agent']).withMessage('tab must be unpaid_by_agent'),
-  query('dateBasis').optional().isIn(['created', 'delivery']),
+  query('dateBasis').optional().isIn(['created', 'delivery', 'closed']),
   query('flag').optional().isIn([...ORDER_FLAG_CODES, 'any']),
   // The orders an import made (F-319): a comma list of ids, numbers only, at most 2,000
   query('ids').optional().isString().matches(/^\d+(,\d+)*$/).withMessage('ids must be a comma list of numbers')

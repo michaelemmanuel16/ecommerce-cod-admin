@@ -99,6 +99,7 @@ export function DateRange({ range, basis, onRange, onBasis }: DateRangeProps) {
           <button type="button" className={basis === 'delivery' ? 'on' : undefined} aria-pressed={basis === 'delivery'} onClick={() => onBasis('delivery')}>
             Delivery date
           </button>
+          {basis === 'closed' && <button type="button" className="on" aria-pressed="true">Closed date</button>}
         </div>
       )}
     </>

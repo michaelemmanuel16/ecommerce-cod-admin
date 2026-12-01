@@ -104,8 +104,8 @@ export function closedOutcomeResult(
 
 /** The three outcomes of a delivery window, as order filters. One definition for `rates` and for the per-partner batch. */
 const deliveredIn = (window: { gte: Date; lt: Date }): Prisma.OrderWhereInput => ({ deletedAt: null, status: 'delivered', deliveryDate: window });
-export const returnedIn = (window: { gte: Date; lt: Date }): Prisma.OrderWhereInput => ({ deletedAt: null, status: 'returned', returnedAt: window });
-export const failedIn = (window: { gte: Date; lt: Date }): Prisma.OrderWhereInput => ({
+export const returnedIn = (window: Prisma.DateTimeFilter): Prisma.OrderWhereInput => ({ deletedAt: null, status: 'returned', returnedAt: window });
+export const failedIn = (window: Prisma.DateTimeFilter): Prisma.OrderWhereInput => ({
   deletedAt: null,
   status: 'failed_delivery',
   OR: [

@@ -159,7 +159,7 @@ describe('Deliveries cards (M4-T31)', () => {
     expect(within(card).getByText(/Not reachable is the biggest cause/)).toBeInTheDocument();
     await userEvent.click(within(card).getByRole('link', { name: /Refused, 96 orders/ }));
     expect(await screen.findByText('ORDERS PAGE')).toBeInTheDocument();
-    expect(screen.getByTestId('where')).toHaveTextContent('/orders?failure=refused&from=2026-10-01&to=2026-10-17');
+    expect(screen.getByTestId('where')).toHaveTextContent('/orders?failure=refused&from=2026-10-01&to=2026-10-17&basis=closed');
   });
 
   it('waiting list marks old orders, and out-for-delivery groups by partner', async () => {

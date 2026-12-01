@@ -5,7 +5,8 @@ import { FAILURE_REASONS } from './reasons';
 import { isTabId, isViewTab, tabStatuses, type StatusTabId } from './model';
 import type { SortField, SortState } from './columns';
 
-export type DateBasis = 'created' | 'delivery';
+/** `closed`: failed or returned in the range. Only the Deliveries reasons card sets it; the Orders switch offers the other two. */
+export type DateBasis = 'created' | 'delivery' | 'closed';
 export type RangePreset = 'today' | 'yesterday' | 'last7' | 'month' | 'lastMonth' | 'custom';
 
 /** Everything the list view depends on. It lives in the URL, so a copied link opens the same view (F-308, F-310 to F-312). */
@@ -77,7 +78,7 @@ export function parseView(search: URLSearchParams): ListView {
     size: size !== null && (PAGE_SIZES as readonly number[]).includes(size) ? size : null,
     from: dated?.from ?? null,
     to: dated?.to ?? null,
-    basis: search.get('basis') === 'delivery' ? 'delivery' : 'created',
+    basis: ['delivery', 'closed'].includes(search.get('basis') ?? '') ? (search.get('basis') as DateBasis) : 'created',
     product: positive(search.get('product')),
     agent: positive(search.get('agent')),
     rep: rep === 'none' ? 'none' : positive(rep),

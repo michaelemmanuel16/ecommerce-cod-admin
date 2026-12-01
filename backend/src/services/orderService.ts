@@ -28,6 +28,7 @@ import { roleScope } from '../utils/kpiRequest';
 import orderFlagService, { OrderFlagCode } from './orderFlagService';
 import { classifyQuery, nameMatch } from './searchService';
 import { kpiWindow } from './kpi/dates';
+import { failedIn, returnedIn } from './kpi/rates';
 import { deliveredRevenue, revenueScope } from './kpi/revenue';
 import { duplicateCandidatesWhere, IMPORT_BLOCKED_STATUSES, isDuplicateOf, isForwardStatus } from './orderImportService';
 import { cleanText, deliveryAddressOf } from '../utils/checkoutLocation';
@@ -123,8 +124,11 @@ export interface OrderFilters {
   productIds?: number[];
   area?: string;
   flag?: OrderFlagCode | 'any';
-  /** What startDate and endDate filter on: order date (default) or delivery date. */
-  dateBasis?: 'created' | 'delivery';
+  /**
+   * What startDate and endDate filter on: order date (default), delivery date, or `closed` (failed or returned inside the
+   * range: failed by its failure event, returned by return date; the Deliveries reasons card links here).
+   */
+  dateBasis?: 'created' | 'delivery' | 'closed';
   startDate?: Date;
   endDate?: Date;
   search?: string;
@@ -173,7 +177,9 @@ function listWhere(filters: OrderFilters, requester: Requester | undefined, with
     // Delivery date is set only by a delivery, so this basis shows delivered orders only (F-311).
     and.push(filters.dateBasis === 'delivery'
       ? { deliveryDate: range, status: { in: ['delivered', 'digital_delivered'] } }
-      : { createdAt: range });
+      : filters.dateBasis === 'closed'
+        ? { OR: [failedIn(range), returnedIn(range)] }
+        : { createdAt: range });
   }
 
   if (filters.search?.trim()) {

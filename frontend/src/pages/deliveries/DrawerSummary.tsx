@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Skeleton } from '../../components/ui-v2';
 import type { PartnerDetail, PartnerRow } from '../../services/delivery-partners.service';
 import { ordersService, type OrderListRow } from '../../services/orders.service';
+import { formatCurrency } from '../../utils/format';
 import { SuccessBar } from './SuccessBar';
 import { CLOSED_STATUSES, count, days, DATA_SOURCE_LABEL } from './model';
 import { OrderRow } from './OrderRow';
@@ -39,7 +40,8 @@ export function DrawerSummary({ partner, row, target }: DrawerSummaryProps) {
         </div>
       )}
       <dl className="kv">
-        <div><dt>Cash held</dt><dd>—</dd></div>
+        {/* The partner balance from the table row (the dashboard tile's source); no figure without financial:view */}
+        <div><dt>Cash held</dt><dd>{row?.cashHeld == null ? '—' : formatCurrency(row.cashHeld)}</dd></div>
         <div><dt>Days to pay</dt><dd>{partner.profile.daysToPay}</dd></div>
         <div><dt>Data source</dt><dd>{DATA_SOURCE_LABEL[partner.profile.dataSource]}</dd></div>
         <div><dt>Base town</dt><dd>{partner.profile.baseTown ?? '—'}</dd></div>
