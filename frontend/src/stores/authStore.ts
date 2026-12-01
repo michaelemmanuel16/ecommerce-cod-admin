@@ -76,11 +76,11 @@ export const useAuthStore = create<AuthState>()(
       isLoading: false,  // This should not be persisted
 
       login: async (credentials: LoginCredentials) => {
-        await applySession(() => authService.login(credentials), (user) => `Welcome back, ${user.firstName} ${user.lastName}!`);
+        await applySession(() => authService.login(credentials), (user) => `Welcome back, ${user.firstName} ${user.lastName}`);
       },
 
       acceptInvite: async (token: string, password: string) => {
-        await applySession(() => authService.acceptInvite(token, password), (user) => `Welcome, ${user.firstName}!`);
+        await applySession(() => authService.acceptInvite(token, password), (user) => `Welcome, ${user.firstName}`);
       },
 
       registerTenant: async (data) => {
@@ -96,7 +96,7 @@ export const useAuthStore = create<AuthState>()(
             isAuthenticated: true,
             isLoading: false,
           });
-          toast.success(`Welcome, ${user.firstName}! Let's set up your company.`);
+          toast.success(`Welcome, ${user.firstName}. Let's set up your company.`);
           connectSocket();
         } catch (error) {
           set({ isLoading: false });

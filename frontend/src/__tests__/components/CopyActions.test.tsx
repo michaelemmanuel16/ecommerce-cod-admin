@@ -80,3 +80,12 @@ describe('CopyActions', () => {
     });
   });
 });
+
+describe('CopyActions accessible names (icon-only buttons)', () => {
+  it('names the icon-only link and embed buttons', () => {
+    const f = { slug: 'magic-groove', name: 'Magic Groove' };
+    render(<><CopyURLButton form={f} /><CopyEmbedButton form={f} /></>);
+    expect(screen.getByRole('button', { name: 'Copy public form URL' })).toHaveAttribute('title', 'Copy public form URL');
+    expect(screen.getByRole('button', { name: 'Copy <script> embed snippet' })).toHaveAttribute('title', 'Copy <script> embed snippet');
+  });
+});

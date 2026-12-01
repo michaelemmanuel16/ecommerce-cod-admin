@@ -342,6 +342,10 @@ function App() {
             }
           >
             <Route path="financial" element={<Navigate to="/finance" replace />} />
+            {/* PRD ST-16: the Customer reps page is dropped; Staff & roles replaced it. Outside the guard so the redirect always runs; the guard then checks Staff. */}
+            <Route path="customer-reps" element={<Navigate to="/staff" replace />} />
+            {/* The Deliveries page lives at /delivery-agents; the plain word is the first thing people type. */}
+            <Route path="deliveries" element={<Navigate to="/delivery-agents" replace />} />
             {/* The old Analytics page is gone (M3-T60): old links and bookmarks land on Reports. */}
             <Route path="analytics" element={<Navigate to="/reports" replace />} />
             {/* The old Webhooks page is the Webhooks tab of Connections (M9-T45). Outside the guard so the redirect always runs. */}
@@ -370,8 +374,6 @@ function App() {
             <Route path="delivery-agents" element={
               <Suspense fallback={<Loading />}><Deliveries /></Suspense>
             } />
-            {/* PRD ST-16: the Customer reps page is dropped; Staff & roles replaced it */}
-            <Route path="customer-reps" element={<Navigate to="/staff" replace />} />
             <Route path="finance" element={
               <Suspense fallback={<Loading />}><Financial /></Suspense>
             } />

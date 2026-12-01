@@ -23,6 +23,7 @@ export const CopyURLButton: React.FC<CopyURLButtonProps> = ({
       type="button"
       variant={variant === 'primary' ? 'primary' : 'default'}
       title={title}
+      aria-label={label ? undefined : title}
       onClick={() => copy(formUrl(form.slug))}
     >
       {copied ? (
@@ -54,6 +55,7 @@ export const CopyEmbedButton: React.FC<CopyEmbedButtonProps> = ({
       type="button"
       variant={variant === 'primary' ? 'primary' : 'default'}
       title={title}
+      aria-label={label ? undefined : title}
       onClick={() => copy(buildWidgetSnippet(form))}
     >
       {copied ? (

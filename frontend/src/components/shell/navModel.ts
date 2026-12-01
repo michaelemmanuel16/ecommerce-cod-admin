@@ -4,6 +4,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import type { NavCounts } from '../../services/nav.service';
+import type { Resource, Action } from '../../types';
 
 // The sidebar of docs/mockups/v2/products.html: Dashboard and Inbox, then Sell, Stock, Money, Team, Setup.
 // An item shows when its key is in `menu` from /api/auth/me (no role lists here) AND its page exists (`to` is set).
@@ -24,7 +25,12 @@ export interface NavItem {
    * Remove the item when its replacement ships.
    */
   oldPageFor?: (role: string) => boolean;
+  /** The permission the page itself needs to load its data. Without it the item is hidden, so the link never lands on a "no access" page. */
+  needs?: [Resource, Action];
 }
+
+/** The same check as `usePermissions().can`. */
+export type CanFn = (resource: Resource, action: Action) => boolean;
 
 /** Owner, admin and manager: the roles that run the business. Same set as `usePermissions().isManager`. */
 export const MANAGER_UP = ['super_admin', 'admin', 'manager'];
@@ -78,7 +84,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { key: 'targets', label: 'Targets', icon: Target, to: '/targets' },
       { key: 'leaderboard', label: 'Leaderboard', icon: Trophy, to: '/leaderboard' },
-      { key: 'staff', label: 'Staff & roles', icon: UserCog, to: '/staff' },
+      { key: 'staff', label: 'Staff & roles', icon: UserCog, to: '/staff', needs: ['users', 'view'] },
     ],
   },
   {
@@ -104,15 +110,17 @@ export const PLATFORM_GROUP: NavGroup = {
 };
 
 /** One rule for sidebar and route guards: the item's key is in the `menu` from /api/auth/me, or (old page) its role rule. */
-function itemVisible(item: NavItem, allowed: Set<string>, role: string): boolean {
-  return item.to !== null && (item.oldPageFor ? item.oldPageFor(role) : allowed.has(item.key));
+function itemVisible(item: NavItem, allowed: Set<string>, role: string, can?: CanFn): boolean {
+  if (item.to === null) return false;
+  if (can && item.needs && !can(...item.needs)) return false;
+  return item.oldPageFor ? item.oldPageFor(role) : allowed.has(item.key);
 }
 
 /** Groups with only the items this person may see and that have a page. A group left empty is dropped. */
-export function visibleGroups(menu: string[], role: string): NavGroup[] {
+export function visibleGroups(menu: string[], role: string, can?: CanFn): NavGroup[] {
   const allowed = new Set(menu);
   return NAV_GROUPS
-    .map((g) => ({ ...g, items: g.items.filter((i) => itemVisible(i, allowed, role)) }))
+    .map((g) => ({ ...g, items: g.items.filter((i) => itemVisible(i, allowed, role, can)) }))
     .filter((g) => g.items.length > 0);
 }
 
@@ -121,12 +129,12 @@ export function visibleGroups(menu: string[], role: string): NavGroup[] {
  * (/orders/12 -> Orders, /settings/billing -> Settings). The item must be visible in the menu. "/" and the person's own
  * home route are always open: they are where the person lands. A path no item owns is closed.
  */
-export function canOpenPath(pathname: string, menu: string[], role: string, homeRoute: string | null): boolean {
+export function canOpenPath(pathname: string, menu: string[], role: string, homeRoute: string | null, can?: CanFn): boolean {
   if (pathname === '/' || pathname === homeRoute) return true;
   const owner = NAV_GROUPS.flatMap((g) => g.items)
     .filter((i) => i.to && i.to !== '/' && isActive(i.to, pathname))
     .sort((a, b) => (b.to as string).length - (a.to as string).length)[0];
-  return !!owner && itemVisible(owner, new Set(menu), role);
+  return !!owner && itemVisible(owner, new Set(menu), role, can);
 }
 
 /** Active item: the route itself or a page under it (/orders/12 keeps Orders lit). "/" matches only itself. */

@@ -99,7 +99,7 @@ class ErrorBoundary extends Component<Props, State> {
             </div>
 
             <h1 className="text-2xl font-bold text-gray-900 text-center mb-2">
-              Oops! Something went wrong
+              Something went wrong
             </h1>
 
             <p className="text-gray-600 text-center mb-6">

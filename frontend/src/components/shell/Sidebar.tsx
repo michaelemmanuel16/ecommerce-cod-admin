@@ -4,6 +4,7 @@ import clsx from 'clsx';
 import { PanelLeftClose, PanelLeftOpen, Zap } from 'lucide-react';
 import { Country } from 'country-state-city';
 import { useAuthStore } from '../../stores/authStore';
+import { usePermissions } from '../../hooks/usePermissions';
 import { useConfigStore } from '../../stores/configStore';
 import { useShellStore } from '../../stores/shellStore';
 import { useInboxStore } from '../../stores/inboxStore';
@@ -35,10 +36,13 @@ export function Sidebar({ collapsed, onToggleCollapsed, mobileOpen, onNavigate }
   const inboxAll = useInboxStore((s) => s.counts?.all);
   const { businessName, currency, loaded } = useConfigStore();
 
+  const { can } = usePermissions();
+  const permissions = useAuthStore((s) => s.permissions);
   const groups = useMemo<NavGroup[] | null>(() => {
     if (user?.isPlatformAdmin) return [PLATFORM_GROUP];
-    return menu && user ? visibleGroups(menu, user.role) : null;
-  }, [user, menu]);
+    return menu && user ? visibleGroups(menu, user.role, can) : null;
+    // `can` is rebuilt every render and reads `permissions`, so `permissions` is the dependency
+  }, [user, menu, permissions]);
 
   const country = useMemo(() => countryOf(currency), [currency]);
   const fullName = user ? personName(user) : '';

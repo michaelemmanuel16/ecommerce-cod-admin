@@ -312,6 +312,9 @@ function metaRateOf(history: Array<{ fromCurrency: string; rate: Money.Money; da
   return rates.size === 1 ? { kind: 'single', ngnPerGhs: [...rates][0] } : { kind: 'mixed', ngnPerGhs: null };
 }
 
+/** Column label for the 1st to day N of a month: "1-17 Oct", and "1 Oct" (not "1-1 Oct") on the first day. */
+export const dayRangeLabel = (lastDay: number, monthName: string): string => (lastDay === 1 ? `1 ${monthName}` : `1-${lastDay} ${monthName}`);
+
 /**
  * Columns, oldest first: the `months` full months before the current one, then (compare = 'to-date') the same days of last
  * month and the current month to date. `asOf` (YYYY-MM-DD) stands for "today" so a page or a test can ask for a past view.
@@ -343,8 +346,8 @@ export async function monthlyPl(opts: { months?: number; compare?: 'to-date' | '
   if (compare === 'to-date') {
     const prev = monthsBefore(year, month, 1);
     const prevDay = Math.min(day, daysInMonth(prev.year, prev.month));
-    specs.push({ key: 'same-days-last-month', label: `1-${prevDay} ${MONTH_NAMES[prev.month - 1]}`, kind: 'same_days_last_month', from: ymdOf(prev.year, prev.month, 1), to: ymdOf(prev.year, prev.month, prevDay) });
-    specs.push({ key: 'to-date', label: `1-${day} ${MONTH_NAMES[month - 1]}`, kind: 'to_date', from: ymdOf(year, month, 1), to: ymdOf(year, month, day) });
+    specs.push({ key: 'same-days-last-month', label: dayRangeLabel(prevDay, MONTH_NAMES[prev.month - 1]), kind: 'same_days_last_month', from: ymdOf(prev.year, prev.month, 1), to: ymdOf(prev.year, prev.month, prevDay) });
+    specs.push({ key: 'to-date', label: dayRangeLabel(day, MONTH_NAMES[month - 1]), kind: 'to_date', from: ymdOf(year, month, 1), to: ymdOf(year, month, day) });
   }
 
   const statements = await Promise.all(specs.map(async (spec) => ({

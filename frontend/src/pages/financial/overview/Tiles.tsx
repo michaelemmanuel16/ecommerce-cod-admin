@@ -45,7 +45,7 @@ function parts(t: OkTile, currency: string): { value: ReactNode; text: ReactNode
     case 'cashReceived':
       return { value: money(t.value, currency), text: t.detail.percentOfDeliveredRevenue === null ? 'No delivered revenue' : `${t.detail.percentOfDeliveredRevenue}% of delivered revenue` };
     case 'cashOutstanding':
-      return { value: money(t.value, currency), text: `${plural(t.detail.orders, 'order')}, ${t.detail.overdueOrders} past days to pay` };
+      return { value: money(t.value, currency), text: `As of today: ${plural(t.detail.orders, 'order')}, ${t.detail.overdueOrders} past days to pay` };
     case 'netMargin': {
       const d = t.detail;
       return {
