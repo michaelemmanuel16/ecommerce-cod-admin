@@ -16,6 +16,7 @@ import { getTenantFeatures } from '../services/tenantFeatures';
 import { encryptString, decryptString, SECRET_MASK } from '../utils/providerCrypto';
 import * as Money from '../utils/money';
 import { readDateBound } from '../utils/kpiRequest';
+import { trackingEnabled } from '../utils/trackingEnabled';
 import { redirectUrlError, normalizeAllowedOrigins, pixelConfigError } from '../utils/checkoutFormRules';
 import { missingRequiredLabels, canonicalFields } from '../utils/checkoutLocation';
 import { getRegionsForCountry } from '../utils/regions';
@@ -381,7 +382,7 @@ export const getCheckoutForm = async (req: AuthRequest, res: Response): Promise<
       return;
     }
 
-    res.json({ form: maskCapiToken(form) });
+    res.json({ form: { ...maskCapiToken(form), trackingEnabled: trackingEnabled() } });
   } catch (error) {
     throw error;
   }
@@ -1016,6 +1017,10 @@ export const sendTestEvent = async (req: AuthRequest, res: Response): Promise<vo
     const form = await findForm(formId);
     if (!form) {
       res.status(404).json({ error: 'Checkout form not found' });
+      return;
+    }
+    if (!trackingEnabled()) {
+      fail400(res, 'Tracking is off on this server.');
       return;
     }
     const accessToken = decryptString(form.metaCapiAccessToken);

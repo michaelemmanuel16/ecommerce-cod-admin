@@ -421,6 +421,27 @@ describe('tracking', () => {
     expect(JSON.stringify(read.body)).not.toContain('EAAB-never-shown');
   });
 
+  it('test event: on staging (APP_ENV=staging) the endpoint refuses with 400 and sends nothing; the form read says tracking is off', async () => {
+    const id = (await create(formBody({ pixelConfig: { facebookPixelId: '555666777' } }))).body.form.id;
+    await put(id, { metaCapiAccessToken: 'EAAB-test-token', metaCapiTestEventCode: 'TEST4242' });
+    const saved = process.env.APP_ENV;
+    global.fetch = jest.fn() as unknown as typeof fetch;
+    try {
+      process.env.APP_ENV = 'staging';
+      const res = await request(app).post(`/api/checkout-forms/${id}/test-event`).set(bearer(ownerA));
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe('Tracking is off on this server.');
+      expect(global.fetch).not.toHaveBeenCalled();
+      expect((await request(app).get(`/api/checkout-forms/${id}`).set(bearer(ownerA))).body.form.trackingEnabled).toBe(false);
+      // a wrong or foreign form id gets the normal 404 first, even with tracking off
+      expect((await request(app).post(`/api/checkout-forms/${id + 9999}/test-event`).set(bearer(ownerA))).status).toBe(404);
+      expect((await request(app).post(`/api/checkout-forms/${id}/test-event`).set(bearer(ownerB))).status).toBe(404);
+    } finally {
+      if (saved === undefined) delete process.env.APP_ENV; else process.env.APP_ENV = saved;
+    }
+    expect((await request(app).get(`/api/checkout-forms/${id}`).set(bearer(ownerA))).body.form.trackingEnabled).toBe(true);
+  });
+
   it('test event: 400 without a token and a test code; with them, Meta gets the test code and its answer comes back', async () => {
     const id = (await create(formBody({ pixelConfig: { facebookPixelId: '555666777' } }))).body.form.id;
     const none = await request(app).post(`/api/checkout-forms/${id}/test-event`).set(bearer(ownerA));
@@ -431,7 +452,7 @@ describe('tracking', () => {
 
     await put(id, { metaCapiTestEventCode: 'TEST4242' });
     const metaAnswer = { events_received: 1, messages: [], fbtrace_id: 'trace' };
-    global.fetch = jest.fn().mockResolvedValue({ ok: true, status: 200, text: async () => JSON.stringify(metaAnswer) }) as never;
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, status: 200, text: async () => JSON.stringify(metaAnswer) }) as unknown as typeof fetch;
     const res = await request(app).post(`/api/checkout-forms/${id}/test-event`).set(bearer(ownerA));
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ ok: true, status: 200, metaResponse: metaAnswer });
@@ -444,7 +465,7 @@ describe('tracking', () => {
     expect(JSON.stringify(res.body)).not.toContain('EAAB-test-token');
 
     // Meta refusing the event is passed on, not hidden
-    global.fetch = jest.fn().mockResolvedValue({ ok: false, status: 400, text: async () => JSON.stringify({ error: { message: 'Invalid token' } }) }) as never;
+    global.fetch = jest.fn().mockResolvedValue({ ok: false, status: 400, text: async () => JSON.stringify({ error: { message: 'Invalid token' } }) }) as unknown as typeof fetch;
     const refused = await request(app).post(`/api/checkout-forms/${id}/test-event`).set(bearer(ownerA));
     expect(refused.body).toEqual({ ok: false, status: 400, metaResponse: { error: { message: 'Invalid token' } } });
 

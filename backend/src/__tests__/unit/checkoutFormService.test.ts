@@ -201,6 +201,21 @@ describe('CheckoutFormService', () => {
       expect((result.product as any).inStock).toBe(true);
     });
 
+    it('the public page carries the pixel ids on the real app and none on staging', async () => {
+      const form = { ...makeForm(), pixelConfig: { facebookPixelId: '1234567890' }, product: { name: 'P', description: '', price: 1, imageUrl: null, stockQuantity: 5, stopAtZeroStock: false, productType: 'physical' } };
+      (prismaMock.checkoutForm.findUnique as any).mockResolvedValue(form as any);
+      const saved = process.env.APP_ENV;
+      try {
+        process.env.APP_ENV = 'staging';
+        expect((await checkoutFormService.getCheckoutFormBySlug('test-form') as any).pixelConfig).toBeNull();
+        clearCheckoutFormConfigCache();
+        delete process.env.APP_ENV;
+        expect((await checkoutFormService.getCheckoutFormBySlug('test-form') as any).pixelConfig).toEqual({ facebookPixelId: '1234567890' });
+      } finally {
+        if (saved === undefined) delete process.env.APP_ENV; else process.env.APP_ENV = saved;
+      }
+    });
+
     it('inStock is false when nothing is available to sell, whatever the cached on-hand says', async () => {
       mockAvailable = 0;
       const form = {
@@ -211,6 +226,7 @@ describe('CheckoutFormService', () => {
           price: 100,
           imageUrl: null,
           stockQuantity: 40,
+          stopAtZeroStock: true,
         },
       };
       (prismaMock.checkoutForm.findUnique as any).mockResolvedValue(form as any);
@@ -378,7 +394,7 @@ describe('CheckoutFormService', () => {
     it('translates available to sell into inStock boolean on the returned product', async () => {
       mockAvailable = 0;
       (prismaMock.checkoutForm.findFirst as any).mockResolvedValue(
-        makeForm({ product: { ...makeForm().product, stockQuantity: 40 } }) as any
+        makeForm({ product: { ...makeForm().product, stockQuantity: 40, stopAtZeroStock: true } }) as any
       );
       const out = await checkoutFormService.getCheckoutFormForPreview(1, null);
       expect((out.product as any).inStock).toBe(false);

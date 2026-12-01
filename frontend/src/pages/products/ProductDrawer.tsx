@@ -31,6 +31,7 @@ interface Fields {
   imageUrl: string;
   openingQuantity: string;
   lowStockDays: string;
+  stopAtZeroStock: boolean;
   digitalFileUrl: string;
   digitalFileType: string;
   downloadLinkExpiryHours: string;
@@ -39,14 +40,14 @@ interface Fields {
 
 const BLANK: Fields = {
   productType: 'physical', name: '', description: '', sku: '', category: '', price: '', cogs: '', imageUrl: '', openingQuantity: '',
-  lowStockDays: '', digitalFileUrl: '', digitalFileType: 'PDF', downloadLinkExpiryHours: '72', maxDownloads: '5',
+  lowStockDays: '', stopAtZeroStock: false, digitalFileUrl: '', digitalFileType: 'PDF', downloadLinkExpiryHours: '72', maxDownloads: '5',
 };
 type Errors = Partial<Record<keyof Fields | 'openingLocation', string>>;
 
 const fromDetail = (p: ProductDetail): Fields => ({
   productType: p.productType, name: p.name, description: p.description ?? '', sku: p.sku, category: p.category, price: String(p.price),
   cogs: p.cogs == null ? '' : String(p.cogs), imageUrl: p.imageUrl ?? '', openingQuantity: '',
-  lowStockDays: p.lowStockDays == null ? '' : String(p.lowStockDays), digitalFileUrl: p.digitalFileUrl ?? '', digitalFileType: p.digitalFileType || 'PDF',
+  lowStockDays: p.lowStockDays == null ? '' : String(p.lowStockDays), stopAtZeroStock: p.stopAtZeroStock === true, digitalFileUrl: p.digitalFileUrl ?? '', digitalFileType: p.digitalFileType || 'PDF',
   downloadLinkExpiryHours: String(p.downloadLinkExpiryHours ?? 72), maxDownloads: String(p.maxDownloads ?? 5),
 });
 
@@ -199,7 +200,7 @@ function ProductForm({ detail, canStock, canSeeCost, onClose, onChanged, reload 
               downloadLinkExpiryHours: Number(fields.downloadLinkExpiryHours),
               maxDownloads: Number(fields.maxDownloads),
             }
-          : { lowStockDays: fields.lowStockDays.trim() === '' ? null : Number(fields.lowStockDays) }),
+          : { lowStockDays: fields.lowStockDays.trim() === '' ? null : Number(fields.lowStockDays), stopAtZeroStock: fields.stopAtZeroStock }),
       };
       if (detail) {
         await productsService.update(detail.id, body);
@@ -330,6 +331,14 @@ function ProductForm({ detail, canStock, canSeeCost, onClose, onChanged, reload 
               )}
               {!isNew && <p className="hint full">Change stock with Allocate stock or Adjust quantity in Inventory.</p>}
               <Input label="Low stock alert at (days of cover)" type="number" min={0} placeholder="14" hint="Alert when stock covers fewer days than this. Empty uses the default." value={fields.lowStockDays} error={errors.lowStockDays} onChange={(e) => set('lowStockDays', e.target.value)} />
+              <div className="full">
+                <label className="sw" htmlFor="product-stop-at-zero-stock">
+                  <input id="product-stop-at-zero-stock" type="checkbox" checked={fields.stopAtZeroStock} onChange={(e) => set('stopAtZeroStock', e.target.checked)} />
+                  <span className="tg" />
+                  Stop orders at 0 stock
+                </label>
+                <p className="hint">Off: the checkout keeps taking orders when stock reaches 0. On: it refuses them and shows the product as sold out.</p>
+              </div>
             </div>
           </div>
         ) : (

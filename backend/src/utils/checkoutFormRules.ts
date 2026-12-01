@@ -47,7 +47,7 @@ export function pixelConfigError(config: unknown): string | null {
   return null;
 }
 
-type UpsellStock = { productId?: number | null; product?: { isActive: boolean; productType: string } | null };
+type UpsellStock = { productId?: number | null; product?: { isActive: boolean; productType: string; stopAtZeroStock?: boolean } | null };
 
 /** Available to sell per physical product id (stockService.getAvailableMany): on hand less reserved. A digital product is absent. */
 export type AvailableMap = ReadonlyMap<number, number>;
@@ -58,10 +58,12 @@ export function isUpsellAvailable(upsell: UpsellStock & { isActive?: boolean }, 
   if (upsell.isActive === false) return false;
   const product = upsell.product;
   if (!upsell.productId || !product) return true;
-  return product.isActive && (product.productType === 'digital' || (available.get(upsell.productId) ?? 0) > 0);
+  // Stock only refuses the add-on when its product has "Stop orders at 0 stock" on.
+  return product.isActive && (product.productType === 'digital' || !product.stopAtZeroStock || (available.get(upsell.productId) ?? 0) > 0);
 }
 
-/** The form product's in-stock flag: a physical product needs units available to sell; a digital one keeps its old rule (cached number above 0). */
-export function productInStock(productId: number, product: { productType: string; stockQuantity: number }, available: AvailableMap): boolean {
-  return product.productType === 'digital' ? product.stockQuantity > 0 : (available.get(productId) ?? 0) > 0;
+/** The form product's in-stock flag: a physical product is in stock unless "Stop orders at 0 stock" is on and nothing is available to sell; a digital one keeps its old rule (cached number above 0). */
+export function productInStock(productId: number, product: { productType: string; stockQuantity: number; stopAtZeroStock?: boolean }, available: AvailableMap): boolean {
+  if (product.productType === 'digital') return product.stockQuantity > 0;
+  return !product.stopAtZeroStock || (available.get(productId) ?? 0) > 0;
 }

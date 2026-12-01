@@ -7,6 +7,7 @@ import { describe, it, expect, beforeAll, afterAll, afterEach, jest } from '@jes
 import '../mocks/logger.mock';
 import '../mocks/socketInstance.mock';
 import request from 'supertest';
+import type { Prisma } from '@prisma/client';
 import app from '../../server';
 import { prismaBase } from '../../utils/prisma';
 import { metaCapiService } from '../../services/metaCapiService';
@@ -61,7 +62,7 @@ beforeAll(async () => {
   tenantId = pair.a.id;
   const stocked = await product({ stockQuantity: 10 });
   stockedProductId = stocked.id;
-  const out = await product({ stockQuantity: 0 });
+  const out = await product({ stockQuantity: 0, stopAtZeroStock: true });
   const off = await product({ stockQuantity: 10, isActive: false });
   const main = await makeForm(stocked.id);
   mainFormId = main.id;
@@ -94,8 +95,8 @@ afterAll(async () => {
 });
 
 describe('sold out', () => {
-  it('a physical product with no stock, or switched off, is "This product is sold out"', async () => {
-    const out = await product({ stockQuantity: 0 });
+  it('a physical product with no stock and "Stop orders at 0 stock" on, or switched off, is "This product is sold out"', async () => {
+    const out = await product({ stockQuantity: 0, stopAtZeroStock: true });
     const off = await product({ isActive: false });
     for (const p of [out, off]) {
       const form = await makeForm(p.id);
@@ -104,6 +105,18 @@ describe('sold out', () => {
       expect(res.body).toEqual({ error: 'This product is sold out' });
     }
     expect(await prismaBase.order.count({ where: { tenantId, source: 'checkout_form', orderItems: { some: { productId: { in: [out.id, off.id] } } } } })).toBe(0);
+  });
+
+  it('by default a product with no stock, or negative available, still takes the order', async () => {
+    const zero = await product({ stockQuantity: 0 });
+    const res = await place((await makeForm(zero.id)).slug, { formData: buyer(), selectedPackage: { name: 'One' } });
+    expect(res.status).toBe(201);
+  });
+
+  it('the public form response does not carry the stop-at-zero-stock switch, for the product or an add-on', async () => {
+    const res = await request(app).get(`/api/public/forms/${mainSlug}`);
+    expect(res.status).toBe(200);
+    expect(JSON.stringify(res.body)).not.toContain('stopAtZeroStock');
   });
 
   it('a product with stock takes the order', async () => {
@@ -279,9 +292,53 @@ describe('form and product switches', () => {
   });
 });
 
+describe('Stop orders at 0 stock off (default), available below 0', () => {
+  it('takes the order and the add-on while open orders reserve more than is on hand; switching it on refuses both', async () => {
+    const over = await product({ stockQuantity: 5 });
+    const swiftUser = await prismaBase.user.create({ data: { email: `t09-swift2-${Date.now()}@codadmin.test`, password: 'x', firstName: 'Swift', lastName: 'T', role: 'delivery_agent', kind: 'company', tenantId } });
+    await prismaBase.stockLocation.update({ where: { id: (await prismaBase.stockLocation.findFirstOrThrow({ where: { tenantId, name: 'Test store' } })).id }, data: { userId: swiftUser.id, type: 'partner_3pl' } });
+    const customer = await prismaBase.customer.create({ data: { firstName: 'Kofi', lastName: 'O', phoneNumber: phone(), address: '2 Test Rd', state: 'Greater Accra', area: 'Accra', tenantId } });
+    await prismaBase.order.create({
+      data: {
+        customerId: customer.id, status: 'out_for_delivery', subtotal: 100, totalAmount: 100, tenantId, deliveryAgentId: swiftUser.id,
+        deliveryAddress: '1 St', deliveryState: 'Greater Accra', deliveryArea: 'Accra',
+        orderItems: { create: [{ productId: over.id, quantity: 10, unitPrice: 10, totalPrice: 100 }] },
+      } satisfies Prisma.OrderUncheckedCreateInput,
+    });
+    const form = await makeForm(over.id);
+    const addOn = await prismaBase.formUpsell.create({ data: { formId: form.id, name: 'Over extra', price: 4, productId: over.id } });
+    const page = await request(app).get(`/api/public/forms/${form.slug}`);
+    expect(page.body.form.product.inStock).toBe(true);
+    expect(page.body.form.upsells.map((u: any) => u.name)).toContain('Over extra');
+    const ok = await place(form.slug, { formData: buyer(), selectedPackage: { name: 'One' }, selectedUpsells: [{ id: addOn.id }] });
+    expect(ok.status).toBe(201);
+
+    // Readback: the switch is stored on the product and flips the same checkout to a refusal.
+    await prismaBase.product.update({ where: { id: over.id }, data: { stopAtZeroStock: true } });
+    clearCheckoutFormConfigCache();
+    expect((await request(app).get(`/api/public/forms/${form.slug}`)).body.form.product.inStock).toBe(false);
+    const no = await place(form.slug, { formData: buyer(), selectedPackage: { name: 'One' } });
+    expect(no.status).toBe(400);
+    expect(no.body).toEqual({ error: 'This product is sold out' });
+  });
+
+  it('a main product in stock with a picked add-on that is switched on and has no stock: the order is refused', async () => {
+    const main = await product({ stockQuantity: 50 });
+    const empty = await product({ stockQuantity: 0, stopAtZeroStock: true });
+    const form = await makeForm(main.id);
+    const addOn = await prismaBase.formUpsell.create({ data: { formId: form.id, name: 'Empty extra', price: 4, productId: empty.id } });
+    const page = await request(app).get(`/api/public/forms/${form.slug}`);
+    expect(page.body.form.product.inStock).toBe(true);
+    expect(page.body.form.upsells.map((u: any) => u.name)).not.toContain('Empty extra');
+    const res = await place(form.slug, { formData: buyer(), selectedPackage: { name: 'One' }, selectedUpsells: [{ id: addOn.id }] });
+    expect(res.status).toBe(400);
+    expect(await prismaBase.order.count({ where: { tenantId, orderItems: { some: { productId: empty.id } } } })).toBe(0);
+  });
+});
+
 describe('reserved units (M4-T16)', () => {
   it('a product whose units are all reserved for open orders is sold out, and its add-on is hidden, though the cache still shows stock', async () => {
-    const reserved = await product({ stockQuantity: 5 });
+    const reserved = await product({ stockQuantity: 5, stopAtZeroStock: true });
     const swiftUser = await prismaBase.user.create({ data: { email: `t09-swift-${Date.now()}@codadmin.test`, password: 'x', firstName: 'Swift', lastName: 'T', role: 'delivery_agent', kind: 'company', tenantId } });
     await prismaBase.stockLocation.update({ where: { id: (await prismaBase.stockLocation.findFirstOrThrow({ where: { tenantId, name: 'Test store' } })).id }, data: { userId: swiftUser.id, type: 'partner_3pl' } });
     const customer = await prismaBase.customer.create({ data: { firstName: 'Kofi', lastName: 'O', phoneNumber: phone(), address: '2 Test Rd', state: 'Greater Accra', area: 'Accra', tenantId } });
@@ -290,7 +347,7 @@ describe('reserved units (M4-T16)', () => {
         customerId: customer.id, status: 'out_for_delivery', subtotal: 50, totalAmount: 50, tenantId, deliveryAgentId: swiftUser.id,
         deliveryAddress: '1 St', deliveryState: 'Greater Accra', deliveryArea: 'Accra',
         orderItems: { create: [{ productId: reserved.id, quantity: 5, unitPrice: 10, totalPrice: 50 }] },
-      } as never,
+      } satisfies Prisma.OrderUncheckedCreateInput,
     });
     expect((await prismaBase.product.findUniqueOrThrow({ where: { id: reserved.id } })).stockQuantity).toBe(5);
 

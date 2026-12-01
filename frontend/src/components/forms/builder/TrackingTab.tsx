@@ -47,7 +47,8 @@ export const TrackingTab: React.FC = () => {
 
   // The test event uses what is saved, so it needs a saved form, a saved token and test code, and no unsaved edit to them.
   let blockedBy: string | null = null;
-  if (ctx.formId === null) blockedBy = 'Save the form first.';
+  if (ctx.trackingEnabled === false) blockedBy = 'Tracking is off on this server.';
+  else if (ctx.formId === null) blockedBy = 'Save the form first.';
   else if (!ctx.capiTokenStored || replacing) blockedBy = ctx.capiTokenStored ? 'Save the new token first.' : 'Add and save a Conversion API token first.';
   else if (!ctx.savedCapi.testEventCode) blockedBy = 'Add and save a test event code first.';
   else if (!ctx.savedCapi.pixelId) blockedBy = 'Add and save a Facebook Pixel ID first.';

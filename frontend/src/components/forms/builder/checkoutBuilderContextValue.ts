@@ -76,6 +76,8 @@ export interface CheckoutBuilderContextValue {
   upsellStats: UpsellStats | null;
   /** The saved form holds a Conversion API token. The token itself never reaches the browser. */
   capiTokenStored: boolean;
+  /** False when the server sends no events to Meta (staging, local): the test event is off. */
+  trackingEnabled?: boolean;
   /** Pixel id and test event code as last saved: the test event uses these, not what is typed. */
   savedCapi: { pixelId: string; testEventCode: string };
 

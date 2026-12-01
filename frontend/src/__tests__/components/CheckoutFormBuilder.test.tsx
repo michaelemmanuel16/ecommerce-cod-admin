@@ -214,6 +214,36 @@ describe('CheckoutFormBuilder, Fields and regions (F-411, F-413)', () => {
     expect(sent.currency).toBe('GHS');
     expect(sent.regions.available.length).toBeGreaterThan(1);
   });
+
+  it('an older form that never saved City/Town and Nearest landmark lists both, editable, and saves them', async () => {
+    const fields = [
+      { id: 'a', label: 'Full Name', type: 'text', required: true, enabled: true, standardKey: 'fullName' },
+      { id: 'b', label: 'Phone', type: 'phone', required: true, enabled: true, standardKey: 'phone' },
+      { id: 'c', label: 'State', type: 'state', required: true, enabled: true, standardKey: 'region' },
+      { id: 'd', label: 'Street Address', type: 'textarea', required: true, enabled: true, standardKey: 'streetAddress' },
+    ];
+    const ref = renderBuilder({ id: 5, name: 'F', slug: 'f', productId: 1, isActive: true, fields, packages: [{ id: 1, name: 'One', price: 1, quantity: 1 }] } as unknown as CheckoutForm);
+    goTo('Fields');
+    expect(screen.getAllByTestId('field-row')).toHaveLength(6);
+    expect(screen.getByText('City/Town')).toBeInTheDocument();
+    expect(screen.getByText('Nearest landmark')).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('Show Nearest landmark'));
+    await act(async () => ref.current?.submit());
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    const sent = (onSave.mock.calls[0] as unknown[])[0] as { fields: Array<{ standardKey: string; enabled: boolean; required: boolean }> };
+    expect(sent.fields.map((f) => f.standardKey)).toEqual(['fullName', 'phone', 'region', 'town', 'landmark', 'streetAddress']);
+    expect(sent.fields.find((f) => f.standardKey === 'landmark')?.enabled).toBe(false);
+  });
+
+  it('a digital form lists no City/Town or landmark row', () => {
+    const fields = [
+      { id: 'a', label: 'Full Name', type: 'text', required: true, enabled: true, standardKey: 'fullName' },
+      { id: 'c', label: 'State', type: 'state', required: true, enabled: true, standardKey: 'region' },
+    ];
+    renderBuilder({ id: 5, name: 'F', slug: 'f', productId: 2, formType: 'digital', isActive: false, fields } as unknown as CheckoutForm);
+    goTo('Fields');
+    expect(screen.getAllByTestId('field-row')).toHaveLength(2);
+  });
 });
 
 describe('CheckoutFormBuilder tabs (M3b-T13)', () => {

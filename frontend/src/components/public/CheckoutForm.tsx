@@ -3,7 +3,7 @@ import { useForm, Controller, RegisterOptions, FieldError } from 'react-hook-for
 import { PublicCheckoutForm } from '../../services/public-orders.service';
 import { FormField, PaymentMethod } from '../../types/checkout-form';
 import { MappedField, mapFields } from '../../lib/standardFields';
-import { LEGACY_EMPTY_FORM_FIELDS } from '../../lib/defaultFields';
+import { LEGACY_EMPTY_FORM_FIELDS, withTownAndLandmark } from '../../lib/defaultFields';
 import { PackageSelector } from './PackageSelector';
 import { AddOnSelector } from './AddOnSelector';
 import { OrderSummary, PaymentMethodOption } from './OrderSummary';
@@ -54,20 +54,6 @@ export interface CheckoutFormData {
 // rejects a submission without) — this one also applies to digital forms, where
 // address and state are still asked for but the server doesn't demand them.
 const DEFAULT_REQUIRED_KEYS: ReadonlySet<string> = new Set(['fullName', 'phone', 'region', 'town', 'landmark', 'streetAddress']);
-
-const TOWN_FIELD: FormField = { id: 'town', label: 'City/Town', type: 'text', required: true, enabled: true, standardKey: 'town' };
-const LANDMARK_FIELD: FormField = { id: 'landmark', label: 'Nearest landmark', type: 'text', required: true, enabled: true, standardKey: 'landmark' };
-
-// Forms saved before City/Town and Nearest landmark existed get both (required) right after the State field.
-// A saved field that is switched off still counts as present, so a seller's choice is kept. A form with no
-// State field is left alone: there is nothing to put them after.
-function withTownAndLandmark(fields: FormField[]): FormField[] {
-  const keys = mapFields(fields).map((m) => m.standardKey);
-  const add = [!keys.includes('town') && TOWN_FIELD, !keys.includes('landmark') && LANDMARK_FIELD].filter(Boolean) as FormField[];
-  if (add.length === 0) return fields;
-  const at = keys.indexOf('region');
-  return at < 0 ? fields : [...fields.slice(0, at + 1), ...add, ...fields.slice(at + 1)];
-}
 
 // A digital form asks no address, state, town or landmark, and always asks an email (a form with the email field switched
 // off gets it back, so the download link has somewhere to go). The server does not demand those address fields either.

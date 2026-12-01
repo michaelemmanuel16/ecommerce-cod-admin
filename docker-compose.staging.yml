@@ -44,6 +44,8 @@ services:
       - "3001:3000"  # Expose on different port to avoid conflict with production
     environment:
       NODE_ENV: production
+      # Staging builds as production but must not reach the live Facebook pixel or CAPI (utils/trackingEnabled).
+      APP_ENV: staging
       PORT: 3000
       DATABASE_URL: postgresql://${POSTGRES_USER:-ecommerce_user}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-ecommerce_cod_staging}
       REDIS_HOST: redis

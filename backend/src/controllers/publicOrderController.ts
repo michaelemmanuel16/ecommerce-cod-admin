@@ -172,7 +172,7 @@ export const createPublicOrder = async (req: Request, res: Response, next: NextF
         // from these, NEVER from the client-supplied amounts (price tampering).
         packages: true,
         // The linked product tells whether an upsell is still on offer (inactive or out of stock hides it).
-        upsells: { include: { product: { select: { isActive: true, productType: true } } } }
+        upsells: { include: { product: { select: { isActive: true, productType: true, stopAtZeroStock: true } } } }
       }
     });
 
@@ -186,7 +186,7 @@ export const createPublicOrder = async (req: Request, res: Response, next: NextF
 
     const isDigital = form.product.productType === 'digital';
 
-    // Sold out (F-420): a physical product that is off or has no stock left. Digital products have no stock, they only need to be on.
+    // Sold out (F-420): a physical product that is off, or has no stock left while "Stop orders at 0 stock" is on (off by default). Digital products have no stock, they only need to be on.
     if (!form.product.isActive) {
       reject(isDigital ? 'Product is no longer available' : 'This product is sold out');
       return;
@@ -195,7 +195,7 @@ export const createPublicOrder = async (req: Request, res: Response, next: NextF
     // One read covers the form product and the add-ons the buyer chose, not every add-on of the form.
     const pickedUpsells = Array.isArray(selectedUpsells) ? selectedUpsells.map((upsell) => form.upsells.find((u) => u.id === Number(upsell?.id))) : [];
     const stockById = await getAvailableMany([form.productId, ...pickedUpsells.flatMap((u) => (u?.productId != null ? [u.productId] : []))]);
-    if (!isDigital && (stockById.get(form.productId) ?? 0) <= 0) {
+    if (!isDigital && form.product.stopAtZeroStock && (stockById.get(form.productId) ?? 0) <= 0) {
       reject('This product is sold out');
       return;
     }

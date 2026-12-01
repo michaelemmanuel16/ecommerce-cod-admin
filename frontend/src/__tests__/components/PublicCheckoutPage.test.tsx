@@ -118,7 +118,7 @@ describe('public checkout page sections (F-420)', () => {
     const { unmount } = render(<CheckoutForm formData={f} onSubmit={vi.fn()} />);
     const img = screen.getByTestId('summary-product').querySelector('img')!;
     expect(img).toHaveAttribute('src', 'https://img.test/p.png');
-    expect(img).toHaveAttribute('loading', 'lazy');
+    expect(img).toHaveAttribute('loading', 'eager');
     unmount();
     render(<CheckoutForm formData={f} onSubmit={vi.fn()} embedded />);
     expect(screen.queryByTestId('summary-product')).toBeNull();

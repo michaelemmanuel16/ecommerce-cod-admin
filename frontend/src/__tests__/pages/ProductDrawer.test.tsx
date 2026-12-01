@@ -130,6 +130,21 @@ describe('Product drawer (M4-T22)', () => {
     expect(screen.queryByLabelText('Starting stock')).not.toBeInTheDocument();
   });
 
+  it('Stop orders at 0 stock is off for a new product', () => {
+    open('new');
+    expect(screen.getByLabelText('Stop orders at 0 stock')).not.toBeChecked();
+  });
+
+  it('Stop orders at 0 stock loads from the product and is sent on save', async () => {
+    detail.mockResolvedValue({ ...DETAIL, stopAtZeroStock: true });
+    open(1);
+    await waitFor(() => expect(screen.getByLabelText('Stop orders at 0 stock')).toBeChecked());
+    await userEvent.click(screen.getByLabelText('Stop orders at 0 stock'));
+    await userEvent.click(screen.getByRole('button', { name: 'Save product' }));
+    await waitFor(() => expect(update).toHaveBeenCalled());
+    expect(update.mock.calls[0][1]).toMatchObject({ stopAtZeroStock: false });
+  });
+
   it('a fresh product with no orders or shipments can change type and cost', async () => {
     detail.mockResolvedValue({ ...DETAIL, lockedFields: [] });
     open(1);
