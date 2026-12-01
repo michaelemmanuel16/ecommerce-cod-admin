@@ -106,6 +106,23 @@ describe('Partner drawer (M4-T32)', () => {
     expect(within(list).getByText('Recipient', { exact: false })).toBeInTheDocument();
   });
 
+  it('Orders tab: a closed row with no photo and no attempts has no thumb slot and no Proof link; a row with a photo keeps both', async () => {
+    listOrders.mockResolvedValue({ rows: [ORDER, { ...ORDER, id: 24118 }], pagination: { page: 1, limit: 10, total: 2, pages: 1 } });
+    orderProofs.mockResolvedValue([
+      { orderId: 24117, photoUrl: '/api/deliveries/proof-photo/1?sig=x', attemptCount: 0 },
+      { orderId: 24118, photoUrl: null, attemptCount: 0 },
+    ]);
+    open();
+    await userEvent.click(await screen.findByRole('tab', { name: 'Orders' }));
+    const list = await screen.findByRole('list', { name: 'Orders of this partner' });
+    await within(list).findByRole('button', { name: 'Open the delivery proof photo' });
+    const [withPhoto, without] = within(list).getAllByRole('listitem');
+    expect(withPhoto.querySelector('.dothumb')).not.toBeNull();
+    expect(within(withPhoto).getByRole('button', { name: 'Proof' })).toBeInTheDocument();
+    expect(without.querySelector('.dothumb')).toBeNull();
+    expect(within(without).queryByRole('button', { name: /Proof|attempt/ })).toBeNull();
+  });
+
   it('Fees tab: the delivery fee rules show, a save sends the profile fields', async () => {
     open();
     await userEvent.click(await screen.findByRole('tab', { name: 'Fees' }));
