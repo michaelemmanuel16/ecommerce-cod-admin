@@ -433,6 +433,9 @@ describe('tracking', () => {
       expect(res.body.error).toBe('Tracking is off on this server.');
       expect(global.fetch).not.toHaveBeenCalled();
       expect((await request(app).get(`/api/checkout-forms/${id}`).set(bearer(ownerA))).body.form.trackingEnabled).toBe(false);
+      // a wrong or foreign form id gets the normal 404 first, even with tracking off
+      expect((await request(app).post(`/api/checkout-forms/${id + 9999}/test-event`).set(bearer(ownerA))).status).toBe(404);
+      expect((await request(app).post(`/api/checkout-forms/${id}/test-event`).set(bearer(ownerB))).status).toBe(404);
     } finally {
       if (saved === undefined) delete process.env.APP_ENV; else process.env.APP_ENV = saved;
     }

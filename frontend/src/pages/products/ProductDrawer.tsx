@@ -332,8 +332,8 @@ function ProductForm({ detail, canStock, canSeeCost, onClose, onChanged, reload 
               {!isNew && <p className="hint full">Change stock with Allocate stock or Adjust quantity in Inventory.</p>}
               <Input label="Low stock alert at (days of cover)" type="number" min={0} placeholder="14" hint="Alert when stock covers fewer days than this. Empty uses the default." value={fields.lowStockDays} error={errors.lowStockDays} onChange={(e) => set('lowStockDays', e.target.value)} />
               <div className="full">
-                <label className="sw">
-                  <input type="checkbox" checked={fields.stopAtZeroStock} onChange={(e) => set('stopAtZeroStock', e.target.checked)} />
+                <label className="sw" htmlFor="product-stop-at-zero-stock">
+                  <input id="product-stop-at-zero-stock" type="checkbox" checked={fields.stopAtZeroStock} onChange={(e) => set('stopAtZeroStock', e.target.checked)} />
                   <span className="tg" />
                   Stop orders at 0 stock
                 </label>

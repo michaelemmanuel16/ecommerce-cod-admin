@@ -7,6 +7,7 @@ import { describe, it, expect, beforeAll, afterAll, afterEach, jest } from '@jes
 import '../mocks/logger.mock';
 import '../mocks/socketInstance.mock';
 import request from 'supertest';
+import type { Prisma } from '@prisma/client';
 import app from '../../server';
 import { prismaBase } from '../../utils/prisma';
 import { metaCapiService } from '../../services/metaCapiService';
@@ -302,7 +303,7 @@ describe('Stop orders at 0 stock off (default), available below 0', () => {
         customerId: customer.id, status: 'out_for_delivery', subtotal: 100, totalAmount: 100, tenantId, deliveryAgentId: swiftUser.id,
         deliveryAddress: '1 St', deliveryState: 'Greater Accra', deliveryArea: 'Accra',
         orderItems: { create: [{ productId: over.id, quantity: 10, unitPrice: 10, totalPrice: 100 }] },
-      } as never,
+      } satisfies Prisma.OrderUncheckedCreateInput,
     });
     const form = await makeForm(over.id);
     const addOn = await prismaBase.formUpsell.create({ data: { formId: form.id, name: 'Over extra', price: 4, productId: over.id } });
@@ -346,7 +347,7 @@ describe('reserved units (M4-T16)', () => {
         customerId: customer.id, status: 'out_for_delivery', subtotal: 50, totalAmount: 50, tenantId, deliveryAgentId: swiftUser.id,
         deliveryAddress: '1 St', deliveryState: 'Greater Accra', deliveryArea: 'Accra',
         orderItems: { create: [{ productId: reserved.id, quantity: 5, unitPrice: 10, totalPrice: 50 }] },
-      } as never,
+      } satisfies Prisma.OrderUncheckedCreateInput,
     });
     expect((await prismaBase.product.findUniqueOrThrow({ where: { id: reserved.id } })).stockQuantity).toBe(5);
 

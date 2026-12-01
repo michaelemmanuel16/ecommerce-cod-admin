@@ -110,7 +110,7 @@ async function sanitizePublicForm<T extends PublicFormBase>(form: T) {
   const available = await getAvailableMany([productId, ...form.upsells.map((u) => u.productId).filter((id): id is number => id != null)]);
   const upsells = form.upsells.filter((u) => isUpsellAvailable(u, available)).map(({ productId: _productId, product: _product, isActive: _isActive, ...visible }) => visible);
   return {
-    // No pixel ids off the real app: the page then loads no pixel and sends no InitiateCheckout (see utils/trackingEnabled).
+    // Strip pixel ids when tracking is off (staging, development), so the page loads no pixel and sends no InitiateCheckout.
     ...rest, pixelConfig: trackingEnabled() ? (form as { pixelConfig?: unknown }).pixelConfig : null, upsells, design: withStorageBanner((form as { design?: unknown }).design),
     product: { ...productData, inStock: productInStock(productId, form.product, available) },
     towns: townsForForm(form.country, form.regions),

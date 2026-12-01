@@ -1012,15 +1012,15 @@ export const getUpsellStats = async (req: AuthRequest, res: Response): Promise<v
 /** Send one test Purchase to Meta with the form's stored token and test event code (F-416). */
 export const sendTestEvent = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    if (!trackingEnabled()) {
-      fail400(res, 'Tracking is off on this server.');
-      return;
-    }
     const formId = parseFormId(req, res);
     if (formId === null) return;
     const form = await findForm(formId);
     if (!form) {
       res.status(404).json({ error: 'Checkout form not found' });
+      return;
+    }
+    if (!trackingEnabled()) {
+      fail400(res, 'Tracking is off on this server.');
       return;
     }
     const accessToken = decryptString(form.metaCapiAccessToken);

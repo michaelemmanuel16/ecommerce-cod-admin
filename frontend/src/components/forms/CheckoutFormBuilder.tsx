@@ -113,7 +113,8 @@ const initialValues = (form: CheckoutForm | undefined): BuilderFormValues => ({
  * saved them (the public form shows both, so the owner must be able to edit both). A digital form shows neither.
  */
 const editorFields = (form?: { fields?: FormField[]; formType?: string } | null): FormField[] => {
-  if (!form?.fields) return NEW_FORM_FIELDS;
+  if (!form) return NEW_FORM_FIELDS;
+  if (!form.fields) return NEW_FORM_FIELDS;
   return form.formType === 'digital' ? form.fields : withTownAndLandmark(form.fields);
 };
 
