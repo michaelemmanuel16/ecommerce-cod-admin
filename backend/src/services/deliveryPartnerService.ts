@@ -9,7 +9,9 @@
  * Row identity: assigned = delivered + failed or returned + out now. "Assigned" means dispatched to the partner (F-700):
  * an order the partner holds that has not gone out yet (still confirmed, preparing or ready for pickup)
  * is not in it. `notYetDispatched` shows how many such orders the partner holds, so nothing disappears silently.
- * Cash held and oldest unpaid are null until M5 (F-704).
+ * Cash held is the partner balance (same source as the dashboard cash tile; left out without financial:view); oldest
+ * unpaid is the age of the oldest open unpaid delivered order (same filters as Finance aging).
+ * A deactivated partner is listed when it has orders placed in the range or orders closed in the range.
  */
 import { FailureReason, FeeOutcome, OrderStatus, PartnerDataSource, Prisma, UserKind } from '@prisma/client';
 import prisma from '../utils/prisma';

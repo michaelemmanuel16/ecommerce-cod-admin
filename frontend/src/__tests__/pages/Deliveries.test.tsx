@@ -98,8 +98,8 @@ describe('Deliveries page (M4-T30)', () => {
   });
 
   it('a role that may not see money gets a dash on the cash tile', async () => {
-    const { cash: _cash, ...noMoney } = SUMMARY;
-    void _cash;
+    const noMoney: Partial<typeof SUMMARY> = { ...SUMMARY };
+    delete noMoney.cash;
     summary.mockResolvedValue(noMoney);
     renderPage();
     const cash = (await screen.findByText('Cash still with agents')).closest('.kpi') as HTMLElement;
