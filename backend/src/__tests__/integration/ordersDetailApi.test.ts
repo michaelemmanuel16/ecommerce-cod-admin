@@ -95,6 +95,23 @@ describe('GET /api/orders/:id delivery proof photo', () => {
     expect(res.body.order.delivery.recipientName).toBe('Door Recipient');
   });
 
+  it('the order\'s own delivery agent sees the proof; another delivery agent gets 404', async () => {
+    await mkUser('agent2', 'delivery_agent');
+    const id = await mkOrder('delivered', { deliveryAgentId: U.agent.id, deliveryDate: new Date() });
+    await prismaBase.delivery.create({
+      data: { orderId: id, agentId: U.agent.id, actualDeliveryTime: new Date(), proofType: 'photo', proofImageUrl: '/uploads/proof/own.jpg', recipientName: 'Door Recipient', tenantId },
+    });
+    const own = await detail('agent', id);
+    expect(own.status).toBe(200);
+    expect(own.body.order.deliveryProof.photoUrl).toContain('/api/deliveries/proof-photo/');
+    expect(own.body.order.delivery.recipientName).toBe('Door Recipient');
+    expect(own.body.order.delivery).not.toHaveProperty('route');
+    expect(own.body.order.delivery).not.toHaveProperty('tenantId');
+    const other = await detail('agent2', id);
+    expect(other.status).toBe(404);
+    expect(other.body.order?.deliveryProof).toBeUndefined();
+  });
+
   it('is null when the delivery has no photo, or there is no delivery row', async () => {
     const noPhoto = await mkOrder('delivered', { deliveryAgentId: U.agent.id, deliveryDate: new Date() });
     await prismaBase.delivery.create({ data: { orderId: noPhoto, agentId: U.agent.id, tenantId } });

@@ -85,9 +85,22 @@ export const orderDetailService = {
       ...row,
       // The stored photo address is a public storage link: it must never leave the server (deliveryProof gives a signed link).
       // proofData can hold the same link. A reader without proof access also gets no proof type or recipient.
+      // An explicit list: a column added to the table later never reaches the response by itself.
       delivery: row.delivery && {
-        ...row.delivery, proofImageUrl: null, proofData: null,
-        ...(canSeeProof ? {} : { proofType: null, recipientName: null, recipientPhone: null }),
+        id: row.delivery.id,
+        orderId: row.delivery.orderId,
+        agentId: row.delivery.agentId,
+        scheduledTime: row.delivery.scheduledTime,
+        actualDeliveryTime: row.delivery.actualDeliveryTime,
+        notes: row.delivery.notes,
+        deliveryAttempts: row.delivery.deliveryAttempts,
+        createdAt: row.delivery.createdAt,
+        updatedAt: row.delivery.updatedAt,
+        proofImageUrl: null,
+        proofData: null,
+        proofType: canSeeProof ? row.delivery.proofType : null,
+        recipientName: canSeeProof ? row.delivery.recipientName : null,
+        recipientPhone: canSeeProof ? row.delivery.recipientPhone : null,
       },
       displayNumber: formatOrderNumber(order.id),
       sourceLabel: sourceLabelOf(order.source, formSubmissions[0]?.form.name),

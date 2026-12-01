@@ -302,6 +302,7 @@ export class AgingService {
     }
     if (byPartner.size === 0) return [];
 
+    // A deactivated partner can still hold cash; the soft-delete filter would hide its name
     const users = await withSoftDeleted(() => prisma.user.findMany({ where: { id: { in: [...byPartner.keys()] } }, select: { id: true, firstName: true, lastName: true } }));
     const nameOf = new Map(users.map((u) => [u.id, fullName(u)]));
     const out: { agentId: number; agentName: string; totalBalance: Money.Money; warningAmount: Money.Money; criticalAmount: Money.Money }[] = [];
