@@ -8,7 +8,7 @@ import { fullName } from '../utils/nameUtils';
 import { getTenantId, resolveTenantId } from '../utils/tenantContext';
 import { findCustomerByPhoneIncludingArchived } from '../utils/customerLookup';
 import * as Money from '../utils/money';
-import { normalizePhoneForStorage, phoneLookupVariants, phoneSearchConditions } from '../utils/phone';
+import { customerPhoneError, normalizePhoneForStorage, phoneLookupVariants, phoneSearchConditions } from '../utils/phone';
 import { withSoftDeleted } from '../utils/prismaExtensions';
 import { auditService } from './auditService';
 import { getStoreTimeZone, localDate, startOfDay } from './kpi/dates';
@@ -34,6 +34,10 @@ interface CreateCustomerData {
   /** Take back an archived customer who holds the phone number (F-355). */
   reactivate?: boolean;
 }
+
+/** A town as the filter shows it: no region id after "|", no ", Ghana" suffix, one space between words. The stored value is not changed. */
+export const cleanTown = (area: string): string =>
+  area.split('|')[0].replace(/,\s*ghana\s*$/i, '').replace(/\s+/g, ' ').trim();
 
 export const CUSTOMER_SEGMENTS = ['all', 'repeat', 'first_time', 'refused_before', 'not_reachable'] as const;
 export type CustomerSegment = typeof CUSTOMER_SEGMENTS[number];
@@ -95,7 +99,7 @@ export class CustomerService {
   }
 
   /** The list filters as a `where`, shared by the list, the tiles and the export (F-361). */
-  private async listWhere(filters: CustomerFilters, requester?: Requester): Promise<Prisma.CustomerWhereInput> {
+  private async listWhere(filters: CustomerFilters, requester?: Requester, towns?: string[]): Promise<Prisma.CustomerWhereInput> {
     const { search, area, region, risk, blocked, flagged, segment, tags } = filters;
     const and: Prisma.CustomerWhereInput[] = [];
 
@@ -122,7 +126,8 @@ export class CustomerService {
       });
     }
 
-    if (area) and.push({ area });
+    // The filter holds clean town names; every stored spelling of that town matches
+    if (area) and.push({ area: { in: await this.spellingsOfTown(area, scope, towns) } });
     if (region) and.push({ state: region });
     if (tags && tags.length > 0) and.push({ tags: { hasSome: tags } });
 
@@ -223,9 +228,11 @@ export class CustomerService {
    */
   async getSummary(filters: CustomerFilters, requester?: Requester) {
     const base = { ...filters, segment: undefined };
-    const baseWhere = await this.listWhere(base, requester);
+    // The stored towns are read once for this call, not once per count
+    const towns = base.area ? await this.rawTowns(this.scopeWhere(requester)) : undefined;
+    const baseWhere = await this.listWhere(base, requester, towns);
     const count = async (extra: Partial<CustomerFilters>) =>
-      prisma.customer.count({ where: await this.listWhere({ ...base, ...extra }, requester) });
+      prisma.customer.count({ where: await this.listWhere({ ...base, ...extra }, requester, towns) });
 
     const zone = getStoreTimeZone(getTenantId());
     const monthStart = startOfDay(`${localDate(new Date(), zone).slice(0, 7)}-01`, zone);
@@ -256,9 +263,8 @@ export class CustomerService {
     };
   }
 
-  /** The towns in use, for the City filter (F-353). Active customers inside the row scope only. */
-  async getTowns(requester?: Requester): Promise<string[]> {
-    const scope = this.scopeWhere(requester);
+  /** Active customers' stored `area` values inside the row scope, as typed. */
+  private async rawTowns(scope: Prisma.CustomerWhereInput | null): Promise<string[]> {
     const rows = await prisma.customer.findMany({
       where: { isActive: true, area: { not: '' }, ...(scope ? { AND: [scope] } : {}) },
       distinct: ['area'],
@@ -266,6 +272,23 @@ export class CustomerService {
       orderBy: { area: 'asc' },
     });
     return rows.map((r) => r.area);
+  }
+
+  /** Every stored spelling that cleans to the same town as `town`; `town` itself when none does. */
+  private async spellingsOfTown(town: string, scope: Prisma.CustomerWhereInput | null, towns?: string[]): Promise<string[]> {
+    const key = cleanTown(town).toLowerCase();
+    const matches = (towns ?? await this.rawTowns(scope)).filter((a) => cleanTown(a).toLowerCase() === key);
+    return matches.length ? matches : [town];
+  }
+
+  /** The towns in use, for the City filter (F-353): clean names, one per town. Active customers inside the row scope only. */
+  async getTowns(requester?: Requester): Promise<string[]> {
+    const byKey = new Map<string, string>();
+    for (const raw of await this.rawTowns(this.scopeWhere(requester))) {
+      const clean = cleanTown(raw);
+      if (clean && !byKey.has(clean.toLowerCase())) byKey.set(clean.toLowerCase(), clean);
+    }
+    return [...byKey.values()].sort((a, b) => a.localeCompare(b));
   }
 
   /** A phone that already belongs to a customer blocks the save (F-355, F-362). `exceptId` is the customer being edited. */
@@ -474,8 +497,25 @@ export class CustomerService {
     for (const field of FORM_FIELDS) {
       if (updateData[field] !== undefined) changes[field] = updateData[field];
     }
-    if (changes.phoneNumber) changes.phoneNumber = normalizePhoneForStorage(changes.phoneNumber);
-    if (changes.alternatePhone) changes.alternatePhone = normalizePhoneForStorage(changes.alternatePhone);
+    // A phone that was sent and differs from the stored one must pass the rules; an unchanged legacy phone passes.
+    // The phone is required, so a blank or null one always fails (the form sends only changed fields). The alternate phone is optional, so blank clears it.
+    const checkPhone = (field: 'phoneNumber' | 'alternatePhone', label: string, required: boolean) => {
+      if (!(field in changes)) return;
+      const value = changes[field];
+      const blank = value === null || value === undefined || String(value).trim() === '';
+      if (blank) {
+        if (required) throw new AppError(`${label} is required`, 400);
+        return;
+      }
+      const stored = normalizePhoneForStorage(String(value));
+      if (stored !== customer[field]) {
+        const problem = customerPhoneError(label, value);
+        if (problem) throw new AppError(problem, 400);
+      }
+      changes[field] = stored;
+    };
+    checkPhone('phoneNumber', 'Phone number', true);
+    checkPhone('alternatePhone', 'Alternate phone', false);
 
     if (changes.phoneNumber && changes.phoneNumber !== customer.phoneNumber) {
       await this.assertPhoneFree(changes.phoneNumber, requester, id);

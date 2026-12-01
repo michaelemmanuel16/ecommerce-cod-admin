@@ -230,6 +230,15 @@ describe('Order drawer: edit mode (M3-T47, F-318)', () => {
     expect(screen.queryByRole('button', { name: /Edit/ })).toBeNull();
   });
 
+  it('a person who cannot move or assign sees plain text, not disabled dropdowns', async () => {
+    useAuthStore.setState({ user: { id: 9, role: 'delivery_agent', firstName: 'Kofi', lastName: 'A' } as never, permissions: { orders: ['view'] } });
+    renderDrawer();
+    await screen.findByText('Order status');
+    expect(screen.queryAllByRole('combobox')).toHaveLength(0);
+    expect(screen.getAllByText('Adwoa Darko').length).toBeGreaterThan(0);
+    expect(screen.getByText('Unassigned')).toBeInTheDocument();
+  });
+
   it('shows decline reason and failure reason where an order has one (F-306)', async () => {
     getOrderDetail.mockResolvedValueOnce({
       ...DETAIL,

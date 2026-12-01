@@ -291,15 +291,25 @@ describe('Orders list: search, sort, paging (M3-T43, F-310)', () => {
 });
 
 describe('Orders list: dates and filters (M3-T43, F-311, F-312)', () => {
-  it('defaults to This month on Order date', async () => {
+  it('defaults to Last 30 days on Order date, for every role', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-10-22T10:00:00Z'));
     renderPage();
     await waitFor(() => expect(listOrders).toHaveBeenCalled());
-    expect(lastParams()).toEqual(expect.objectContaining({ startDate: '2026-10-01', endDate: '2026-10-31', dateBasis: 'created' }));
-    expect(screen.getByRole('button', { name: 'Date range: This month' })).toBeInTheDocument();
-    expect(screen.getByText(/orders in October\./)).toBeInTheDocument();
+    expect(lastParams()).toEqual(expect.objectContaining({ startDate: '2026-09-23', endDate: '2026-10-22', dateBasis: 'created' }));
+    expect(screen.getByRole('button', { name: 'Date range: Last 30 days' })).toBeInTheDocument();
+    expect(screen.getByText(/orders in the last 30 days\./)).toBeInTheDocument();
     vi.useRealTimers();
+  });
+
+  it('All time is a preset: it sends a range wider than any order, and counts use it', async () => {
+    renderPage();
+    await userEvent.click(await screen.findByRole('button', { name: /Date range/ }));
+    await userEvent.click(screen.getByRole('menuitemradio', { name: 'All time' }));
+    await waitFor(() => expect(lastParams()).toEqual(expect.objectContaining({ startDate: '2000-01-01', endDate: '2099-12-31' })));
+    expect(screen.getByRole('button', { name: 'Date range: All time' })).toBeInTheDocument();
+    const counted = getCounts.mock.calls[getCounts.mock.calls.length - 1][0];
+    expect(counted).toEqual(expect.objectContaining({ startDate: '2000-01-01', endDate: '2099-12-31' }));
   });
 
   it('a preset and the basis go to the server and the URL; counts use the same range', async () => {

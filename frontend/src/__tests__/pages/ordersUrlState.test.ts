@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { DEFAULT_VIEW, listParams, MAX_IDS, parseView, presetOf, presetRange, rangePhrase, writeView } from '../../pages/orders/urlState';
+import { DEFAULT_VIEW, listParams, MAX_IDS, parseView, presetOf, presetRange, rangeOf, rangePhrase, writeView } from '../../pages/orders/urlState';
 
 const NOW = new Date('2026-10-22T10:00:00Z');
 
@@ -58,6 +58,20 @@ describe('Orders URL state (M3-T43)', () => {
     expect(presetRange('lastMonth', new Date('2026-01-05T00:00:00Z'))).toEqual({ from: '2025-12-01', to: '2025-12-31' });
     expect(presetOf({ from: '2026-10-01', to: '2026-10-31' }, NOW)).toBe('month');
     expect(presetOf({ from: '2026-10-02', to: '2026-10-31' }, NOW)).toBe('custom');
+  });
+
+  it('the default range is the last 30 days, and All time is a preset', () => {
+    expect(rangeOf(DEFAULT_VIEW, NOW)).toEqual({ from: '2026-09-23', to: '2026-10-22' });
+    expect(listParams(DEFAULT_VIEW, 25, NOW)).toMatchObject({ startDate: '2026-09-23', endDate: '2026-10-22' });
+    // on the 1st the old default (this month) held one day
+    const first = new Date('2026-12-01T08:00:00Z');
+    expect(rangeOf(DEFAULT_VIEW, first)).toEqual({ from: '2026-11-02', to: '2026-12-01' });
+    expect(presetOf(rangeOf(DEFAULT_VIEW, NOW), NOW)).toBe('last30');
+    const all = presetRange('all', NOW);
+    expect(presetOf(all, NOW)).toBe('all');
+    expect(rangePhrase(all, NOW)).toBe('across all time');
+    expect(rangePhrase(presetRange('last30', NOW), NOW)).toBe('in the last 30 days');
+    expect(parseView(writeView({ ...DEFAULT_VIEW, ...all })).from).toBe(all.from);
   });
 
   it('words the range for the page sub-line', () => {

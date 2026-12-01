@@ -117,6 +117,7 @@ export function Orders({ onOpen }: OrdersProps) {
         sort: view.sort,
         onSort,
         onAssign: canAssign ? (row, anchor) => setAssignFor((cur) => (cur?.row.id === row.id ? null : { row, anchor })) : undefined,
+        basis: view.basis,
         unpaidView: view.tab === 'unpaid_by_agent',
         renderStatus: canMove ? (row) => <RowStatus row={row} onPick={(target, forced) => actions.moveStatus([row], target, { forced })} /> : undefined,
       }),

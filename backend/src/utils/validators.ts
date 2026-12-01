@@ -1,4 +1,5 @@
 import { canSeeCost } from './costAccess';
+import { customerPhoneError } from './phone';
 import { body, param, query, ValidationChain } from 'express-validator';
 import { DeclineReason, FailureReason, OrderStatus } from '@prisma/client';
 import { ORDER_FLAG_CODES } from '../services/orderFlagService';
@@ -63,9 +64,8 @@ export const loginValidation: ValidationChain[] = [
 
 /** F-355: a phone with letters is an error; fewer than 9 digits is too short. Spaces, + and dashes are fine (F-362). */
 const customerPhone = (field: string) => (v: unknown) => {
-  const text = String(v ?? '');
-  if (/[a-z]/i.test(text)) throw new Error(`${field} can only have digits, spaces, + and dashes`);
-  if (text.replace(/\D/g, '').length < 9) throw new Error(`${field} needs at least 9 digits`);
+  const error = customerPhoneError(field, v);
+  if (error) throw new Error(error);
   return true;
 };
 
@@ -79,9 +79,21 @@ export const createCustomerValidation: ValidationChain[] = [
   body('area').notEmpty()
 ];
 
+/**
+ * Edit: every rule is optional, so only what was sent is checked. The phone rules run in customerService.updateCustomer,
+ * and only for a phone that changed: an imported customer keeps a legacy short phone. Lengths match the form.
+ */
 export const updateCustomerValidation: ValidationChain[] = [
-  body('phoneNumber').optional().custom(customerPhone('Phone number')),
-  body('alternatePhone').optional({ values: 'falsy' }).custom(customerPhone('Alternate phone')),
+  body('firstName').optional().isString().trim().notEmpty().isLength({ max: 100 }),
+  body('lastName').optional().isString().trim().isLength({ max: 100 }),
+  body('phoneNumber').optional().isString().withMessage('Phone number is required').isLength({ max: 40 }),
+  body('alternatePhone').optional({ values: 'null' }).isString().isLength({ max: 40 }),
+  body('email').optional({ values: 'falsy' }).isString().trim().isEmail().isLength({ max: 254 }).withMessage('Enter a valid email address'),
+  body('address').optional().isString().isLength({ max: 500 }),
+  body('state').optional().isString().isLength({ max: 100 }),
+  body('area').optional().isString().isLength({ max: 100 }),
+  body('landmark').optional({ values: 'null' }).isString().isLength({ max: 300 }),
+  body('notes').optional({ values: 'null' }).isString().isLength({ max: 2000 }),
 ];
 
 export const codOverrideValidation: ValidationChain[] = [

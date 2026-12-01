@@ -173,7 +173,7 @@ describe('Customer detail: actions (F-355, F-356)', () => {
     await userEvent.clear(within(dlg).getByLabelText(/^Nearest landmark/));
     await userEvent.type(within(dlg).getByLabelText(/^Nearest landmark/), 'By the church');
     await userEvent.click(within(dlg).getByRole('button', { name: 'Save changes' }));
-    await waitFor(() => expect(updateCustomer).toHaveBeenCalledWith(1, expect.objectContaining({ landmark: 'By the church', firstName: 'Abena' })));
+    await waitFor(() => expect(updateCustomer).toHaveBeenCalledWith(1, { landmark: 'By the church' }));
     expect(await screen.findByText('Abena Owusu saved')).toBeInTheDocument();
   });
 

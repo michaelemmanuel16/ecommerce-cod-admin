@@ -1,6 +1,6 @@
 import prisma from '../utils/prisma';
 import { AppError } from '../middleware/errorHandler';
-import { Requester } from '../utils/authUtils';
+import { isManagerUp, Requester } from '../utils/authUtils';
 import { hasPermission } from './permissionService';
 import * as Money from '../utils/money';
 import { formatOrderNumber } from '../utils/orderNumber';
@@ -151,7 +151,12 @@ export const orderDetailService = {
     const users = ids.size ? await prisma.user.findMany({ where: { id: { in: [...ids] } }, select: { id: true, firstName: true, lastName: true } }) : [];
     const names = new Map(users.map((u) => [u.id, `${u.firstName} ${u.lastName}`.trim()]));
 
-    return buildTimeline({ order, history: order.orderHistory, calls: order.calls, edits, names });
+    const rows = buildTimeline({ order, history: order.orderHistory, calls: order.calls, edits, names });
+    // An integration line ("Logiswift XPV7ITMPU · shipped") is for the owner roles; a rep or an agent sees the move, not its note
+    if (isManagerUp(requester)) return rows;
+    return rows
+      .filter((r) => !(r.kind === 'note' && r.actor?.kind === 'partner'))
+      .map((r) => (r.actor?.kind === 'partner' && r.note ? { ...r, note: null } : r));
   },
 };
 

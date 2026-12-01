@@ -217,24 +217,33 @@ export function OrderDrawer({ id, onClose }: OrderDrawerProps) {
 
             <div className="sec">
               <div className="fg">
-                <Select
-                  label="Order status"
-                  lead={<span className={`sdot ${STATUS_TONE[order.status]}`} aria-hidden="true" />}
-                  value={order.status}
-                  disabled={!can('orders', 'update') || !!edit}
-                  onChange={(e) => {
-                    const target = e.target.value as OrderDetail['status'];
-                    if (row) actions.moveStatus([row], target, { forced: moves?.forced.includes(target) });
-                  }}
-                >
-                  <option value={order.status}>{ORDER_STATUS_LABELS[order.status]}</option>
-                  {moves?.normal.map((s) => <option key={s} value={s}>{ORDER_STATUS_LABELS[s]}</option>)}
-                  {!!moves?.forced.length && (
-                    <optgroup label="Outside the normal flow">
-                      {moves.forced.map((s) => <option key={s} value={s}>{ORDER_STATUS_LABELS[s]}</option>)}
-                    </optgroup>
-                  )}
-                </Select>
+                {can('orders', 'update') ? (
+                  <Select
+                    label="Order status"
+                    lead={<span className={`sdot ${STATUS_TONE[order.status]}`} aria-hidden="true" />}
+                    value={order.status}
+                    disabled={!!edit}
+                    onChange={(e) => {
+                      const target = e.target.value as OrderDetail['status'];
+                      if (row) actions.moveStatus([row], target, { forced: moves?.forced.includes(target) });
+                    }}
+                  >
+                    <option value={order.status}>{ORDER_STATUS_LABELS[order.status]}</option>
+                    {moves?.normal.map((s) => <option key={s} value={s}>{ORDER_STATUS_LABELS[s]}</option>)}
+                    {!!moves?.forced.length && (
+                      <optgroup label="Outside the normal flow">
+                        {moves.forced.map((s) => <option key={s} value={s}>{ORDER_STATUS_LABELS[s]}</option>)}
+                      </optgroup>
+                    )}
+                  </Select>
+                ) : (
+                  <dl className="kv">
+                    <dt>Order status</dt>
+                    <dd>
+                      <span className={`sdot ${STATUS_TONE[order.status]}`} aria-hidden="true" /> {ORDER_STATUS_LABELS[order.status]}
+                    </dd>
+                  </dl>
+                )}
                 <SubjectReminder subject={{ type: 'order', id: order.id }} note={`Follow up on ${orderNumber(order.id)}`} />
               </div>
             </div>
@@ -289,38 +298,45 @@ export function OrderDrawer({ id, onClose }: OrderDrawerProps) {
                   <Button size="mini" onClick={() => actions.assign([row], { kind: 'both' })}>Unassign both</Button>
                 )}
               </h4>
-              <div className="fg">
-                <Select
-                  label="Call rep"
-                  value={assigned?.customerRep?.id ?? ''}
-                  disabled={!canAssign}
-                  onChange={(e) => {
-                    const o = options.reps.find((r) => r.id === Number(e.target.value));
-                    if (o && row) actions.assign([row], { kind: 'rep', option: o });
-                  }}
-                >
-                  <option value="" disabled={!!assigned?.customerRep}>Unassigned</option>
-                  {assigned?.customerRep && !options.reps.some((r) => r.id === assigned.customerRep!.id) && (
-                    <option value={assigned.customerRep.id}>{personName(assigned.customerRep)}</option>
-                  )}
-                  {options.reps.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
-                </Select>
-                <Select
-                  label="Delivery agent"
-                  value={assigned?.deliveryAgent?.id ?? ''}
-                  disabled={!canAssign}
-                  onChange={(e) => {
-                    const o = options.agents.find((a) => a.id === Number(e.target.value));
-                    if (o && row) actions.assign([row], { kind: 'agent', option: o });
-                  }}
-                >
-                  <option value="" disabled={!!assigned?.deliveryAgent}>Unassigned</option>
-                  {assigned?.deliveryAgent && !options.agents.some((a) => a.id === assigned.deliveryAgent!.id) && (
-                    <option value={assigned.deliveryAgent.id}>{personName(assigned.deliveryAgent)}</option>
-                  )}
-                  {options.agents.map((a) => <option key={a.id} value={a.id} disabled={a.unavailable}>{a.name}{a.unavailable ? ' (not available today)' : ''}</option>)}
-                </Select>
-              </div>
+              {canAssign ? (
+                <div className="fg">
+                  <Select
+                    label="Call rep"
+                    value={assigned?.customerRep?.id ?? ''}
+                    onChange={(e) => {
+                      const o = options.reps.find((r) => r.id === Number(e.target.value));
+                      if (o && row) actions.assign([row], { kind: 'rep', option: o });
+                    }}
+                  >
+                    <option value="" disabled={!!assigned?.customerRep}>Unassigned</option>
+                    {assigned?.customerRep && !options.reps.some((r) => r.id === assigned.customerRep!.id) && (
+                      <option value={assigned.customerRep.id}>{personName(assigned.customerRep)}</option>
+                    )}
+                    {options.reps.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+                  </Select>
+                  <Select
+                    label="Delivery agent"
+                    value={assigned?.deliveryAgent?.id ?? ''}
+                    onChange={(e) => {
+                      const o = options.agents.find((a) => a.id === Number(e.target.value));
+                      if (o && row) actions.assign([row], { kind: 'agent', option: o });
+                    }}
+                  >
+                    <option value="" disabled={!!assigned?.deliveryAgent}>Unassigned</option>
+                    {assigned?.deliveryAgent && !options.agents.some((a) => a.id === assigned.deliveryAgent!.id) && (
+                      <option value={assigned.deliveryAgent.id}>{personName(assigned.deliveryAgent)}</option>
+                    )}
+                    {options.agents.map((a) => <option key={a.id} value={a.id} disabled={a.unavailable}>{a.name}{a.unavailable ? ' (not available today)' : ''}</option>)}
+                  </Select>
+                </div>
+              ) : (
+                <dl className="kv">
+                  <dt>Call rep</dt>
+                  <dd>{assigned?.customerRep ? personName(assigned.customerRep) : 'Unassigned'}</dd>
+                  <dt>Delivery agent</dt>
+                  <dd>{assigned?.deliveryAgent ? personName(assigned.deliveryAgent) : 'Unassigned'}</dd>
+                </dl>
+              )}
             </div>
 
             {can('workflows', 'execute') && (
