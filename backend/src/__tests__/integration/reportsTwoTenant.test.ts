@@ -42,7 +42,8 @@ async function seed(t: TestTenant, delivered: number, amount: number, deposit: n
   for (let i = 0; i < delivered; i++) {
     ids.push((await prismaBase.order.create({ data: { ...base, status: 'delivered', deliveryDate: at } })).id);
   }
-  await prismaBase.order.create({ data: { ...base, status: 'failed_delivery', failureReason: 'refused' } });
+  // closed in October too: the outcome-date overview counts it by when it failed, not when it was placed
+  await prismaBase.order.create({ data: { ...base, status: 'failed_delivery', failureReason: 'refused', updatedAt: at } });
   await prismaBase.agentDeposit.create({
     data: { tenantId: t.id, agentId: t.users.deliveryAgent.id, amount: deposit, status: 'verified', depositDate: at, depositMethod: 'cash', referenceNumber: `ref-${t.marker}` },
   });

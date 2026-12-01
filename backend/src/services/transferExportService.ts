@@ -8,8 +8,10 @@ import { auditService } from './auditService';
 const COLUMNS = ['Date', 'Type', 'From', 'To', 'Product', 'SKU', 'Quantity', 'Status', 'Counted', 'Reason', 'Order', 'Started by', 'Note'] as const;
 const STATUS: Record<TransferStatus, string> = { in_transit: 'In transit', received: 'Received', disputed: 'Received short', cancelled: 'Cancelled' };
 /** The status word of the table: an order fulfilment that is done left the holder, so it reads "Sent out", not "Received". */
-const statusText = (t: Pick<Row, 'status' | 'transferType' | 'quantity' | 'receivedQuantity'>): string =>
-  t.status === 'received' && t.transferType === 'order_fulfillment' && !(t.receivedQuantity !== null && t.receivedQuantity < t.quantity) ? 'Sent out' : STATUS[t.status];
+const statusText = (t: Pick<Row, 'status' | 'transferType' | 'quantity' | 'receivedQuantity'>): string => {
+  const isShort = t.receivedQuantity !== null && t.receivedQuantity < t.quantity;
+  return t.status === 'received' && t.transferType === 'order_fulfillment' && !isShort ? 'Sent out' : STATUS[t.status];
+};
 const SOLO: TransferType[] = ['adjustment', 'count_adjustment'];
 
 /** "short_in_package" -> "Short in package" */
