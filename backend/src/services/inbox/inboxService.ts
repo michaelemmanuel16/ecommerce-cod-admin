@@ -44,10 +44,15 @@ async function resolveRecipients(recipients: number[] | 'owner', actorId: number
   // Only the actor was named: nobody else to tell, and no owner fallback.
   if (ids.length > 0 && named.length === 0) return [];
 
-  const active = named.length > 0
-    ? await prisma.user.findMany({ where: { id: { in: named }, isActive: true, ...HUMAN_USERS_WHERE }, select: PERSON_SELECT })
+  // Named ids that are not people (a 3PL company, the system user, an AI agent) are dropped: they get no inbox and do not
+  // trigger the owner fallback. Only named people who are all deactivated (or unknown) fall back to the owner.
+  const found = named.length > 0
+    ? await prisma.user.findMany({ where: { id: { in: named } }, select: { ...PERSON_SELECT, kind: true, isActive: true } })
     : [];
+  const nonPersonIds = new Set(found.filter((u) => u.kind !== HUMAN_USERS_WHERE.kind).map((u) => u.id));
+  const active = found.filter((u) => u.kind === HUMAN_USERS_WHERE.kind && u.isActive).map(({ kind, isActive, ...p }) => p);
   if (active.length > 0) return active;
+  if (named.length > 0 && named.every((id) => nonPersonIds.has(id))) return [];
 
   const ownerIds = (await findTenantAdmins()).map((a) => a.id).filter((id) => id !== actorId);
   if (ownerIds.length === 0) return [];

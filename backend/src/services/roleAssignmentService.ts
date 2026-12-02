@@ -62,12 +62,8 @@ export async function assignToRole(actor: Requester, roleId: number, input: Assi
     if (isOwnerRole(role)) throw new AppError('An AI agent cannot hold the Owner role', 400, 'AGENT_NOT_OWNER');
     if (input.userId !== undefined) await assertNotHolding(prisma, roleId, input.userId);
     // One un-extended transaction, so the agent, the key and the assignment commit together (every write names the tenant).
-    const { created, assignment } = await prismaBase.$transaction(async (tx) => {
-      const created = await createKeyIn(tx, { tenantId, label: input.name, roleId, userId: input.userId, expiresInDays: input.expiresInDays }, role);
-      const assignment = await tx.roleAssignment.create({ data: { tenantId, roleId, holderId: created.agent.id, fromDate }, select: assignmentSelect });
-      return { created, assignment };
-    });
-    const { key } = created;
+    const created = await prismaBase.$transaction((tx) => createKeyIn(tx, { tenantId, label: input.name, roleId, userId: input.userId, expiresInDays: input.expiresInDays }, role));
+    const { key, assignment } = created;
     await invalidateAccess(roleId);
     return {
       assignment,
