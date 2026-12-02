@@ -47,6 +47,7 @@ const LIST: InboxEventDef[] = [
   def('Conversations', ALL_ROLES, 'mention', 'Someone mentioned you', 'mention'),
   def('Conversations', ALL_ROLES, 'team_note', 'A team note on your work', 'note'),
   def('Orders and calls', ['sales_rep', 'delivery_agent'], 'order_assigned', 'An order was assigned to you', 'alert'),
+  def('Orders and calls', OWNERS, 'order_created', 'A new order came in', 'alert'),
   def('Orders and calls', REPS_AND_UP, 'late_callback', 'A call-back is late', 'alert'),
   def('Orders and calls', ALL_ROLES, 'reminder_due', 'A reminder is due', 'reminder'),
   def('Orders and calls', MANAGEMENT, 'queue_wait', 'An order waits too long in the call queue', 'alert'),

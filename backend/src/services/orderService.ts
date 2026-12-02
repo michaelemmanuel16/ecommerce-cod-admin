@@ -6,6 +6,7 @@ import { AppError } from '../middleware/errorHandler';
 import { Prisma, OrderStatus, DeclineReason, FailureReason } from '@prisma/client';
 import logger from '../utils/logger';
 import appEvents, { AppEvent, emitOrderCreatedEvent, emitOrderDeletedEvent } from '../utils/appEvents';
+import { notifyOwnerNewOrder } from './notificationService';
 import { getSocketInstance } from '../utils/socketInstance';
 import {
   emitOrderCreated,
@@ -699,6 +700,9 @@ export class OrderService {
 
     // order_created workflows listen to this event (after commit, M2-T17)
     emitOrderCreatedEvent(order, data.webhook ? { imported: true } : {});
+
+    // The owner's inbox: one notice per order (bulk import rows are not sent here)
+    await notifyOwnerNewOrder(order, data.createdById);
 
     return order;
   }

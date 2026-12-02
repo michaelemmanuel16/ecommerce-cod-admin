@@ -58,8 +58,9 @@ const place = (state: string) =>
 const settle = async (orderId: number) => {
   // The listener runs after the response: wait for the run to finish
   for (let i = 0; i < 60; i++) {
-    const rows = await prismaBase.workflowExecution.findMany({ where: { orderId, status: { in: ['pending', 'running'] } } });
-    if (rows.length === 0 && (await prismaBase.workflowExecution.count({ where: { orderId } })) > 0) return;
+    // One read: two reads (open runs, then a count) can see no open run, then a run saved as pending in between.
+    const rows = await prismaBase.workflowExecution.findMany({ where: { orderId }, select: { status: true } });
+    if (rows.length > 0 && rows.every((r) => r.status !== 'pending' && r.status !== 'running')) return;
     await sleep(100);
   }
 };

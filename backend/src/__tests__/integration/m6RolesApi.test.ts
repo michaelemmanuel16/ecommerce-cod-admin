@@ -503,13 +503,14 @@ describe('every new staff user gets their position role (T02 carry-forward)', ()
     expect(await heldNames(res.body.user.id)).toEqual(['Owner']);
   });
 
-  it('system, AI agent and role-assign users do not get a second position role', async () => {
+  it('the system user gets no role; a key agent holds only its key role (one row); role-assign users get one position role', async () => {
     const system = await prismaBase.user.findFirstOrThrow({ where: { tenantId: A(), kind: 'system' } });
     expect(await heldNames(system.id)).toEqual([]);
     const role = await roleOf(A(), 'Finance clerk');
     const key = await api.post(ownerA, '/api/mcp-keys', { label: 'Plain key', roleId: role.id });
     expect(key.status).toBe(201);
-    expect(await heldNames(key.body.userId)).toEqual([]);
+    // A key made from Connections gives its agent the key role (one row), so the roles card shows it.
+    expect(await heldNames(key.body.userId)).toEqual(['Finance clerk']);
     await api.del(ownerA, `/api/mcp-keys/${key.body.id}`);
     const invited = await assign(role.id, { type: 'person', name: 'Just One', email: mailOf('one') });
     expect(await heldNames(invited.body.holder.id)).toEqual(['Finance clerk']);

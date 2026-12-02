@@ -10,6 +10,7 @@ import { openFindingOnce } from './findingService';
 import { emitPaymentSettled } from './payments/settlementHooks';
 import { metaCapiService } from './metaCapiService';
 import { emitOrderCreatedEvent } from '../utils/appEvents';
+import { notifyOwnerNewOrder } from './notificationService';
 import { emitOrderCreated } from '../sockets';
 import { getSocketInstance } from '../utils/socketInstance';
 import * as Money from '../utils/money';
@@ -315,6 +316,7 @@ async function settleInTenant(
 
   // Workflows + realtime, now that the order exists.
   emitOrderCreatedEvent(order, { triggerSource: 'payment' });
+  await notifyOwnerNewOrder(order);
   emitOrderCreated(getSocketInstance() as any, order);
 
   // Server-side Meta Purchase event (best-effort, idempotent via capiEventFired).
