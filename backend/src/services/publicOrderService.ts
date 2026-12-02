@@ -8,6 +8,7 @@ import { normalizeOrderRegion } from './regionService';
 import { getAvailableToSell } from './stockService';
 import { customerNeedsManualCall } from './refusalRuleService';
 import { emitOrderCreatedEvent } from '../utils/appEvents';
+import { notifyOwnerNewOrder } from './notificationService';
 import { getSocketInstance } from '../utils/socketInstance';
 import { emitOrderCreated } from '../sockets';
 import { metaCapiService } from './metaCapiService';
@@ -312,6 +313,7 @@ export class PublicOrderService {
 
     // The stats listener recomputes the customer's counts and last order from this event
     emitOrderCreatedEvent(result);
+    await notifyOwnerNewOrder(result);
 
     logger.info('Public order created from checkout form', {
       orderId: result.id,
@@ -508,6 +510,7 @@ export async function createCodCheckoutOrder(input: CodCheckoutOrderInput) {
 
   // Trigger workflows (non-blocking)
   emitOrderCreatedEvent(order);
+  await notifyOwnerNewOrder(order);
 
   // Emit socket event for real-time update
   emitOrderCreated(getSocketInstance() as any, order);

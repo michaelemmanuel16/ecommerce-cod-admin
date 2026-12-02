@@ -2,6 +2,8 @@ import { OrderStatus } from '@prisma/client';
 import prisma from '../utils/prisma';
 import { resolveTenantId } from '../utils/tenantContext';
 import * as Money from '../utils/money';
+import { currencyOfTenant } from '../utils/currency';
+import logger from '../utils/logger';
 import { fullName } from '../utils/nameUtils';
 import { notify, findTenantAdmins } from './inbox/inboxService';
 
@@ -182,6 +184,33 @@ export async function notifyAdminsNoAssigneeAvailable(scope: string, role: strin
     message: `New orders are waiting: every ${noun} is unavailable or away. Set someone to available so orders can be assigned.`,
     data: { scope, role },
   });
+}
+
+/**
+ * "You have a new order" for the owner, once per order, for the single-order paths (admin, checkout form, webhook, payment).
+ * Never for a bulk import row. Never throws: the order is already saved. The actor (an admin who made it) is not told.
+ */
+export async function notifyOwnerNewOrder(
+  order: { id: number; tenantId?: string | null; totalAmount: Money.MoneyInput; currency?: string | null; customer?: { firstName: string; lastName: string } | null },
+  actorId?: number | null,
+) {
+  try {
+    const tenantId = resolveTenantId(order.tenantId);
+    const currency = order.currency || await currencyOfTenant(tenantId);
+    const name = fullName(order.customer);
+    await notify({
+      tenantId,
+      event: 'order_created',
+      subject: { type: 'order', id: order.id },
+      recipients: 'owner',
+      actorId: actorId ?? null,
+      title: 'You have a new order',
+      message: `Order #${order.id}${name ? ` from ${name}` : ''} · ${Money.formatWithSign(order.totalAmount, currency)}`,
+      data: { orderId: order.id },
+    });
+  } catch (error) {
+    logger.warn('New order notification failed', { orderId: order.id, error: (error as Error).message });
+  }
 }
 
 export { checkQueueWaitAlerts, notifyQueueWaitAlert } from './queueAlertService';

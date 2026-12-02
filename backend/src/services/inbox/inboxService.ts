@@ -26,6 +26,8 @@ export interface NotifyInput {
   subject?: { type: string; id: number };
   /** Person ids, or 'owner' for the tenant admins. An empty list, or only deactivated people, goes to the owner. */
   recipients: number[] | 'owner';
+  /** false: when every named person is deactivated or unknown, tell nobody instead of the owner (default true). */
+  ownerFallback?: boolean;
   /** The person who did it. Never notified about their own action. */
   actorId?: number | null;
   title: string;
@@ -38,7 +40,7 @@ export interface NotifyInput {
 interface Person { id: number; role: UserRole; email: string; phoneNumber: string | null }
 const PERSON_SELECT = { id: true, role: true, email: true, phoneNumber: true } as const;
 
-async function resolveRecipients(recipients: number[] | 'owner', actorId: number | null): Promise<Person[]> {
+async function resolveRecipients(recipients: number[] | 'owner', actorId: number | null, ownerFallback = true): Promise<Person[]> {
   const ids = recipients === 'owner' ? [] : [...new Set(recipients)];
   const named = ids.filter((id) => id !== actorId);
   // Only the actor was named: nobody else to tell, and no owner fallback.
@@ -53,6 +55,7 @@ async function resolveRecipients(recipients: number[] | 'owner', actorId: number
   const active = found.filter((u) => u.kind === HUMAN_USERS_WHERE.kind && u.isActive).map(({ kind, isActive, ...p }) => p);
   if (active.length > 0) return active;
   if (named.length > 0 && named.every((id) => nonPersonIds.has(id))) return [];
+  if (!ownerFallback && ids.length > 0) return [];
 
   const ownerIds = (await findTenantAdmins()).map((a) => a.id).filter((id) => id !== actorId);
   if (ownerIds.length === 0) return [];
@@ -120,7 +123,7 @@ export async function notify(input: NotifyInput): Promise<Notification[]> {
   const event = getEventDef(input.event);
   const kind = input.kind ?? event.kind;
   return runInTenant(input.tenantId, async () => {
-    const people = await resolveRecipients(input.recipients, input.actorId ?? null);
+    const people = await resolveRecipients(input.recipients, input.actorId ?? null, input.ownerFallback ?? true);
     if (people.length === 0) return [];
     const resolved = await resolveChannelsFor(people, input.event);
     // One person's row, push and socket event do not depend on another's: write them together, rows kept in recipient order

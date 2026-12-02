@@ -39,7 +39,10 @@
 /* account menu and bell (app.css .sx-menu, shell.js) */
 .v2 .popwrap{position:relative}
 .v2 .sx-menu{position:absolute;top:calc(100% + 8px);right:0;z-index:85;width:232px;background:var(--card);border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--shadow);padding:4px}
-.v2 .sx-menu.wide{width:320px;max-width:calc(100vw - 32px)}
+.v2 .sx-menu.wide{width:320px;max-width:calc(100vw - 32px);display:flex;flex-direction:column;max-height:min(480px,70vh)}
+.v2 .sx-menu .sx-notes{flex:1 1 auto;min-height:0;overflow-y:auto}
+.v2 .sx-note small{overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2}
+.v2 .sx-menu .sx-all{flex:none;margin-top:4px;border-top:1px solid var(--line);border-radius:0 0 var(--r) var(--r);text-align:center}
 .v2 .sx-menu .sx-who{padding:8px 12px 12px;border-bottom:1px solid var(--line);margin-bottom:4px}
 .v2 .sx-menu .sx-who small{display:block;color:var(--ink-3)}
 .v2 .sx-menu .sx-who.sx-row{display:flex;align-items:center;justify-content:space-between;gap:8px}

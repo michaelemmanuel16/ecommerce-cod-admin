@@ -35,7 +35,7 @@ beforeEach(() => {
 describe('event list', () => {
   it('has every event the spec names, each with a kind and channel defaults', () => {
     for (const name of ['customer_reply', 'mention', 'reminder_due', 'team_note', 'order_assigned', 'late_callback', 'overdue_collections', 'queue_wait',
-      'no_assignee_available', 'agent_blocked', 'stock_incoming', 'payout_paid', 'delivery_rescheduled', 'system_problem',
+      'no_assignee_available', 'order_created', 'agent_blocked', 'stock_incoming', 'payout_paid', 'delivery_rescheduled', 'system_problem',
       'finding_assigned', 'target_returned', 'conversation_assigned']) {
       expect(INBOX_EVENT_NAMES).toContain(name);
       expect(INBOX_EVENTS[name].defaults.inApp).toBe(true);
@@ -120,6 +120,19 @@ describe('notify recipients', () => {
   it('a company beside an active person: only the person is told', async () => {
     (prismaMock.user.findMany as any).mockResolvedValueOnce([person(4, 'manager', { kind: 'company' }), person(1)]);
     const rows = await notify(base({ recipients: [4, 1] }));
+    expect(rows.map((r) => r.userId)).toEqual([1]);
+  });
+
+  it('ownerFallback: false, a deactivated assignee: nobody is told (the owner never gets "Order assigned to you")', async () => {
+    (prismaMock.user.findMany as any).mockResolvedValueOnce([person(1, 'sales_rep', { isActive: false })]);
+    const rows = await notify(base({ recipients: [1], ownerFallback: false, title: 'Order assigned to you' }));
+    expect(rows).toEqual([]);
+    expect(prismaMock.user.findMany).toHaveBeenCalledTimes(1); // the owner lookup never ran
+    expect(prismaMock.notification.create).not.toHaveBeenCalled();
+  });
+
+  it('ownerFallback: false still tells an active assignee', async () => {
+    const rows = await notify(base({ recipients: [1], ownerFallback: false }));
     expect(rows.map((r) => r.userId)).toEqual([1]);
   });
 
