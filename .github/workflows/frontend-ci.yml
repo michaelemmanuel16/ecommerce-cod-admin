@@ -208,8 +208,8 @@ jobs:
             export WHATSAPP_APP_SECRET="${{ secrets.WHATSAPP_APP_SECRET }}"
             export VITE_SENTRY_DSN="${{ secrets.FRONTEND_SENTRY_DSN }}"
             # deploy-staging.sh also recreates the backend, so it needs the email key too
-            export RESEND_API_KEY="${{ secrets.RESEND_API_KEY }}"
-            export PLATFORM_EMAIL_API_KEY="${{ secrets.RESEND_API_KEY }}"
+            export RESEND_API_KEY="${{ secrets.RESEND_API_KEY_STAGING }}"
+            export PLATFORM_EMAIL_API_KEY="${{ secrets.RESEND_API_KEY_STAGING }}"
             echo "Running staging deployment script..."
             bash scripts/deploy-staging.sh
 
