@@ -91,8 +91,8 @@ Required = the app or the stack breaks without it.
 ## Entrypoint (first start on an empty database only)
 | Name | Required | Purpose |
 |---|---|---|
-| ALLOW_ADMIN_AUTO_CREATE | no | Empty = true. Set `false` so an empty DB never gets the default admin. |
-| DEFAULT_SEED_PASSWORD | no | Password for that default admin. Empty = insecure fallback. Irrelevant once users exist. |
+| ALLOW_ADMIN_AUTO_CREATE | no | Empty = false. Set `true` only to create the first admin on an empty DB; then DEFAULT_SEED_PASSWORD is required. |
+| DEFAULT_SEED_PASSWORD | no | Password for that first admin. Required when ALLOW_ADMIN_AUTO_CREATE=true (the container stops without it). Irrelevant once users exist. |
 
 ## Not passed on purpose
 - NODE_ENV, PORT, DATABASE_URL, REDIS_HOST, REDIS_PORT: set inside compose.
