@@ -53,7 +53,7 @@ let tenantSeq = 0;
 export function createTenant(label: string, extra: { currency?: string } = {}) {
   const suffix = `${Date.now()}-${tenantSeq++}`;
   return prismaBase.tenant.create({
-    data: { name: `${label} ${suffix}`, slug: `${label.toLowerCase().replace(/\s+/g, '-')}-${suffix}`, ...extra },
+    data: { currency: 'GHS', name: `${label} ${suffix}`, slug: `${label.toLowerCase().replace(/\s+/g, '-')}-${suffix}`, ...extra },
   });
 }
 
@@ -129,7 +129,7 @@ async function seedTenant(label: string, side: 'a' | 'b', suffix: string): Promi
       data: { name: `Flow ${marker}`, triggerType: 'manual', triggerData: {}, actions: [], tenantId },
     })),
     prismaBase.systemConfig.create({
-      data: { tenantId, businessName: `Biz ${side.toUpperCase()} ${marker}` },
+      data: { timeZone: 'Africa/Accra', tenantId, businessName: `Biz ${side.toUpperCase()} ${marker}` },
     }),
     seed('smsTemplate', prismaBase.smsTemplate.create({ data: { name: `SMS ${marker}`, body: `Hello ${marker}`, tenantId } })),
     seed('webhookEvent', prismaBase.webhookEvent.create({
@@ -143,7 +143,7 @@ async function seedTenant(label: string, side: 'a' | 'b', suffix: string): Promi
   // Wave 2: rows that need a user, the customer, the product, a config or the chart.
   const [form, order, posting] = await wave([
     seed('checkoutForm', prismaBase.checkoutForm.create({
-      data: {
+      data: { currency: 'GHS',
         name: `Form ${marker}`, slug: formSlug, productId: product.id, fields: [], styling: {}, regions: [],
         pixelConfig: { facebookPixelId: pixelId }, metaCapiAccessToken: capiToken, tenantId,
       },

@@ -129,7 +129,7 @@ beforeAll(async () => {
   // Configure WhatsApp provider for Tenant A
   await prismaBase.systemConfig.upsert({
     where: { tenantId: tenantAId },
-    create: {
+    create: { timeZone: 'Africa/Accra',
       tenantId: tenantAId,
       whatsappProvider: {
         isEnabled: true,
@@ -153,7 +153,7 @@ beforeAll(async () => {
   // Configure WhatsApp provider for Tenant B
   await prismaBase.systemConfig.upsert({
     where: { tenantId: tenantBId },
-    create: {
+    create: { timeZone: 'Africa/Accra',
       tenantId: tenantBId,
       whatsappProvider: {
         isEnabled: true,

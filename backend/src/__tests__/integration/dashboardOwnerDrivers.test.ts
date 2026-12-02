@@ -41,7 +41,7 @@ beforeAll(async () => {
   adminToken = generateAccessToken({ id: admin.id, email: admin.email, role: 'admin', tenantId });
   managerToken = generateAccessToken({ id: manager.id, email: manager.email, role: 'manager', tenantId });
   const config = await prismaBase.systemConfig.findFirst({ where: { tenantId } });
-  if (!config) await prismaBase.systemConfig.create({ data: { tenantId } });
+  if (!config) await prismaBase.systemConfig.create({ data: { timeZone: 'Africa/Accra', tenantId } });
   jest.useFakeTimers({
     now: FIXTURE_NOW,
     doNotFake: ['hrtime', 'nextTick', 'performance', 'queueMicrotask', 'requestAnimationFrame', 'cancelAnimationFrame',

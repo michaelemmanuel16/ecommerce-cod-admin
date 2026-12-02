@@ -68,7 +68,7 @@ beforeAll(async () => {
   await stockUp(tenantId, productId, 1000); // available to sell comes from the levels (M4-T16)
   formSlug = `phone-form-${SUFFIX}`;
   const form = await (prismaBase as any).checkoutForm.create({
-    data: { name: 'Phone form', slug: formSlug, productId, fields: [], styling: {}, regions: [], tenantId, codEnabled: true },
+    data: { currency: 'GHS', name: 'Phone form', slug: formSlug, productId, fields: [], styling: {}, regions: [], tenantId, codEnabled: true },
   });
   await (prismaBase as any).formPackage.create({ data: { formId: form.id, name: 'One', price: 10, quantity: 1 } });
 });

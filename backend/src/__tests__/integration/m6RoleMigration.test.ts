@@ -37,7 +37,7 @@ async function legacyTenant(label: string, withMatrix: boolean) {
   const id = (await createTenant(label)).id;
   const m2Roles = DEFAULT_ROLES.filter((r) => !['Admin', 'Manager'].includes(r.name));
   await db.role.createMany({ data: m2Roles.map((r) => ({ name: r.name, area: r.area, contract: r.contract, tools: r.tools, isSystem: r.isSystem, kpis: [], tenantId: id })) });
-  if (withMatrix) await db.systemConfig.create({ data: { tenantId: id, rolePermissions: EDITED as any } });
+  if (withMatrix) await db.systemConfig.create({ data: { timeZone: 'Africa/Accra', tenantId: id, rolePermissions: EDITED as any } });
   const ids = await Promise.all([
     ...USER_ROLES.map(async (role) => [role, (await mkUser(id, role, role)).id] as const),
     // an inactive user is still staff

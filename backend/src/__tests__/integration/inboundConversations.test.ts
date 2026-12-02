@@ -57,7 +57,7 @@ beforeAll(async () => {
   phone = pair.a.phone;
   await prismaBase.systemConfig.upsert({
     where: { tenantId: tenantA },
-    create: { tenantId: tenantA, whatsappProvider: { isEnabled: true, accessToken: 'tok', phoneNumberId: phoneId, appSecret: secret } as any },
+    create: { timeZone: 'Africa/Accra', tenantId: tenantA, whatsappProvider: { isEnabled: true, accessToken: 'tok', phoneNumberId: phoneId, appSecret: secret } as any },
     update: { whatsappProvider: { isEnabled: true, accessToken: 'tok', phoneNumberId: phoneId, appSecret: secret } as any },
   });
   clearWhatsAppConfigCache();

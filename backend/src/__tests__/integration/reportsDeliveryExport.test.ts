@@ -102,7 +102,7 @@ beforeAll(async () => {
   accountantToken = token(accountant, 'accountant');
   repToken = token(rep, 'sales_rep');
   kofiId = kofi.id;
-  if (!(await prismaBase.systemConfig.findFirst({ where: { tenantId } }))) await prismaBase.systemConfig.create({ data: { tenantId } });
+  if (!(await prismaBase.systemConfig.findFirst({ where: { tenantId } }))) await prismaBase.systemConfig.create({ data: { timeZone: 'Africa/Accra', tenantId } });
 
   // Two approved collections of Kofi (3 and 4 days to approve) and deposits: 68,600 verified in the range counts; pending, rejected and out-of-range do not (5,000 sits in the previous period).
   const orders = await prismaBase.order.findMany({ where: { tenantId, deliveryAgentId: kofiId, status: 'delivered' }, take: 2, orderBy: { id: 'asc' } });

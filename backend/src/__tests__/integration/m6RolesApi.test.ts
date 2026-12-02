@@ -477,7 +477,7 @@ describe('every new staff user gets their position role (T02 carry-forward)', ()
   it('a user that fails to save leaves no assignment; an unseeded tenant still creates the user', async () => {
     const dup = await api.post(ownerA, '/api/staff/invite', { email: pair.a.users.admin.email, name: 'D Up', role: 'sales_rep' });
     expect(dup.status).toBe(409);
-    const bare = await prismaBase.tenant.create({ data: { name: `Bare ${SUFFIX}`, slug: `m6roles-bare-${SUFFIX}` } });
+    const bare = await prismaBase.tenant.create({ data: { currency: 'GHS', name: `Bare ${SUFFIX}`, slug: `m6roles-bare-${SUFFIX}` } });
     extraTenants.push(bare.id);
     const bareOwner = await superAdminToken(bare.id, `bare-${SUFFIX}`);
     const res = await api.post(bareOwner, '/api/staff/invite', { email: mailOf('bare'), name: 'No Roles', role: 'sales_rep' });
@@ -597,7 +597,7 @@ describe('rank checks on assign and unassign (security review)', () => {
 describe('the Owner role at signup', () => {
   it('seedTenantDefaults(tenantId, ownerUserId) gives the Owner role once, and throws when it cannot', async () => {
     const { seedTenantDefaults } = await import('../../services/tenantDefaultsService');
-    const tenant = await prismaBase.tenant.create({ data: { name: `Seed owner ${SUFFIX}`, slug: `m6roles-seed-${SUFFIX}` } });
+    const tenant = await prismaBase.tenant.create({ data: { currency: 'GHS', name: `Seed owner ${SUFFIX}`, slug: `m6roles-seed-${SUFFIX}` } });
     extraTenants.push(tenant.id);
     const owner = await prismaBase.user.create({ data: { email: mailOf('seedowner'), password: 'x', firstName: 'S', lastName: 'O', role: 'super_admin', tenantId: tenant.id } });
     await seedTenantDefaults(tenant.id, owner.id);

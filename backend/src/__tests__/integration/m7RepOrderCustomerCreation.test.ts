@@ -135,7 +135,7 @@ beforeAll(async () => {
 
   // Checkout form and packages: active and archived
   const form = await prismaBase.checkoutForm.create({
-    data: {
+    data: { currency: 'GHS',
       name: `Form ${SUFFIX}`,
       slug: `form-${SUFFIX}`,
       fields: [],
@@ -158,7 +158,7 @@ beforeAll(async () => {
   formPackageId = pkg.id;
 
   const archivedForm = await prismaBase.checkoutForm.create({
-    data: {
+    data: { currency: 'GHS',
       name: `Archived Form ${SUFFIX}`,
       slug: `archived-form-${SUFFIX}`,
       fields: [],

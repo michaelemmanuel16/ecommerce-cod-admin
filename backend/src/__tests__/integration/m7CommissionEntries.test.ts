@@ -484,7 +484,7 @@ describe('M7-T02: Commission entry creation and delivery lifecycle', () => {
     // 2. Store features.rewards = { baseCommission: '5.00', upsellPercent: '12.50' } on systemConfig
     await prismaBase.systemConfig.upsert({
       where: { tenantId },
-      create: {
+      create: { timeZone: 'Africa/Accra',
         tenantId,
         features: {
           rewards: { baseCommission: '5.00', upsellPercent: '12.50' },

@@ -38,8 +38,8 @@ beforeAll(async () => {
   tokens.adminEmpty = await mkUser(emptyTenant, 'admin');
   tokens.repEmpty = await mkUser(emptyTenant, 'sales_rep');
   tokens.superBusy = await mkUser(busyTenant, 'super_admin');
-  await prismaBase.systemConfig.create({ data: { tenantId: emptyTenant, businessName: 'Empty' } });
-  await prismaBase.systemConfig.create({ data: { tenantId: busyTenant, businessName: 'Busy' } });
+  await prismaBase.systemConfig.create({ data: { timeZone: 'Africa/Accra', tenantId: emptyTenant, businessName: 'Empty' } });
+  await prismaBase.systemConfig.create({ data: { timeZone: 'Africa/Accra', tenantId: busyTenant, businessName: 'Busy' } });
 }, 30000);
 
 afterAll(async () => {

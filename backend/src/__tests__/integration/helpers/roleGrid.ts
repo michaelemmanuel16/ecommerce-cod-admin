@@ -16,7 +16,7 @@ export async function setRoleGrid(tenantId: string, userRole: UserRole, resource
     await prismaBase.systemConfig.upsert({
       where: { tenantId },
       update: { rolePermissions: resources ? { [userRole]: resources } : undefined },
-      create: { tenantId, rolePermissions: resources ? { [userRole]: resources } : undefined } as never,
+      create: { timeZone: 'Africa/Accra', tenantId, rolePermissions: resources ? { [userRole]: resources } : undefined } as never,
     });
   }
   clearPermissionsCache();

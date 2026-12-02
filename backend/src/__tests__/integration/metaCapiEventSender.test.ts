@@ -64,7 +64,7 @@ beforeAll(async () => {
   })).id;
   const mkForm = async (slug: string, pixel: string, token: string, extra: Record<string, unknown> = {}) =>
     (await prismaBase.checkoutForm.create({
-      data: { name: slug, slug: `${slug}-${SUFFIX}`, productId, fields: [], styling: {}, regions: [], pixelConfig: { facebookPixelId: pixel }, metaCapiAccessToken: token, tenantId, ...extra } as any,
+      data: { currency: 'GHS', name: slug, slug: `${slug}-${SUFFIX}`, productId, fields: [], styling: {}, regions: [], pixelConfig: { facebookPixelId: pixel }, metaCapiAccessToken: token, tenantId, ...extra } as any,
     })).id;
   formA = await mkForm('capi-a', '111111111', TOKEN_A);
   formB = await mkForm('capi-b', '222222222', TOKEN_B);
@@ -162,7 +162,7 @@ describe('sendPendingCapiEvents (real DB, mocked Meta)', () => {
     const none = await mkRow({ form: null });
     const noToken = await (async () => {
       const f = await prismaBase.checkoutForm.create({
-        data: { name: 'no token', slug: `capi-nt-${SUFFIX}`, productId, fields: [], styling: {}, regions: [], pixelConfig: { facebookPixelId: '333' }, tenantId } as any,
+        data: { currency: 'GHS', name: 'no token', slug: `capi-nt-${SUFFIX}`, productId, fields: [], styling: {}, regions: [], pixelConfig: { facebookPixelId: '333' }, tenantId } as any,
       });
       return mkRow({ form: f.id });
     })();

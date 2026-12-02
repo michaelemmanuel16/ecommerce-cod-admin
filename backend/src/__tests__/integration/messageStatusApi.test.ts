@@ -77,7 +77,7 @@ beforeAll(async () => {
   });
   orderId = order.id;
   await prismaBase.systemConfig.create({
-    data: { tenantId: tenantA, whatsappProvider: { isEnabled: true, accessToken: 'tok', phoneNumberId: phoneId, appSecret: secret } as any },
+    data: { timeZone: 'Africa/Accra', tenantId: tenantA, whatsappProvider: { isEnabled: true, accessToken: 'tok', phoneNumberId: phoneId, appSecret: secret } as any },
   });
 });
 

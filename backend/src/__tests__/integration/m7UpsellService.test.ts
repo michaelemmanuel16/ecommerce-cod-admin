@@ -76,7 +76,7 @@ async function setupTenant(label: string) {
   productId = product.id;
 
   const form = await prismaBase.checkoutForm.create({
-    data: {
+    data: { currency: 'GHS',
       name: 'Magic Set Form',
       slug: `magic-set-${SUFFIX}`,
       productId,
@@ -106,7 +106,7 @@ async function setupTenant(label: string) {
   pkg3Id = p3.id;
 
   const archivedForm = await prismaBase.checkoutForm.create({
-    data: {
+    data: { currency: 'GHS',
       name: 'Archived Set Form',
       slug: `archived-set-${SUFFIX}`,
       productId,
@@ -512,7 +512,7 @@ describe('M7-T04: Upsell service rules', () => {
       data: { name: 'Other Cream', sku: `OC-${SUFFIX}`, category: 'Health', price: 900, cogs: 100, stockQuantity: 50, tenantId },
     });
     const otherForm = await prismaBase.checkoutForm.create({
-      data: { name: 'Other Form', slug: `other-${SUFFIX}`, productId: other.id, fields: {}, styling: {}, regions: {}, tenantId },
+      data: { currency: 'GHS', name: 'Other Form', slug: `other-${SUFFIX}`, productId: other.id, fields: {}, styling: {}, regions: {}, tenantId },
     });
     const otherPkg = await prismaBase.formPackage.create({
       data: { formId: otherForm.id, name: 'Big Pack', price: 2000, quantity: 5, sortOrder: 1 },

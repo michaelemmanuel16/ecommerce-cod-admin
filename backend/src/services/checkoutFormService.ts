@@ -8,6 +8,7 @@ import { townsForForm } from './locationService';
 import { isUpsellAvailable, productInStock } from '../utils/checkoutFormRules';
 import { isStorageUrl } from '../config/r2';
 import { getTenantId } from '../utils/tenantContext';
+import { currencyOfTenant } from '../utils/currency';
 import { supportWhatsappForTenant } from './tenantLookupService';
 import { getAvailableMany } from './stockService';
 import { trackingEnabled } from '../utils/trackingEnabled';
@@ -236,6 +237,7 @@ export class CheckoutFormService {
           fields: data.fields,
           styling: data.styling,
           country: data.country || '',
+          currency: await currencyOfTenant(getTenantId()),
           regions: data.regions,
                     packages: {
             create: data.packages.map((pkg) => ({

@@ -59,7 +59,7 @@ export async function saveStore(tenantId: string, input: StoreInput) {
   await prisma.systemConfig.upsert({
     where: { tenantId },
     update: withZone,
-    create: { ...withZone, tenantId },
+    create: { timeZone: 'UTC', ...withZone, tenantId },
   });
   await refreshStoreSettings(tenantId);
   return tenant;

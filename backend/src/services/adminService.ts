@@ -162,6 +162,7 @@ export const adminService = {
         data: {
           businessName: tenantDefaults.businessName || null,
           rolePermissions: this.getDefaultPermissions(),
+          timeZone: 'UTC',
           tenantId: tenantId ?? null,
         },
       });

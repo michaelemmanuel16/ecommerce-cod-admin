@@ -66,7 +66,7 @@ describe('CheckoutForm design backfill migration', () => {
 
   const seed = async (slug: string, styling: object): Promise<number> => {
     const form = await prisma.checkoutForm.create({
-      data: {
+      data: { currency: 'GHS',
         name: slug,
         slug,
         productId,

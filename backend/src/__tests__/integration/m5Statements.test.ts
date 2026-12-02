@@ -108,7 +108,7 @@ describe('GET /api/financial/monthly-pl', () => {
   });
 
   it('the owner can edit the note (periodNotes)', async () => {
-    await prismaBase.systemConfig.create({ data: { tenantId: a, periodNotes: { '2026-08': 'Edited note' } } });
+    await prismaBase.systemConfig.create({ data: { timeZone: 'Africa/Accra', tenantId: a, periodNotes: { '2026-08': 'Edited note' } } });
     const [aug, sep] = (await pl(ownerA)).body.columns;
     expect(aug.note).toBe('Edited note');
     expect(sep.note).toBe('Booked with the older cost per set. Not restated.');

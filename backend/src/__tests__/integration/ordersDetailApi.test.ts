@@ -155,7 +155,7 @@ describe('GET /api/orders/:id', () => {
 
   it('source line: checkout form name, manual, import, webhook', async () => {
     const form = await prismaBase.checkoutForm.create({
-      data: { name: 'Magic Groove copybook set', slug: `od-form-${SUFFIX}`, productId, fields: [], styling: {}, regions: [], tenantId },
+      data: { currency: 'GHS', name: 'Magic Groove copybook set', slug: `od-form-${SUFFIX}`, productId, fields: [], styling: {}, regions: [], tenantId },
     });
     const viaForm = await mkOrder('pending_confirmation', { source: 'checkout_form' });
     await prismaBase.formSubmission.create({

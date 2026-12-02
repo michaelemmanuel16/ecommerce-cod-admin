@@ -19,7 +19,7 @@ beforeAll(async () => {
   tenantA = (await createTenant('Perm A')).id;
   tenantB = (await createTenant('Perm B')).id;
   // Tenant A: a sales_rep who may do nothing with orders.
-  await prismaBase.systemConfig.create({ data: { tenantId: tenantA, rolePermissions: { sales_rep: { orders: [] } } as any } });
+  await prismaBase.systemConfig.create({ data: { timeZone: 'Africa/Accra', tenantId: tenantA, rolePermissions: { sales_rep: { orders: [] } } as any } });
 });
 
 beforeEach(() => clearPermissionsCache());
