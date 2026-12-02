@@ -4,20 +4,24 @@
  */
 
 import React, { useState } from 'react';
-import { startOfMonth } from 'date-fns';
+import { format, startOfMonth } from 'date-fns';
 import { useAuthStore } from '../stores/authStore';
 import { dashboardConfigs } from '../config/dashboards';
 import { DashboardLayout } from '../components/dashboard/DashboardLayout';
 import { useDashboardData } from '../hooks/useDashboardData';
+import type { DateRangePreset } from '../config/types/dashboard';
+import { useV2Page } from '../components/shell/useV2Page';
+import { EmptyState } from '../components/ui-v2';
 
 export interface DateRangeFilter {
-  preset?: string;
+  preset?: DateRangePreset;
   startDate?: string;
   endDate?: string;
 }
 
 export const DynamicDashboard: React.FC = () => {
   const { user } = useAuthStore();
+  useV2Page();
 
   // Get config based on user role
   const config = dashboardConfigs[user?.role || 'admin'];
@@ -27,8 +31,8 @@ export const DynamicDashboard: React.FC = () => {
     const now = new Date();
     return {
       preset: 'this_month',
-      startDate: startOfMonth(now).toISOString(),
-      endDate: now.toISOString(),
+      startDate: format(startOfMonth(now), 'yyyy-MM-dd'),
+      endDate: format(now, 'yyyy-MM-dd'),
     };
   });
 
@@ -38,21 +42,17 @@ export const DynamicDashboard: React.FC = () => {
   // Handle no config found
   if (!config) {
     return (
-      <div className="flex items-center justify-center min-h-screen">
-        <div className="text-center">
-          <h2 className="text-2xl font-bold text-gray-900 mb-2">
-            Dashboard Not Available
-          </h2>
-          <p className="text-gray-600">
-            No dashboard configuration found for role: {user?.role || 'unknown'}
-          </p>
-        </div>
+      <div className="card">
+        <EmptyState
+          title="Dashboard not available"
+          text={`No dashboard configuration found for role: ${user?.role || 'unknown'}`}
+        />
       </div>
     );
   }
 
   return (
-    <div className="relative">
+    <div>
       <DashboardLayout
         config={config}
         data={data}

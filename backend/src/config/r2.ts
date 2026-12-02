@@ -12,6 +12,32 @@ const bucket = process.env.R2_BUCKET;
 // Public base URL that serves the bucket (e.g. https://img.codadminpro.com).
 const publicUrl = process.env.R2_PUBLIC_URL;
 
+/**
+ * Host of the public image storage (from R2_PUBLIC_URL), or null when storage is not configured. The checkout
+ * product banner must be on this host (F-418). Read from the environment on each call so a test can set it.
+ */
+export const storageHost = (): string | null => {
+  const base = process.env.R2_PUBLIC_URL;
+  if (!base) return null;
+  try {
+    return new URL(base).host.toLowerCase();
+  } catch {
+    return null;
+  }
+};
+
+/** True when `value` is an https address on our image storage host. False while storage is not configured. */
+export const isStorageUrl = (value: unknown): boolean => {
+  const host = storageHost();
+  if (!host || typeof value !== 'string') return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && url.host.toLowerCase() === host;
+  } catch {
+    return false;
+  }
+};
+
 export const isR2Configured = (): boolean =>
   Boolean(accountId && accessKeyId && secretAccessKey && bucket && publicUrl);
 
@@ -35,12 +61,19 @@ export const sanitizeFilename = (filename: string): string => {
     .replace(/^-|-$/g, '');
 };
 
-// Build a unique, tenant-scoped object key: products/<tenant>/<name>-<suffix>.<ext>
-export const buildImageKey = (originalName: string, tenantId?: string | null): string => {
+/** Folders an upload can ask for besides product images (field `kind` of POST /api/upload). */
+export const UPLOAD_KINDS = ['proofs', 'deposits', 'receipts'] as const;
+export type UploadKind = (typeof UPLOAD_KINDS)[number];
+export const uploadKindOf = (value: unknown): UploadKind | undefined =>
+  UPLOAD_KINDS.find((k) => k === value);
+
+// Build a unique, tenant-scoped object key: <folder>/<tenant>/<name>-<suffix>.<ext> (folder is products unless a kind is given)
+export const buildImageKey = (originalName: string, tenantId?: string | null, kind?: UploadKind): string => {
   const ext = path.extname(originalName);
   const suffix = `${Date.now()}-${Math.round(Math.random() * 1e9)}`;
   const name = sanitizeFilename(originalName) || 'image';
-  const prefix = tenantId ? `products/${tenantId}` : 'products/shared';
+  const folder = kind ?? 'products';
+  const prefix = tenantId ? `${folder}/${tenantId}` : `${folder}/shared`;
   return `${prefix}/${name}-${suffix}${ext}`;
 };
 

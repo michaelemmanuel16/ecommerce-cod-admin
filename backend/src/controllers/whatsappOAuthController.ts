@@ -1,7 +1,6 @@
 import { Response } from 'express';
 import { AuthRequest } from '../types';
 import logger from '../utils/logger';
-import { generateApiKey } from '../utils/crypto';
 import {
   generateAuthUrl,
   exchangeCodeForToken,
@@ -19,23 +18,12 @@ import { adminService } from '../services/adminService';
 import { clearWhatsAppConfigCache } from '../services/whatsappService';
 import { encryptProviderSecrets, decryptProviderSecrets } from '../utils/providerCrypto';
 import prisma from '../utils/prisma';
+import { getTenantId } from '../utils/tenantContext';
+import { sweepOAuthState } from '../utils/oauthState';
+import { whatsappOAuthStore } from '../utils/whatsappOAuthState';
 
-// In-memory CSRF state store (state → { userId, expiresAt })
-const csrfStateStore = new Map<string, { userId: number; expiresAt: number }>();
-const CSRF_TTL_MS = 10 * 60 * 1000; // 10 minutes
-const MAX_CSRF_ENTRIES = 100;
-
-// In-memory pending OAuth data store (userId → { token, phones, expiresAt })
-interface PendingOAuthData {
-  accessToken: string;
-  expiresAt: number;
-  oauthTokenExpiry: string;
-  oauthUserId: string;
-  phones: WABAPhoneNumber[];
-}
-const pendingOAuthStore = new Map<number, PendingOAuthData>();
-const PENDING_TTL_MS = 5 * 60 * 1000; // 5 minutes
-const MAX_PENDING_ENTRIES = 50;
+/** Where a login that lost its state starts again (M9-T27). */
+const startAgainUrl = (frontendUrl: string) => `${frontendUrl}/connections?error=start_again`;
 
 // Cleanup expired entries periodically
 let cleanupIntervalId: ReturnType<typeof setInterval> | null = null;
@@ -43,13 +31,7 @@ let cleanupIntervalId: ReturnType<typeof setInterval> | null = null;
 export function startCleanupInterval(): void {
   if (cleanupIntervalId) return;
   cleanupIntervalId = setInterval(() => {
-    const now = Date.now();
-    for (const [key, val] of csrfStateStore) {
-      if (val.expiresAt < now) csrfStateStore.delete(key);
-    }
-    for (const [key, val] of pendingOAuthStore) {
-      if (val.expiresAt < now) pendingOAuthStore.delete(key);
-    }
+    sweepOAuthState(); // the Meta Ads login state; the WhatsApp state expires in Redis
   }, 60_000);
 }
 
@@ -67,7 +49,7 @@ if (process.env.NODE_ENV !== 'test') {
 
 /**
  * POST /api/whatsapp/oauth/initiate
- * Generate Meta OAuth URL with CSRF state. super_admin only.
+ * Generate Meta OAuth URL with CSRF state. owner and admin only.
  */
 export async function initiateOAuth(req: AuthRequest, res: Response): Promise<void> {
   try {
@@ -77,18 +59,12 @@ export async function initiateOAuth(req: AuthRequest, res: Response): Promise<vo
     }
 
     const userId = req.user!.id;
-    const state = generateApiKey();
-
-    // Evict oldest entries if store is full
-    if (csrfStateStore.size >= MAX_CSRF_ENTRIES) {
-      const oldestKey = csrfStateStore.keys().next().value;
-      if (oldestKey) csrfStateStore.delete(oldestKey);
+    const tenantId = getTenantId();
+    if (!tenantId) {
+      res.status(400).json({ error: 'A store is required' });
+      return;
     }
-
-    csrfStateStore.set(state, {
-      userId,
-      expiresAt: Date.now() + CSRF_TTL_MS,
-    });
+    const state = await whatsappOAuthStore().createState(tenantId, userId);
 
     const redirectUri = getRedirectUri();
     const authUrl = generateAuthUrl(redirectUri, state);
@@ -116,26 +92,25 @@ export async function handleOAuthCallback(req: AuthRequest, res: Response): Prom
     if (oauthError) {
       logger.warn('OAuth callback received error from Meta');
       const msg = (error_description || oauthError).substring(0, 200);
-      res.redirect(`${frontendUrl}/settings?oauth=error&message=${encodeURIComponent(msg)}`);
+      res.redirect(`${frontendUrl}/connections?oauth=error&message=${encodeURIComponent(msg)}`);
       return;
     }
 
     if (!code || !state) {
-      res.redirect(`${frontendUrl}/settings?oauth=error&message=${encodeURIComponent('Missing code or state')}`);
+      res.redirect(`${frontendUrl}/connections?oauth=error&message=${encodeURIComponent('Missing code or state')}`);
       return;
     }
 
-    // Consume CSRF state immediately to prevent replay attacks
-    const storedState = csrfStateStore.get(state);
-    csrfStateStore.delete(state);
+    // Consume CSRF state immediately to prevent replay attacks. It lives in Redis, so a restart in between does not lose it.
+    const storedState = await whatsappOAuthStore().consumeState(state);
 
-    if (!storedState || storedState.expiresAt < Date.now()) {
+    if (!storedState) {
       logger.warn('OAuth callback: invalid or expired CSRF state');
-      res.redirect(`${frontendUrl}/settings?oauth=error&message=${encodeURIComponent('Invalid or expired state. Please try again.')}`);
+      res.redirect(startAgainUrl(frontendUrl));
       return;
     }
 
-    const userId = storedState.userId;
+    const { userId, tenantId } = storedState;
 
     // Exchange code for short-lived token
     const redirectUri = getRedirectUri();
@@ -148,40 +123,31 @@ export async function handleOAuthCallback(req: AuthRequest, res: Response): Prom
     const metaUserId = await fetchUserIdFromToken(longToken);
     const phones = await fetchWABAPhoneNumbers(metaUserId, longToken);
 
-    // Evict oldest entries if store is full
-    if (pendingOAuthStore.size >= MAX_PENDING_ENTRIES) {
-      const oldestKey = pendingOAuthStore.keys().next().value;
-      if (oldestKey) pendingOAuthStore.delete(oldestKey);
-    }
-
-    // Store pending data
-    pendingOAuthStore.set(userId, {
+    // Store the pending login (10 minutes, in Redis, the token encrypted)
+    await whatsappOAuthStore().savePending(tenantId, userId, {
       accessToken: longToken,
-      expiresAt: Date.now() + PENDING_TTL_MS,
       oauthTokenExpiry: tokenExpiry || tokenFallbackExpiry(),
       oauthUserId: metaUserId,
       phones,
     });
 
     logger.info('WhatsApp OAuth callback successful', { userId, phoneCount: phones.length });
-    res.redirect(`${frontendUrl}/settings?oauth=success`);
+    res.redirect(`${frontendUrl}/connections?oauth=success`);
   } catch (error: any) {
     logger.error('WhatsApp OAuth callback failed', { error: error.message });
-    res.redirect(`${frontendUrl}/settings?oauth=error&message=${encodeURIComponent('OAuth failed. Please try again.')}`);
+    res.redirect(`${frontendUrl}/connections?oauth=error&message=${encodeURIComponent('OAuth failed. Please try again.')}`);
   }
 }
 
 /**
  * GET /api/whatsapp/oauth/phones
- * Fetch pending phone numbers after OAuth callback. super_admin only.
+ * Fetch pending phone numbers after OAuth callback. owner and admin only.
  */
 export async function getPhoneNumbers(req: AuthRequest, res: Response): Promise<void> {
   try {
-    const userId = req.user!.id;
-    const pending = pendingOAuthStore.get(userId);
+    const pending = await whatsappOAuthStore().getPending(getTenantId() ?? '', req.user!.id);
 
-    if (!pending || pending.expiresAt < Date.now()) {
-      pendingOAuthStore.delete(userId);
+    if (!pending) {
       res.status(404).json({ error: 'No pending OAuth session. Please initiate OAuth again.' });
       return;
     }
@@ -195,16 +161,16 @@ export async function getPhoneNumbers(req: AuthRequest, res: Response): Promise<
 
 /**
  * POST /api/whatsapp/oauth/select
- * Finalize phone number selection and persist OAuth config. super_admin only.
+ * Finalize phone number selection and persist OAuth config. owner and admin only.
  * Body: { phoneNumberId, displayPhone, verifiedName, wabaId? }
  */
 export async function selectPhoneNumber(req: AuthRequest, res: Response): Promise<void> {
   try {
     const userId = req.user!.id;
-    const pending = pendingOAuthStore.get(userId);
+    const loginTenantId = getTenantId() ?? '';
+    const pending = await whatsappOAuthStore().getPending(loginTenantId, userId);
 
-    if (!pending || pending.expiresAt < Date.now()) {
-      pendingOAuthStore.delete(userId);
+    if (!pending) {
       res.status(404).json({ error: 'No pending OAuth session. Please initiate OAuth again.' });
       return;
     }
@@ -216,7 +182,7 @@ export async function selectPhoneNumber(req: AuthRequest, res: Response): Promis
     }
 
     // Verify selected phone is in the pending list
-    const selectedPhone = pending.phones.find(p => p.id === phoneNumberId);
+    const selectedPhone = (pending.phones as WABAPhoneNumber[]).find(p => p.id === phoneNumberId);
     if (!selectedPhone) {
       res.status(400).json({ error: 'Selected phone number not found in authorized accounts' });
       return;
@@ -231,6 +197,9 @@ export async function selectPhoneNumber(req: AuthRequest, res: Response): Promis
 
     const existingProvider = (config.whatsappProvider as any) || {};
 
+    // The WABA of the picked phone (carried in the pending list); the body value and the old config are fallbacks
+    const effectiveWabaId = selectedPhone.wabaId || wabaId || existingProvider.wabaId;
+
     // Build new provider config — OAuth writes accessToken directly
     const newProvider = {
       ...existingProvider,
@@ -238,7 +207,7 @@ export async function selectPhoneNumber(req: AuthRequest, res: Response): Promis
       phoneNumberId,
       isEnabled: true,
       authMode: 'oauth' as const,
-      wabaId: wabaId || existingProvider.wabaId,
+      wabaId: effectiveWabaId,
       oauthTokenExpiry: pending.oauthTokenExpiry,
       oauthConnectedAt: new Date().toISOString(),
       oauthVerifiedName: selectedPhone.verified_name,
@@ -254,10 +223,9 @@ export async function selectPhoneNumber(req: AuthRequest, res: Response): Promis
     });
 
     clearWhatsAppConfigCache();
-    pendingOAuthStore.delete(userId);
+    await whatsappOAuthStore().deletePending(loginTenantId, userId);
 
     // Subscribe WABA to this app so Meta sends webhook events (delivery receipts)
-    const effectiveWabaId = wabaId || existingProvider.wabaId;
     if (effectiveWabaId) {
       const subscribed = await subscribeWABAToApp(effectiveWabaId, pending.accessToken);
       if (!subscribed) {
@@ -291,7 +259,7 @@ export async function selectPhoneNumber(req: AuthRequest, res: Response): Promis
 
 /**
  * DELETE /api/whatsapp/oauth/disconnect
- * Clear OAuth fields, revert to manual mode. super_admin only.
+ * Clear OAuth fields, revert to manual mode. owner and admin only.
  */
 export async function disconnectOAuth(req: AuthRequest, res: Response): Promise<void> {
   try {

@@ -1,0 +1,8 @@
+{
+  "banned": ["airtime", "delivery rate", "6,400", "agent pay", "agent fee", "pay per delivery", "pay-per-delivery"],
+  "allow": [
+    { "file": "frontend/src/config/dashboards/deliveryAgentConfig.ts", "match": "your delivery rate per completed delivery", "reason": "the agent pay amount per delivery (User.deliveryRate column), not a KPI" },
+    { "file": "backend/src/services/analyticsService.ts", "match": "Calculate on-time delivery rate", "reason": "code comment for the agent on-time rate (left on the old definition, D41)" },
+    { "file": "backend/src/services/kpi/rates.ts", "match": "Never \"delivery rate\"", "reason": "code comment that quotes the retired name to forbid it" }
+  ]
+}

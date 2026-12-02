@@ -1,66 +1,88 @@
 import { Prisma } from '@prisma/client';
 import { AsyncLocalStorage } from 'async_hooks';
-import { getTenantId } from './tenantContext';
+import { AppError } from '../middleware/errorHandler';
+import { isReservedSystemEmail } from './systemEmail';
+import { getTenantId, isUnscoped, TenantContextMissing } from './tenantContext';
 
 // Models that carry a tenantId column and need automatic scoping
 // Must match EXACTLY the PascalCase model names in prisma/schema.prisma
-const TENANT_SCOPED_MODELS = new Set([
+export const TENANT_SCOPED_MODELS = new Set([
   'User', 'Customer', 'Product', 'Order', 'Delivery',
   'Transaction', 'Expense', 'Account', 'JournalEntry', 'AccountTransaction',
   'Workflow', 'WorkflowExecution', 'WebhookConfig', 'Notification',
   'CheckoutForm', 'InventoryShipment', 'InventoryTransfer',
   'AgentBalance', 'AgentStock', 'MessageLog', 'SystemConfig',
   'McpApiKey', 'EmailTemplate', 'EmailCampaign',
+  'AgentCollection', 'AgentDeposit', 'Payout', 'Call',
+  'OrderHistory', 'AuditLog', 'WebhookLog', 'SmsTemplate', 'DownloadToken',
+  'FormSubmission', 'product_cost_entries', 'PendingCheckout', 'WebhookEvent',
+  'Target', 'Finding', 'FeeRule', 'FxRate', 'Role', 'RoleAssignment',
+  'UserSession', 'PaymentConnection',
+  'StockLocation', 'StockLevel', 'StockCount', 'StockCountLine', 'DeliveryPartnerProfile', 'DeliveryAttempt',
+  'PartnerSettlement', 'PartnerSettlementLine', 'CommissionEntry',
+  'RewardTier', 'BadgeAward', 'AssignmentCursor',
+  'UpsellLine', 'ConfirmToken',
+  'MetaAdAccount', 'MetaSpendDay', 'MetaCampaignMapping',
+  // M8b
+  'MetaCapiEvent', 'MetaAdSpendDay',
+  // M9. PendingMessageEvent is deliberately absent: it is a system holding table with no tenantId.
+  'MessageEvent', 'Conversation', 'MessageTemplate', 'OptOutEvent',
+  'Reminder', 'Thread', 'Comment', 'ThreadRead',
+  'NotificationPreference', 'RoleNotificationDefault',
+  'WorkflowTriggerOutbox', 'ConnectionEvent',
+  // M12
+  'AiAction',
 ]);
 
 /**
+ * Resolve the tenant for a query on a scoped model. Returns the tenantId to
+ * inject, or null inside withoutTenant() (query runs unscoped). Throws
+ * TenantContextMissing when there is no tenant context at all (fail-closed).
+ */
+function requireTenant(model: string, operation: string): string | null {
+  const tenantId = getTenantId();
+  if (tenantId) return tenantId;
+  if (isUnscoped()) return null;
+  throw new TenantContextMissing(model, operation);
+}
+
+function scopeWhere(operation: string) {
+  return async ({ model, args, query }: { model: string; args: any; query: (a: any) => Promise<any> }) => {
+    if (TENANT_SCOPED_MODELS.has(model)) {
+      const tenantId = requireTenant(model, operation);
+      if (tenantId) {
+        args.where = { ...args.where, tenantId };
+      }
+    }
+    return query(args);
+  };
+}
+
+/**
  * Auto-injects tenantId into Prisma queries for all tenant-scoped models.
- * Reads tenantId from AsyncLocalStorage (set by tenantMiddleware).
- * When no tenantId is in context (e.g. public routes, seeds), passes through unchanged.
+ * Reads tenantId from AsyncLocalStorage (set by auth middleware, queues, public routes).
+ * Fail-closed: with no tenant context a scoped-model query throws TenantContextMissing.
+ * Use withoutTenant(reason, fn) for the few paths that must run across tenants.
  */
 export const tenantIsolationExtension = Prisma.defineExtension({
   name: 'tenantIsolation',
   query: {
     $allModels: {
-      async findMany({ model, args, query }) {
-        if (TENANT_SCOPED_MODELS.has(model)) {
-          const tenantId = getTenantId();
-          if (tenantId) {
-            args.where = { ...args.where, tenantId } as any;
-          }
-        }
-        return query(args);
-      },
-      async findFirst({ model, args, query }) {
-        if (TENANT_SCOPED_MODELS.has(model)) {
-          const tenantId = getTenantId();
-          if (tenantId) {
-            args.where = { ...args.where, tenantId } as any;
-          }
-        }
-        return query(args);
-      },
-      async findUnique({ model, args, query }) {
-        if (TENANT_SCOPED_MODELS.has(model)) {
-          const tenantId = getTenantId();
-          if (tenantId) {
-            args.where = { ...args.where, tenantId } as any;
-          }
-        }
-        return query(args);
-      },
-      async count({ model, args, query }) {
-        if (TENANT_SCOPED_MODELS.has(model)) {
-          const tenantId = getTenantId();
-          if (tenantId) {
-            args.where = { ...args.where, tenantId } as any;
-          }
-        }
-        return query(args);
-      },
+      findMany: scopeWhere('findMany'),
+      findFirst: scopeWhere('findFirst'),
+      findFirstOrThrow: scopeWhere('findFirstOrThrow'),
+      findUnique: scopeWhere('findUnique'),
+      findUniqueOrThrow: scopeWhere('findUniqueOrThrow'),
+      count: scopeWhere('count'),
+      update: scopeWhere('update'),
+      updateMany: scopeWhere('updateMany'),
+      aggregate: scopeWhere('aggregate'),
+      groupBy: scopeWhere('groupBy'),
+      delete: scopeWhere('delete'),
+      deleteMany: scopeWhere('deleteMany'),
       async create({ model, args, query }) {
         if (TENANT_SCOPED_MODELS.has(model)) {
-          const tenantId = getTenantId();
+          const tenantId = requireTenant(model, 'create');
           if (tenantId) {
             args.data = { ...args.data, tenantId } as any;
           }
@@ -69,7 +91,7 @@ export const tenantIsolationExtension = Prisma.defineExtension({
       },
       async createMany({ model, args, query }) {
         if (TENANT_SCOPED_MODELS.has(model)) {
-          const tenantId = getTenantId();
+          const tenantId = requireTenant(model, 'createMany');
           if (tenantId) {
             const data = args.data as any;
             if (Array.isArray(data)) {
@@ -81,27 +103,9 @@ export const tenantIsolationExtension = Prisma.defineExtension({
         }
         return query(args);
       },
-      async update({ model, args, query }) {
-        if (TENANT_SCOPED_MODELS.has(model)) {
-          const tenantId = getTenantId();
-          if (tenantId) {
-            args.where = { ...args.where, tenantId } as any;
-          }
-        }
-        return query(args);
-      },
-      async updateMany({ model, args, query }) {
-        if (TENANT_SCOPED_MODELS.has(model)) {
-          const tenantId = getTenantId();
-          if (tenantId) {
-            args.where = { ...args.where, tenantId } as any;
-          }
-        }
-        return query(args);
-      },
       async upsert({ model, args, query }) {
         if (TENANT_SCOPED_MODELS.has(model)) {
-          const tenantId = getTenantId();
+          const tenantId = requireTenant(model, 'upsert');
           if (tenantId) {
             args.where = { ...args.where, tenantId } as any;
             args.create = { ...args.create, tenantId } as any;
@@ -110,42 +114,42 @@ export const tenantIsolationExtension = Prisma.defineExtension({
         }
         return query(args);
       },
-      async aggregate({ model, args, query }) {
-        if (TENANT_SCOPED_MODELS.has(model)) {
-          const tenantId = getTenantId();
-          if (tenantId) {
-            args.where = { ...args.where, tenantId } as any;
-          }
-        }
-        return query(args);
-      },
-      async groupBy({ model, args, query }) {
-        if (TENANT_SCOPED_MODELS.has(model)) {
-          const tenantId = getTenantId();
-          if (tenantId) {
-            args.where = { ...args.where, tenantId } as any;
-          }
-        }
-        return query(args);
-      },
-      async delete({ model, args, query }) {
-        if (TENANT_SCOPED_MODELS.has(model)) {
-          const tenantId = getTenantId();
-          if (tenantId) {
-            args.where = { ...args.where, tenantId } as any;
-          }
-        }
-        return query(args);
-      },
-      async deleteMany({ model, args, query }) {
-        if (TENANT_SCOPED_MODELS.has(model)) {
-          const tenantId = getTenantId();
-          if (tenantId) {
-            args.where = { ...args.where, tenantId } as any;
-          }
-        }
-        return query(args);
-      },
+    },
+  },
+});
+
+// A written scalar may be a plain value or a Prisma `{ set: value }` update.
+const written = (v: any) => (v && typeof v === 'object' && 'set' in v ? v.set : v);
+
+/**
+ * The reserved system email domain belongs to kind = system users only. A normal user on
+ * `system+<tenant>@...` would block ensureSystemUser (email is unique) and break GL postings.
+ * On update, `kind` is not in data for normal edits, so a reserved email is refused outright.
+ */
+function guardReservedEmail(row: any, operation: string) {
+  const email = written(row?.email);
+  if (email === undefined || !isReservedSystemEmail(email)) return;
+  const isCreate = operation === 'create' || operation === 'createMany';
+  if (written(row?.kind) === 'system' && isCreate) return;
+  throw new AppError('This email address is reserved for system use', 400, 'RESERVED_EMAIL');
+}
+
+const guardUser = (operation: string, pick: (args: any) => any[]) =>
+  async ({ args, query }: { args: any; query: (a: any) => Promise<any> }) => {
+    pick(args).forEach((row) => guardReservedEmail(row, operation));
+    return query(args);
+  };
+
+/** Refuses the reserved system email on user writes unless a system user is being created. */
+export const reservedEmailExtension = Prisma.defineExtension({
+  name: 'reservedEmail',
+  query: {
+    user: {
+      create: guardUser('create', (a) => [a.data]),
+      createMany: guardUser('createMany', (a) => (Array.isArray(a.data) ? a.data : [a.data])),
+      update: guardUser('update', (a) => [a.data]),
+      updateMany: guardUser('updateMany', (a) => [a.data]),
+      upsert: guardUser('upsert', (a) => [a.create, { ...a.update, kind: undefined }]),
     },
   },
 });

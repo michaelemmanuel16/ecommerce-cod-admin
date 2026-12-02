@@ -7,6 +7,9 @@ export interface SystemConfig {
   businessEmail?: string;
   businessPhone?: string;
   businessAddress?: string;
+  supportWhatsapp?: string | null;
+  contactPerson?: string | null;
+  timeZone?: string;
   taxId?: string;
   currency: string;
   operatingHours?: {
@@ -17,12 +20,18 @@ export interface SystemConfig {
     accountSid?: string;
     authToken?: string;
     phoneNumber?: string;
+    senderId?: string;
+    isEnabled?: boolean;
   };
   emailProvider?: {
     provider: string;
     apiKey?: string;
     fromEmail?: string;
     fromName?: string;
+    smtpHost?: string;
+    smtpPort?: number;
+    smtpSecure?: boolean;
+    smtpUser?: string;
   };
   whatsappProvider?: {
     accessToken?: string;
@@ -57,43 +66,6 @@ export interface SystemConfig {
   updatedAt: string;
 }
 
-export interface AdminUser {
-  id: string;
-  email: string;
-  firstName: string;
-  lastName: string;
-  phoneNumber?: string;
-  role: string;
-  commissionAmount?: number;
-  deliveryRate?: number;
-  isActive: boolean;
-  isAvailable?: boolean;
-  lastLogin?: string;
-  createdAt: string;
-}
-
-export interface CreateUserData {
-  email: string;
-  password: string;
-  firstName: string;
-  lastName: string;
-  phoneNumber?: string;
-  role: string;
-  commissionAmount?: number;
-  deliveryRate?: number;
-}
-
-export interface UpdateUserData {
-  email?: string;
-  firstName?: string;
-  lastName?: string;
-  phoneNumber?: string;
-  role?: string;
-  commissionAmount?: number;
-  deliveryRate?: number;
-  isActive?: boolean;
-}
-
 /** Mirror of WABAPhoneNumber in backend/src/services/metaOAuthService.ts — keep in sync */
 export interface WABAPhoneNumber {
   id: string;
@@ -110,19 +82,18 @@ export const adminService = {
     return response.data;
   },
 
-  async getPublicConfig(): Promise<Pick<SystemConfig, 'businessName' | 'currency'>> {
+  async getPublicConfig(formSlug: string): Promise<Pick<SystemConfig, 'businessName' | 'currency'>> {
     // Use publicClient (no auth interceptor) since this endpoint doesn't require auth.
     // Using apiClient here caused iframe embedding to break: stale tokens triggered
     // 401 → redirect to /login → X-Frame-Options blocked the iframe.
-    const response = await publicClient.get('/api/admin/config');
+    // The backend needs the tenant: the form slug of the public page identifies it.
+    const response = await publicClient.get('/api/admin/config', { params: { form: formSlug } });
     return response.data;
   },
 
   // Same shape as getPublicConfig, but authenticated so the backend resolves the
-  // caller's tenant from the JWT and returns THEIR currency/business name. The
-  // public /config route is tenant-blind and falls back to the global USD row,
-  // which is why the dashboard showed "$" instead of the tenant's configured
-  // currency. Signed-in surfaces use this; token-less iframe/checkout keeps /config.
+  // caller's tenant from the JWT and returns THEIR currency/business name.
+  // Signed-in surfaces use this; the token-less public form page uses /config?form=<slug>.
   async getTenantConfig(): Promise<Pick<SystemConfig, 'businessName' | 'currency'>> {
     const response = await apiClient.get('/api/admin/config/me');
     return response.data;
@@ -143,56 +114,6 @@ export const adminService = {
   }> {
     const response = await apiClient.get('/api/whatsapp/status');
     return response.data;
-  },
-
-  // Role Permissions
-  async getRolePermissions(): Promise<any> {
-    const response = await apiClient.get('/api/admin/permissions');
-    return response.data;
-  },
-
-  async updateRolePermissions(permissions: any): Promise<any> {
-    const response = await apiClient.put('/api/admin/permissions', permissions);
-    return response.data;
-  },
-
-  // User Management
-  async getUsers(params?: {
-    page?: number;
-    limit?: number;
-    role?: string;
-    isActive?: boolean | 'all';
-  }): Promise<{
-    users: AdminUser[];
-    total: number;
-    page: number;
-    limit: number;
-    totalPages: number;
-  }> {
-    const response = await apiClient.get('/api/admin/users', { params });
-    return response.data;
-  },
-
-  async createUser(data: CreateUserData): Promise<AdminUser> {
-    const response = await apiClient.post('/api/admin/users', data);
-    return response.data;
-  },
-
-  async updateUser(userId: string, data: UpdateUserData): Promise<AdminUser> {
-    const response = await apiClient.put(`/api/admin/users/${userId}`, data);
-    return response.data;
-  },
-
-  async resetUserPassword(userId: string, password: string): Promise<void> {
-    await apiClient.post(`/api/admin/users/${userId}/reset-password`, { password });
-  },
-
-  async deleteUser(userId: string): Promise<void> {
-    await apiClient.delete(`/api/admin/users/${userId}`);
-  },
-
-  async permanentlyDeleteUser(userId: string): Promise<void> {
-    await apiClient.delete(`/api/admin/users/${userId}/permanent`);
   },
 
   // WhatsApp OAuth
@@ -225,4 +146,47 @@ export const adminService = {
     const response = await apiClient.get('/api/whatsapp/oauth/enabled');
     return response.data;
   },
+
+  // Operations Settings (M7-T21, F-1229)
+  async getOperationsSettings(): Promise<OperationsSettings> {
+    const response = await apiClient.get('/api/admin/settings/operations');
+    return response.data;
+  },
+
+  async updateOperationsSettings(data: UpdateOperationsSettingsData): Promise<OperationsSettings> {
+    const response = await apiClient.put('/api/admin/settings/operations', data);
+    return response.data;
+  },
 };
+
+export interface DayHours {
+  open: string;
+  close: string;
+  enabled: boolean;
+}
+
+export interface OperatingHoursConfig {
+  days?: Partial<Record<string, DayHours>>;
+  queueWaitAlertMinutes?: number;
+  firstCallTargetMinutes?: number;
+  defaultDaysToPay?: number;
+  lowStockCoverDays?: number;
+}
+
+export interface OperationsSettings {
+  operatingHours: OperatingHoursConfig | null;
+  timeZone: string;
+  queueWaitAlertMinutes: number;
+  firstCallTargetMinutes: number;
+  defaultDaysToPay: number;
+  lowStockCoverDays: number;
+}
+
+export interface UpdateOperationsSettingsData {
+  operatingHours?: OperatingHoursConfig;
+  timeZone?: string;
+  queueWaitAlertMinutes?: number;
+  firstCallTargetMinutes?: number;
+  defaultDaysToPay?: number;
+  lowStockCoverDays?: number;
+}

@@ -1,21 +1,25 @@
-import React, { useState, useEffect } from 'react';
-import { X } from 'lucide-react';
-import { Modal } from '../ui/Modal';
-import { Input } from '../ui/Input';
-import { Button } from '../ui/Button';
+import React, { useState } from 'react';
+import { Button, Input, Modal, Select } from '../ui-v2';
+import { apiErrorMessage } from '../../utils/apiError';
 import { DeliveryAgent } from '../../services/delivery-agents.service';
+import { deliveryPartnersService } from '../../services/delivery-partners.service';
+import { VEHICLE_TYPES } from '../../pages/deliveries/model';
 import { useDeliveryAgentsStore } from '../../stores/deliveryAgentsStore';
 
 interface AgentEditModalProps {
-  isOpen: boolean;
   onClose: () => void;
   agent: DeliveryAgent;
+  /** The partner's base town (the partner profile). It is the one place the town is kept; the Fees tab edits the same value. */
+  baseTown?: string | null;
+  /** Called when the partner save failed after the person save went through, so the drawer can reload what was saved. */
+  onPartialSave?: () => void;
 }
 
 export const AgentEditModal: React.FC<AgentEditModalProps> = ({
-  isOpen,
   onClose,
-  agent
+  agent,
+  baseTown,
+  onPartialSave
 }) => {
   const { updateAgent } = useDeliveryAgentsStore();
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -26,25 +30,11 @@ export const AgentEditModal: React.FC<AgentEditModalProps> = ({
     phoneNumber: agent.phoneNumber || '',
     vehicleType: agent.vehicleType || '',
     vehicleId: agent.vehicleId || '',
-    deliveryRate: (agent.deliveryRate ?? (agent as any).commissionAmount)?.toString() || '',
-    location: agent.location || '',
+    baseTown: baseTown || '',
     isActive: agent.isActive
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
-
-  useEffect(() => {
-    setFormData({
-      firstName: agent.firstName,
-      lastName: agent.lastName,
-      email: agent.email,
-      phoneNumber: agent.phoneNumber || '',
-      vehicleType: agent.vehicleType || '',
-      vehicleId: agent.vehicleId || '',
-      deliveryRate: (agent.deliveryRate ?? (agent as any).commissionAmount)?.toString() || '',
-      location: agent.location || '',
-      isActive: agent.isActive
-    });
-  }, [agent]);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     const { name, value, type } = e.target;
@@ -76,170 +66,82 @@ export const AgentEditModal: React.FC<AgentEditModalProps> = ({
     } else if (!/\S+@\S+\.\S+/.test(formData.email)) {
       newErrors.email = 'Email is invalid';
     }
-    if (formData.deliveryRate && isNaN(Number(formData.deliveryRate))) {
-      newErrors.deliveryRate = 'Delivery rate must be a number';
-    }
 
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSubmit = async (e?: React.FormEvent) => {
+    e?.preventDefault();
 
-    if (!validate()) return;
+    if (isSubmitting || !validate()) return;
 
     setIsSubmitting(true);
+    setSaveError(null);
     try {
       const updateData: any = {
         firstName: formData.firstName,
         lastName: formData.lastName,
         email: formData.email,
-        phoneNumber: formData.phoneNumber || undefined,
-        vehicleType: formData.vehicleType || undefined,
-        vehicleId: formData.vehicleId || undefined,
-        deliveryRate: formData.deliveryRate ? Number(formData.deliveryRate) : undefined,
-        commissionAmount: formData.deliveryRate ? Number(formData.deliveryRate) : undefined,
-        location: formData.location || undefined,
+        phoneNumber: formData.phoneNumber.trim() || null,
         isActive: formData.isActive
       };
 
       await updateAgent(agent.id, updateData);
+      // Vehicle and base town belong to the partner profile (the drawer reads them from there), so they save through the partner route.
+      // The delivery fee is not here: the Fees tab owns it.
+      try {
+        await deliveryPartnersService.update(Number(agent.id), {
+          vehicleType: formData.vehicleType || null,
+          vehicleId: formData.vehicleId.trim() || null,
+          baseTown: formData.baseTown.trim() || null,
+        });
+      } catch (error) {
+        // The person part is saved: the drawer reloads, and the message says what did not save
+        onPartialSave?.();
+        setSaveError(`Name, email, phone and status were saved. The vehicle and base town were not saved. ${apiErrorMessage(error, 'The change could not be saved.')}`);
+        return;
+      }
       onClose();
     } catch (error) {
-      console.error('Failed to update agent:', error);
+      setSaveError(apiErrorMessage(error, 'The changes could not be saved.'));
     } finally {
       setIsSubmitting(false);
     }
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} size="xl">
-      <div className="flex items-center justify-between mb-6">
-        <h2 className="text-2xl font-bold text-gray-900">Edit Delivery Agent</h2>
-        <button
-          onClick={onClose}
-          className="text-gray-400 hover:text-gray-600 transition-colors"
-        >
-          <X className="w-6 h-6" />
-        </button>
-      </div>
-
-      <form onSubmit={handleSubmit}>
-        <div className="grid grid-cols-2 gap-4 mb-4">
-          <Input
-            label="First Name"
-            name="firstName"
-            value={formData.firstName}
-            onChange={handleChange}
-            error={errors.firstName}
-            required
-          />
-          <Input
-            label="Last Name"
-            name="lastName"
-            value={formData.lastName}
-            onChange={handleChange}
-            error={errors.lastName}
-            required
-          />
-        </div>
-
-        <div className="grid grid-cols-2 gap-4 mb-4">
-          <Input
-            label="Email"
-            name="email"
-            type="email"
-            value={formData.email}
-            onChange={handleChange}
-            error={errors.email}
-            required
-          />
-          <Input
-            label="Phone Number"
-            name="phoneNumber"
-            type="tel"
-            value={formData.phoneNumber}
-            onChange={handleChange}
-            error={errors.phoneNumber}
-          />
-        </div>
-
-        <div className="grid grid-cols-2 gap-4 mb-4">
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
-              Vehicle Type
-            </label>
-            <select
-              name="vehicleType"
-              value={formData.vehicleType}
-              onChange={handleChange}
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-            >
-              <option value="">Select Vehicle Type</option>
-              <option value="Motorcycle">Motorcycle</option>
-              <option value="Bicycle">Bicycle</option>
-              <option value="Van">Van</option>
-              <option value="Truck">Truck</option>
-              <option value="Car">Car</option>
-            </select>
-          </div>
-          <Input
-            label="Vehicle ID"
-            name="vehicleId"
-            value={formData.vehicleId}
-            onChange={handleChange}
-            placeholder="e.g., NG456789"
-          />
-        </div>
-
-        <div className="grid grid-cols-2 gap-4 mb-4">
-          <Input
-            label="Delivery Rate (per delivery)"
-            name="deliveryRate"
-            type="number"
-            step="0.01"
-            value={formData.deliveryRate}
-            onChange={handleChange}
-            error={errors.deliveryRate}
-            placeholder="0.00"
-          />
-          <Input
-            label="Location"
-            name="location"
-            value={formData.location}
-            onChange={handleChange}
-            placeholder="e.g., GH, Accra"
-          />
-        </div>
-
-        <div className="mb-6">
-          <label className="flex items-center space-x-2">
-            <input
-              type="checkbox"
-              name="isActive"
-              checked={formData.isActive}
-              onChange={handleChange}
-              className="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-            />
-            <span className="text-sm font-medium text-gray-700">Active Status</span>
-          </label>
-        </div>
-
-        <div className="flex justify-end space-x-3 pt-4 border-t">
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={onClose}
-            disabled={isSubmitting}
-          >
-            Cancel
+    <Modal
+      open
+      onClose={onClose}
+      title="Edit delivery agent"
+      footer={
+        <>
+          <Button onClick={onClose} disabled={isSubmitting}>Cancel</Button>
+          <Button variant="primary" disabled={isSubmitting} onClick={() => void handleSubmit()}>
+            {isSubmitting ? 'Saving...' : 'Save'}
           </Button>
-          <Button type="submit" variant="primary" disabled={isSubmitting}>
-            {isSubmitting ? 'Updating...' : 'Update Agent'}
-          </Button>
-        </div>
+        </>
+      }
+    >
+      <form className="cform" noValidate onSubmit={(e) => void handleSubmit(e)}>
+        <Input label="First name" name="firstName" value={formData.firstName} onChange={handleChange} error={errors.firstName} required />
+        <Input label="Last name" name="lastName" value={formData.lastName} onChange={handleChange} error={errors.lastName} required />
+        <Input label="Email" name="email" type="email" value={formData.email} onChange={handleChange} error={errors.email} required />
+        <Input label="Phone number" name="phoneNumber" type="tel" value={formData.phoneNumber} onChange={handleChange} />
+        <Select label="Vehicle type" name="vehicleType" value={formData.vehicleType} onChange={handleChange}>
+          <option value="">Select vehicle type</option>
+          {VEHICLE_TYPES.map((v) => <option key={v} value={v}>{v}</option>)}
+        </Select>
+        <Input label="Vehicle ID" name="vehicleId" value={formData.vehicleId} onChange={handleChange} placeholder="e.g., NG456789" />
+        <Input label="Base town" name="baseTown" value={formData.baseTown} onChange={handleChange} placeholder="e.g., Accra" />
+        <label className="chk span2">
+          <input type="checkbox" name="isActive" checked={formData.isActive} onChange={handleChange} />
+          Active
+        </label>
+        <button type="submit" hidden />
       </form>
+      {saveError && <p className="err" role="alert">{saveError}</p>}
     </Modal>
   );
 };

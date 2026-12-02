@@ -6,6 +6,7 @@ jest.mock('../../utils/logger', () => ({
   info: jest.fn(),
   error: jest.fn(),
   warn: jest.fn(),
+  debug: jest.fn(),
 }));
 jest.mock('../../server', () => {
   const m = {
@@ -15,6 +16,7 @@ jest.mock('../../server', () => {
   m.to.mockReturnValue(m);
   return { io: m };
 });
+jest.mock('../../services/orderService', () => ({ __esModule: true, default: { createOrder: jest.fn() } }));
 jest.mock('../../queues/workflowQueue', () => ({
   workflowQueue: {
     add: jest.fn().mockResolvedValue({}),
@@ -24,6 +26,7 @@ jest.mock('../../queues/workflowQueue', () => ({
 // Import prismaMock first to activate the jest.mock in prisma.mock.ts
 import { prismaMock } from '../mocks/prisma.mock';
 import { verifySignature } from '../../utils/crypto';
+import orderService from '../../services/orderService';
 import { importOrdersViaWebhook } from '../../controllers/webhookController';
 
 describe('Webhook Controller', () => {
@@ -67,6 +70,7 @@ describe('Webhook Controller', () => {
 
       const mockWebhookConfig = {
         id: 'webhook-1',
+        tenantId: 'tenant-1',
         apiKey: 'valid-api-key',
         isActive: true,
         fieldMapping: {},
@@ -82,12 +86,12 @@ describe('Webhook Controller', () => {
       prismaMock.webhookLog.create.mockResolvedValue({ id: 'log-1' } as any);
       prismaMock.webhookConfig.findFirst.mockResolvedValue(mockWebhookConfig as any);
       prismaMock.webhookLog.update.mockResolvedValue({} as any);
-      prismaMock.customer.findFirst.mockResolvedValue(null);
+      prismaMock.customer.findMany.mockResolvedValue([]);
       prismaMock.customer.create.mockResolvedValue(mockCustomer as any);
       prismaMock.order.findMany.mockResolvedValue([]);
       prismaMock.order.findFirst.mockResolvedValue(null);
       prismaMock.order.count.mockResolvedValue(0);
-      prismaMock.order.create.mockResolvedValue({} as any);
+      (orderService.createOrder as any).mockResolvedValue({} as any);
 
       await importOrdersViaWebhook(mockReq, mockRes, mockNext);
 
@@ -111,6 +115,7 @@ describe('Webhook Controller', () => {
       prismaMock.webhookLog.create.mockResolvedValue({ id: 'log-1' } as any);
       prismaMock.webhookConfig.findFirst.mockResolvedValue({
         id: 'webhook-1',
+        tenantId: 'tenant-1',
         apiKey: 'test-api-key',
         secret: 'test-secret',
         requireSignature: true,
@@ -162,11 +167,12 @@ describe('Webhook Controller', () => {
       prismaMock.webhookLog.create.mockResolvedValue({ id: 'log-1' } as any);
       prismaMock.webhookConfig.findFirst.mockResolvedValue({
         id: 'webhook-1',
+        tenantId: 'tenant-1',
         isActive: true,
         fieldMapping: {},
       } as any);
       prismaMock.webhookLog.update.mockResolvedValue({} as any);
-      prismaMock.customer.findFirst.mockResolvedValue(null);
+      prismaMock.customer.findMany.mockResolvedValue([]);
       // Return distinct phone numbers for each customer so fingerprints differ
       prismaMock.customer.create
         .mockResolvedValueOnce({ id: 'c1', phoneNumber: '+1111111111' } as any)
@@ -174,7 +180,7 @@ describe('Webhook Controller', () => {
       prismaMock.order.findMany.mockResolvedValue([]);
       prismaMock.order.findFirst.mockResolvedValue(null);
       prismaMock.order.count.mockResolvedValue(0);
-      prismaMock.order.create.mockResolvedValue({} as any);
+      (orderService.createOrder as any).mockResolvedValue({} as any);
 
       await importOrdersViaWebhook(mockReq, mockRes, mockNext);
 
@@ -190,14 +196,14 @@ describe('Webhook Controller', () => {
   });
 
   describe('deduplication', () => {
-    const webhookConfig = { id: 'webhook-1', isActive: true, fieldMapping: {} };
+    const webhookConfig = { id: 'webhook-1', tenantId: 'tenant-1', isActive: true, fieldMapping: {} };
     const customer = { id: 'c1', phoneNumber: '+1234567890' };
 
     beforeEach(() => {
       prismaMock.webhookLog.create.mockResolvedValue({ id: 'log-1' } as any);
       prismaMock.webhookConfig.findFirst.mockResolvedValue(webhookConfig as any);
       prismaMock.webhookLog.update.mockResolvedValue({} as any);
-      prismaMock.customer.findFirst.mockResolvedValue(customer as any);
+      prismaMock.customer.findMany.mockResolvedValue([customer as any]);
     });
 
     it('Guard 1: skips order when same externalOrderId already exists', async () => {
@@ -210,7 +216,7 @@ describe('Webhook Controller', () => {
 
       await importOrdersViaWebhook(mockReq, mockRes, mockNext);
 
-      expect(prismaMock.order.create).not.toHaveBeenCalled();
+      expect(orderService.createOrder).not.toHaveBeenCalled();
       expect(mockRes.json).toHaveBeenCalledWith(
         expect.objectContaining({
           results: expect.objectContaining({ success: 0, skipped: 1, failed: 0 }),
@@ -228,7 +234,7 @@ describe('Webhook Controller', () => {
       const prismaError = new Error('Unique constraint failed') as any;
       prismaError.code = 'P2002';
       prismaError.meta = { target: ['webhook_fingerprint'] };
-      prismaMock.order.create.mockRejectedValue(prismaError);
+      (orderService.createOrder as any).mockRejectedValue(prismaError);
 
       await importOrdersViaWebhook(mockReq, mockRes, mockNext);
 
@@ -245,11 +251,11 @@ describe('Webhook Controller', () => {
 
       prismaMock.order.findMany.mockResolvedValue([]);
       prismaMock.order.findFirst.mockResolvedValue(null); // outside window
-      prismaMock.order.create.mockResolvedValue({ id: 1000 } as any);
+      (orderService.createOrder as any).mockResolvedValue({ id: 1000 } as any);
 
       await importOrdersViaWebhook(mockReq, mockRes, mockNext);
 
-      expect(prismaMock.order.create).toHaveBeenCalledTimes(1);
+      expect(orderService.createOrder).toHaveBeenCalledTimes(1);
       expect(mockRes.json).toHaveBeenCalledWith(
         expect.objectContaining({
           results: expect.objectContaining({ success: 1, skipped: 0, failed: 0 }),

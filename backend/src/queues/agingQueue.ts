@@ -1,7 +1,9 @@
 import Bull from 'bull';
 import agingService from '../services/agingService';
-import { notifyAdminsOverdueCollections } from '../services/notificationService';
+import { checkAndNotifyLateCallbacks, notifyAdminsOverdueCollections } from '../services/notificationService';
 import logger from '../utils/logger';
+import { forEachTenant } from '../utils/tenantLoop';
+import { checkQueueWaitAlerts } from '../services/queueAlertService';
 
 const redisConfig = {
     host: process.env.REDIS_HOST || 'localhost',
@@ -27,34 +29,75 @@ export const agingQueue = process.env.NODE_ENV === 'test'
         }
     });
 
-// Process the refresh job
-agingQueue.process('refresh-buckets', async () => {
-    logger.info('Processing agent aging refresh job...');
+// Open and close the "negative cash held" Findings (once per tenant, each inside its own tenant context)
+export const processSyncCashFindings = async () => {
+    logger.info('Processing cash held Findings job...');
     try {
-        await agingService.refreshAll();
-        logger.info('Agent aging refresh job completed.');
+        await forEachTenant('Cash held Findings sync', () => agingService.syncNegativeCashFindings());
+        logger.info('Cash held Findings job completed.');
     } catch (error: any) {
-        logger.error('Agent aging refresh job failed:', error.message);
+        logger.error('Cash held Findings job failed:', error.message);
         throw error;
     }
-});
+};
+agingQueue.process('sync-cash-findings', processSyncCashFindings);
 
-// Process the overdue collections notification job
-agingQueue.process('notify-overdue-collections', async () => {
+// Process the overdue collections notification job (once per tenant: admins of that tenant only)
+export const processNotifyOverdueCollections = async () => {
     logger.info('Processing overdue collections notification job...');
     try {
-        const overdueAgents = await agingService.getOverdueAgents();
-        if (overdueAgents.length > 0) {
-            await notifyAdminsOverdueCollections(overdueAgents);
-            logger.info(`Notified admins about ${overdueAgents.length} agents with overdue collections.`);
-        } else {
-            logger.info('No overdue collections found.');
-        }
+        await forEachTenant('Overdue collections notification', async () => {
+            const overdueAgents = await agingService.getOverdueAgents();
+            if (overdueAgents.length > 0) {
+                await notifyAdminsOverdueCollections(overdueAgents);
+                logger.info(`Notified admins about ${overdueAgents.length} agents with overdue collections.`);
+            } else {
+                logger.info('No overdue collections found.');
+            }
+        });
     } catch (error: any) {
         logger.error('Overdue notification job failed:', error.message);
         throw error;
     }
-});
+};
+agingQueue.process('notify-overdue-collections', processNotifyOverdueCollections);
+
+// Queue wait alerts (COD-64, M7-T05): every 5 minutes, once per tenant inside its own tenant context
+export const processQueueWaitAlerts = async () => {
+    try {
+        await forEachTenant('Queue wait alerts', async (tenantId) => {
+            await checkQueueWaitAlerts(tenantId);
+        });
+    } catch (error: any) {
+        logger.error('Queue wait alerts job failed:', error.message);
+        throw error;
+    }
+};
+agingQueue.process('check-queue-wait-alerts', processQueueWaitAlerts);
+
+// Late call-back alerts (M7-T12): every 5 minutes, once per tenant inside its own tenant context
+export const processLateCallbackAlerts = async () => {
+    try {
+        await forEachTenant('Late call-back alerts', async (tenantId) => {
+            await checkAndNotifyLateCallbacks(tenantId);
+        });
+    } catch (error: any) {
+        logger.error('Late call-back alerts job failed:', error.message);
+        throw error;
+    }
+};
+agingQueue.process('check-late-callbacks', processLateCallbackAlerts);
+
+export const setupLateCallbackCron = async () => {
+    if (process.env.NODE_ENV === 'test') return;
+
+    await agingQueue.add('check-late-callbacks', {}, {
+        repeat: {
+            cron: '*/5 * * * *',
+        },
+    });
+    logger.info('Late call-back alerts cron job scheduled (every 5 minutes).');
+};
 
 // Setup the daily cron jobs
 export const setupAgingCron = async () => {
@@ -66,8 +109,8 @@ export const setupAgingCron = async () => {
         await agingQueue.removeRepeatableByKey(job.key);
     }
 
-    // Add daily refresh job at 6:00 AM
-    await agingQueue.add('refresh-buckets', {}, {
+    // Add daily cash held Findings job at 6:00 AM
+    await agingQueue.add('sync-cash-findings', {}, {
         repeat: {
             cron: '0 6 * * *'
         }
@@ -80,7 +123,18 @@ export const setupAgingCron = async () => {
         }
     });
 
-    logger.info('Agent aging cron jobs scheduled (6:00 AM refresh, 10:00 AM overdue notifications).');
+    // Add repeating queue wait alerts job every 5 minutes
+    await agingQueue.add('check-queue-wait-alerts', {}, {
+        repeat: {
+            cron: '*/5 * * * *'
+        }
+    });
+
+
+    // Add late call-back alerts job every 5 minutes (M7-T12)
+    await setupLateCallbackCron();
+
+    logger.info('Agent aging cron jobs scheduled (6:00 AM cash held Findings, 10:00 AM overdue notifications, every 5m queue wait and late call-back alerts).');
 };
 
 agingQueue.on('failed', (job: Bull.Job | undefined, err: Error) => {

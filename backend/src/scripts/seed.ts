@@ -1,4 +1,4 @@
-import { PrismaClient, OrderStatus, AccountType, NormalBalance } from '@prisma/client';
+import { Prisma, PrismaClient, OrderStatus, AccountType, NormalBalance } from '@prisma/client';
 import bcrypt from 'bcrypt';
 import crypto from 'crypto';
 
@@ -115,9 +115,7 @@ async function resetSequences() {
 
   for (const table of tables) {
     try {
-      await prisma.$executeRawUnsafe(
-        `ALTER SEQUENCE ${table}_id_seq RESTART WITH 1000;`
-      );
+      await prisma.$executeRaw`ALTER SEQUENCE ${Prisma.raw(`"${table}_id_seq"`)} RESTART WITH 1000`;
     } catch (error) {
       // Sequence might not exist yet, that's okay
       console.log(`Sequence for ${table} might not exist yet, skipping...`);
@@ -164,7 +162,7 @@ async function seedChartOfAccounts() {
     // Assets (1000-1999) - Debit Normal Balance
     { code: '1010', name: 'Cash in Hand', description: 'Bank account cash balances', accountType: AccountType.asset, normalBalance: NormalBalance.debit, isSystem: true },
     { code: '1020', name: 'Cash in Transit', description: 'Cash collected by delivery agents, not yet deposited', accountType: AccountType.asset, normalBalance: NormalBalance.debit, isSystem: true },
-    { code: '1030', name: 'Accounts Receivable - Agents', description: 'Amounts owed by delivery agents for COD collections', accountType: AccountType.asset, normalBalance: NormalBalance.debit, isSystem: true },
+    { code: '1030', name: 'Paystack Receivable', description: 'Amounts owed by delivery agents for COD collections', accountType: AccountType.asset, normalBalance: NormalBalance.debit, isSystem: true },
     { code: '1040', name: 'Inventory', description: 'Value of products in stock', accountType: AccountType.asset, normalBalance: NormalBalance.debit, isSystem: true },
 
     // Liabilities (2000-2999) - Credit Normal Balance
@@ -296,7 +294,6 @@ async function seed() {
         role: 'delivery_agent',
         vehicleType: randomElement(vehicleTypes),
         vehicleId: `GH-${Math.floor(random() * 10000).toString().padStart(4, '0')}`,
-        deliveryRate: 10 + random() * 15, // GHS 10-25 per delivery
         location: `${randomElement(location.cities)}, ${location.region}`,
         isActive: true,
         isAvailable: random() > 0.3, // 70% available

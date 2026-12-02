@@ -19,12 +19,13 @@ import { prismaMock } from '../mocks/prisma.mock';
 import glService from '../../services/glService';
 import { AppError } from '../../middleware/errorHandler';
 import { AccountType, NormalBalance } from '@prisma/client';
+import { useTestTenant } from '../mocks/tenant.mock';
 
 const mockEntry = {
   id: 1,
   entryNumber: 'JE-001',
   description: 'Test entry',
-  sourceType: 'order',
+  sourceType: 'manual',
   sourceId: '1',
   isVoided: false,
   entryDate: new Date(),
@@ -51,6 +52,7 @@ const mockAccount = {
 };
 
 describe('GLService (extended branch coverage)', () => {
+  useTestTenant();
   beforeEach(() => {
     jest.clearAllMocks();
   });
@@ -65,6 +67,7 @@ describe('GLService (extended branch coverage)', () => {
     it('returns entries without any filters', async () => {
       const result = await glService.getJournalEntries({});
       expect(result.entries).toHaveLength(1);
+      expect(result.entries[0].voidableByHand).toBe(true);
       expect(result.pagination.total).toBe(1);
     });
 

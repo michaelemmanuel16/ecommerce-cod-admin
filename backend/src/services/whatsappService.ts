@@ -1,81 +1,73 @@
 import prisma from '../utils/prisma';
 import logger from '../utils/logger';
-import { MessageChannel, MessageDirection, MessageStatus, Prisma } from '@prisma/client';
+import { MessageChannel, Prisma, MessageStatus } from '@prisma/client';
 import { decryptProviderSecrets } from '../utils/providerCrypto';
-import { refreshTokenIfNeeded } from './whatsappTokenRefreshService';
-import { getTenantId } from '../utils/tenantContext';
+import { getTenantId, withoutTenant } from '../utils/tenantContext';
+import * as Money from '../utils/money';
+import { getStoreTimeZone, parseInclusiveBound } from './kpi/dates';
+import { formatOrderNumber } from '../utils/orderNumber';
+import { messageSender, throwIfFailed } from './messaging/messageSender';
 
-// WhatsApp Business Cloud API configuration
-const WHATSAPP_API_URL = 'https://graph.facebook.com/v21.0';
+// The WhatsApp Cloud adapter owns the provider call and its config
+export { getDbWhatsappConfig, clearWhatsAppConfigCache } from './messaging/providers/whatsappCloudProvider';
 
-interface WhatsAppConfig {
-  accessToken: string;
-  phoneNumberId: string;
-  appSecret: string;
-  webhookVerifyToken: string;
-  businessAccountId?: string;
-  isEnabled: boolean;
-  authMode?: 'manual' | 'oauth';
-  oauthTokenExpiry?: string;
+/**
+ * Every tenant's decrypted WhatsApp config, read unscoped on purpose: the Meta
+ * webhook carries no tenant, so we match it to a tenant by its stored config.
+ */
+async function listTenantWhatsappConfigs(): Promise<Array<{ tenantId: string; config: any }>> {
+  const rows = await withoutTenant('whatsapp-webhook-tenant', () =>
+    prisma.systemConfig.findMany({
+      where: { tenantId: { not: null } },
+      select: { tenantId: true, whatsappProvider: true },
+    })
+  );
+  const result: Array<{ tenantId: string; config: any }> = [];
+  for (const row of rows) {
+    if (!row.tenantId || !row.whatsappProvider) continue;
+    try {
+      result.push({ tenantId: row.tenantId, config: decryptProviderSecrets('whatsappProvider', row.whatsappProvider as any) });
+    } catch (error: any) {
+      logger.warn('Skipping unreadable WhatsApp config while resolving webhook tenant', { tenantId: row.tenantId, error: error.message });
+    }
+  }
+  return result;
 }
 
-// Tenant-aware cached DB config to avoid per-message DB queries
-const configCache = new Map<string, { data: any; fetchedAt: number }>();
-const CACHE_TTL_MS = 60_000; // 60 seconds
-
-export async function getDbWhatsappConfig(): Promise<any | null> {
-  const tenantId = getTenantId() || '__default__';
-  const now = Date.now();
-  const cached = configCache.get(tenantId);
-  if (cached && now - cached.fetchedAt < CACHE_TTL_MS) {
-    return cached.data;
+/**
+ * Find the tenant that owns an inbound Meta webhook payload: phone_number_id first,
+ * then the WABA id (entry.id), matched against each tenant's stored WhatsApp config.
+ * Returns every matching tenant config (empty when none match). More than one can
+ * match: the caller must tell them apart (the controller checks the payload signature
+ * against each candidate's app secret).
+ */
+export async function resolveWhatsappTenantFromPayload(
+  body: any,
+): Promise<Array<{ tenantId: string; config: any }>> {
+  const phoneIds = new Set<string>();
+  const wabaIds = new Set<string>();
+  for (const entry of body?.entry || []) {
+    if (entry?.id) wabaIds.add(String(entry.id));
+    for (const change of entry?.changes || []) {
+      const phoneId = change?.value?.metadata?.phone_number_id;
+      if (phoneId) phoneIds.add(String(phoneId));
+    }
   }
+  if (phoneIds.size === 0 && wabaIds.size === 0) return [];
 
-  try {
-    const config = await prisma.systemConfig.findFirst({
-      select: { whatsappProvider: true },
-    });
-    const provider = config?.whatsappProvider as any;
-    const decrypted = provider ? decryptProviderSecrets('whatsappProvider', provider) : null;
-    configCache.set(tenantId, { data: decrypted, fetchedAt: now });
-    return decrypted;
-  } catch (error: any) {
-    logger.warn('Failed to read WhatsApp config from DB, falling back to env vars', { error: error.message });
-    return null;
-  }
+  const configs = await listTenantWhatsappConfigs();
+  const byPhone = configs.filter((c) => c.config?.phoneNumberId && phoneIds.has(String(c.config.phoneNumberId)));
+  if (byPhone.length > 0) return byPhone;
+  return configs.filter((c) => c.config?.wabaId && wabaIds.has(String(c.config.wabaId)));
 }
 
-/** Clear cached DB config (call after admin saves new settings). */
-export function clearWhatsAppConfigCache(): void {
-  configCache.clear();
-}
-
-async function getConfig(): Promise<WhatsAppConfig> {
-  const dbConfig = await getDbWhatsappConfig();
-
-  // DB config takes precedence when present and enabled
-  if (dbConfig && dbConfig.accessToken && dbConfig.phoneNumberId) {
-    return {
-      accessToken: dbConfig.accessToken,
-      phoneNumberId: dbConfig.phoneNumberId,
-      appSecret: dbConfig.appSecret || process.env.WHATSAPP_APP_SECRET || '',
-      webhookVerifyToken: dbConfig.webhookVerifyToken || process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN || '',
-      businessAccountId: process.env.WHATSAPP_BUSINESS_ACCOUNT_ID,
-      isEnabled: dbConfig.isEnabled !== false,
-      authMode: dbConfig.authMode,
-      oauthTokenExpiry: dbConfig.oauthTokenExpiry,
-    };
-  }
-
-  // Fall back to env vars
-  return {
-    accessToken: process.env.WHATSAPP_ACCESS_TOKEN || '',
-    phoneNumberId: process.env.WHATSAPP_PHONE_NUMBER_ID || '',
-    appSecret: process.env.WHATSAPP_APP_SECRET || '',
-    webhookVerifyToken: process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN || '',
-    businessAccountId: process.env.WHATSAPP_BUSINESS_ACCOUNT_ID,
-    isEnabled: true,
-  };
+/** Find the tenant whose stored webhook verify token matches (Meta's GET handshake). */
+export async function findWhatsappConfigByVerifyToken(
+  token: string,
+): Promise<{ tenantId: string; config: any } | null> {
+  if (!token) return null;
+  const configs = await listTenantWhatsappConfigs();
+  return configs.find((c) => c.config?.webhookVerifyToken && c.config.webhookVerifyToken === token) ?? null;
 }
 
 // Order status → WhatsApp template mapping.
@@ -87,23 +79,23 @@ export const ORDER_STATUS_TEMPLATES: Record<string, {
 }> = {
   order_created: {
     templateName: 'order_created',
-    bodyParams: (o) => [o.customerName, `#${o.orderId}`],
+    bodyParams: (o) => [o.customerName, formatOrderNumber(o.orderId)],
   },
   confirmed: {
     templateName: 'order_confirmed',
-    bodyParams: (o) => [o.customerName, `#${o.orderId}`],
+    bodyParams: (o) => [o.customerName, formatOrderNumber(o.orderId)],
   },
   out_for_delivery: {
     templateName: 'order_out_for_delivery',
-    bodyParams: (o) => [o.customerName, `#${o.orderId}, ${o.productName || 'your items'}`],
+    bodyParams: (o) => [o.customerName, `${formatOrderNumber(o.orderId)}, ${o.productName || 'your items'}`],
   },
   delivered: {
     templateName: 'order_delivered',
-    bodyParams: (o) => [o.customerName, `#${o.orderId}, ${o.productName || 'your items'}`],
+    bodyParams: (o) => [o.customerName, `${formatOrderNumber(o.orderId)}, ${o.productName || 'your items'}`],
   },
   failed_delivery: {
     templateName: 'order_delivery_failed',
-    bodyParams: (o) => [o.customerName, `#${o.orderId}`],
+    bodyParams: (o) => [o.customerName, formatOrderNumber(o.orderId)],
   },
 };
 
@@ -117,7 +109,7 @@ export interface OrderContext {
   customerId: number;
   customerName: string;
   customerPhone: string;
-  totalAmount: number;
+  totalAmount: Money.Money;
   deliveryAgentName?: string;
   productName?: string;
   status: string;
@@ -131,7 +123,7 @@ export async function sendWhatsAppForOrder(
   templateKey: string,
   orderId: number,
   customLink?: string,
-): Promise<{ messageLogId: number; providerMessageId?: string }> {
+): Promise<{ messageLogId: number; providerMessageId?: string; sent?: boolean }> {
   if (!orderId) {
     throw new Error(`Cannot send WhatsApp: orderId is required (got ${orderId}). For manual workflow tests, provide an orderId in the input.`);
   }
@@ -164,7 +156,7 @@ export async function sendWhatsAppForOrder(
     customerId: order.customer.id,
     customerName: `${order.customer.firstName} ${order.customer.lastName}`.trim(),
     customerPhone: order.customer.phoneNumber,
-    totalAmount: Number(order.totalAmount),
+    totalAmount: Money.parse(order.totalAmount),
     deliveryAgentName: order.deliveryAgent
       ? `${order.deliveryAgent.firstName} ${order.deliveryAgent.lastName}`.trim()
       : undefined,
@@ -180,52 +172,45 @@ export async function sendWhatsAppForOrder(
     bodyParams.push(customLink);
   }
 
-  try {
-    return await whatsappService.sendTemplate({
-      to: orderContext.customerPhone,
-      templateName: templateConfig.templateName,
-      bodyParams,
-      orderId: order.id,
-      customerId: orderContext.customerId,
-    });
-  } catch (error: any) {
-    // Auto-fallback to SMS when WhatsApp fails
-    logger.warn('WhatsApp send failed, attempting SMS fallback', {
-      orderId, templateKey, error: error.message,
-    });
-
-    try {
-      const { sendSmsForOrder } = await import('./smsService');
-      const smsResult = await sendSmsForOrder(templateKey, orderId);
-      logger.info('SMS fallback succeeded', { orderId, messageLogId: smsResult.messageLogId });
-      return smsResult;
-    } catch (smsError: any) {
-      logger.error('SMS fallback also failed', { orderId, error: smsError.message });
-      throw error; // throw original WhatsApp error
-    }
-  }
+  return whatsappService.sendTemplate({
+    to: orderContext.customerPhone,
+    templateName: templateConfig.templateName,
+    bodyParams,
+    orderId: order.id,
+    customerId: orderContext.customerId,
+  });
 }
 
 interface SendTemplateOptions {
   to: string;
+  /** The template text with {{1}} placeholders, from the MessageTemplate row. The log keeps it filled in. */
+  bodyText?: string;
   templateName: string;
   languageCode?: string;
   bodyParams?: string[];
+  headerParams?: string[];
+  buttonPayloads?: string[];
   orderId?: number;
   customerId?: number;
+  conversationId?: number;
+  inReplyToId?: number;
+  retryOfId?: number;
+  /** Only replyToConversation sets this: it did its own window and opt-out check. */
+  optOutCheckedByCaller?: boolean;
 }
 
 interface SendTextOptions {
   to: string;
   body: string;
+  /** What the message log keeps instead of `body` (a text with a secret link). WhatsApp still gets `body`. */
+  logBody?: string;
   orderId?: number;
   customerId?: number;
-}
-
-interface WhatsAppApiResponse {
-  messaging_product: string;
-  contacts: Array<{ input: string; wa_id: string }>;
-  messages: Array<{ id: string }>;
+  conversationId?: number;
+  inReplyToId?: number;
+  retryOfId?: number;
+  /** Only replyToConversation sets this: it did its own window and opt-out check. */
+  optOutCheckedByCaller?: boolean;
 }
 
 /**
@@ -264,208 +249,85 @@ export function formatPhoneNumber(phone: string): string {
  * Build a human-readable message body from a template for logging purposes.
  * Best-effort representation — the actual message sent uses Meta's template system.
  */
-function buildMessageBody(templateName: string, bodyParams: string[]): string {
+function buildMessageBody(templateName: string, bodyParams: string[], bodyText?: string): string {
   const templates: Record<string, string> = {
     order_created: `Hi {1}, we've received your order {2}! Total: {3}. We'll confirm it shortly and keep you updated.`,
     order_confirmed: `Hi {1}, your order {2} has been confirmed! Total: {3}. We'll update you as it progresses.`,
     order_out_for_delivery: `Hi {1}, Your order {2} has been shipped and is on its way to you.`,
     order_delivered: `Hi {1}, your order {2} has been delivered! Visit {3} for your product guide. Thank you for your purchase!`,
     order_delivery_failed: `Hi {1}, we were unable to deliver your order {2}. We'll contact you to reschedule.`,
+    order_auto_confirm: `Hello {1},\n\nThank you for your order.\n\n*Package:* {2}\n*Order number:* #{3}\n*Pay on delivery:* {4}\n\nPlease confirm your order so we can send it out for delivery.`,
   };
 
-  let body = templates[templateName] || `Template: ${templateName}`;
+  let body = bodyText ?? (templates[templateName] || `Template: ${templateName}`);
   bodyParams.forEach((param, i) => {
-    body = body.replace(`{${i + 1}}`, param);
+    // {{n}} and {n} in one pass: replacing {n} first would eat the inner braces of {{n}} and leave '{Manny}'
+    body = body.replace(new RegExp(`\\{\\{${i + 1}\\}\\}|\\{${i + 1}\\}`), () => param);
   });
   return body;
 }
 
 class WhatsAppService {
   /**
-   * Send the API payload and update the MessageLog accordingly.
-   * Shared by sendTemplate() and sendText().
-   */
-  private async dispatch(
-    messageLogId: number,
-    formattedPhone: string,
-    payload: object,
-  ): Promise<string | undefined> {
-    let config = await getConfig();
-
-    if (!config.accessToken || !config.phoneNumberId || !config.isEnabled) {
-      logger.warn('WhatsApp not configured — message logged but not sent', { messageLogId });
-      return undefined;
-    }
-
-    // On-demand token refresh for OAuth mode — only triggers when cron has failed
-    // (within 1 day of expiry rather than 7, since cron handles proactive refresh)
-    if (config.authMode === 'oauth' && config.oauthTokenExpiry) {
-      const expiryMs = new Date(config.oauthTokenExpiry).getTime();
-      const oneDay = 24 * 60 * 60 * 1000;
-      if (expiryMs - Date.now() < oneDay) {
-        try {
-          const result = await refreshTokenIfNeeded();
-          if (result.refreshed) {
-            config = await getConfig(); // re-read so this dispatch uses the new token
-          }
-        } catch (err: any) {
-          logger.warn('On-demand token refresh failed, proceeding with current token', { error: err.message });
-        }
-      }
-    }
-
-    try {
-      const response = await fetch(`${WHATSAPP_API_URL}/${config.phoneNumberId}/messages`, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${config.accessToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(payload),
-      });
-
-      if (!response.ok) {
-        const errorBody = await response.text();
-        throw new Error(`WhatsApp API error ${response.status}: ${errorBody}`);
-      }
-
-      const data = await response.json() as WhatsAppApiResponse;
-      const providerMessageId = data.messages?.[0]?.id;
-
-      await prisma.messageLog.update({
-        where: { id: messageLogId },
-        data: {
-          status: MessageStatus.sent,
-          providerMessageId,
-          sentAt: new Date(),
-        },
-      });
-
-      logger.info('WhatsApp message sent', { messageLogId, to: formattedPhone, providerMessageId });
-      return providerMessageId;
-    } catch (error: any) {
-      await prisma.messageLog.update({
-        where: { id: messageLogId },
-        data: {
-          status: MessageStatus.failed,
-          errorMessage: error.message?.substring(0, 500),
-        },
-      });
-
-      logger.error('Failed to send WhatsApp message', { messageLogId, error: error.message });
-      throw error;
-    }
-  }
-
-  /**
    * Send a template message via WhatsApp Business Cloud API.
    */
-  async sendTemplate(options: SendTemplateOptions): Promise<{ messageLogId: number; providerMessageId?: string }> {
-    const { to, templateName, languageCode = 'en_US', bodyParams = [], orderId, customerId } = options;
+  async sendTemplate(options: SendTemplateOptions): Promise<{ messageLogId: number; providerMessageId?: string; sent: boolean; skipped?: boolean }> {
+    const {
+      to,
+      bodyText,
+      templateName,
+      languageCode = 'en_US',
+      bodyParams = [],
+      headerParams = [],
+      buttonPayloads = [],
+      orderId,
+      customerId,
+      conversationId,
+      inReplyToId,
+      retryOfId,
+      optOutCheckedByCaller,
+    } = options;
     const formattedPhone = formatPhoneNumber(to);
-    const messageBody = buildMessageBody(templateName, bodyParams);
 
-    const messageLog = await prisma.messageLog.create({
-      data: {
-        orderId,
-        customerId,
-        channel: MessageChannel.whatsapp,
-        direction: MessageDirection.outbound,
-        templateName,
-        messageBody,
-        status: MessageStatus.pending,
-        metadata: { bodyParams, languageCode, to: formattedPhone },
-      },
-    });
-
-    const payload = {
-      messaging_product: 'whatsapp',
+    const result = await messageSender.send({
+      tenantId: getTenantId(),
+      channel: MessageChannel.whatsapp,
       to: formattedPhone,
-      type: 'template',
-      template: {
-        name: templateName,
-        language: { code: languageCode },
-        components: bodyParams.length > 0
-          ? [{
-              type: 'body',
-              parameters: bodyParams.map(text => ({ type: 'text', text })),
-            }]
-          : undefined,
-      },
-    };
-
-    const providerMessageId = await this.dispatch(messageLog.id, formattedPhone, payload);
-    return { messageLogId: messageLog.id, providerMessageId };
+      template: { name: templateName, languageCode, bodyParams, headerParams, buttonPayloads },
+      logBody: buildMessageBody(templateName, bodyParams, bodyText),
+      orderId,
+      customerId,
+      conversationId,
+      inReplyToId,
+      retryOfId,
+      optOutCheckedByCaller,
+      metadata: { bodyParams, headerParams, buttonPayloads, languageCode },
+    });
+    throwIfFailed(result);
+    return { messageLogId: result.messageLogId, providerMessageId: result.providerMessageId, sent: result.sent, ...(result.skipped ? { skipped: true } : {}) };
   }
 
   /**
    * Send a free-form text message via WhatsApp.
    */
-  async sendText(options: SendTextOptions): Promise<{ messageLogId: number; providerMessageId?: string }> {
-    const { to, body, orderId, customerId } = options;
-    const formattedPhone = formatPhoneNumber(to);
+  async sendText(options: SendTextOptions): Promise<{ messageLogId: number; providerMessageId?: string; sent: boolean; skipped?: boolean }> {
+    const { to, body, logBody, orderId, customerId, conversationId, inReplyToId, retryOfId, optOutCheckedByCaller } = options;
 
-    const messageLog = await prisma.messageLog.create({
-      data: {
-        orderId,
-        customerId,
-        channel: MessageChannel.whatsapp,
-        direction: MessageDirection.outbound,
-        messageBody: body,
-        status: MessageStatus.pending,
-        metadata: { to: formattedPhone },
-      },
+    const result = await messageSender.send({
+      tenantId: getTenantId(),
+      channel: MessageChannel.whatsapp,
+      to: formatPhoneNumber(to),
+      body,
+      logBody,
+      orderId,
+      customerId,
+      conversationId,
+      inReplyToId,
+      retryOfId,
+      optOutCheckedByCaller,
     });
-
-    const payload = {
-      messaging_product: 'whatsapp',
-      to: formattedPhone,
-      type: 'text',
-      text: { body },
-    };
-
-    const providerMessageId = await this.dispatch(messageLog.id, formattedPhone, payload);
-    return { messageLogId: messageLog.id, providerMessageId };
-  }
-
-  /**
-   * Process inbound webhook status update from WhatsApp.
-   * Updates MessageLog with delivery/read receipts in a single query.
-   */
-  async processStatusUpdate(providerMessageId: string, status: string, timestamp?: number): Promise<void> {
-    const statusMap: Record<string, MessageStatus> = {
-      sent: MessageStatus.sent,
-      delivered: MessageStatus.delivered,
-      read: MessageStatus.read,
-      failed: MessageStatus.failed,
-    };
-
-    const mappedStatus = statusMap[status];
-    if (!mappedStatus) {
-      logger.warn('Unknown WhatsApp status update', { providerMessageId, status });
-      return;
-    }
-
-    const updateData: Prisma.MessageLogUpdateManyMutationInput = { status: mappedStatus };
-    const eventTime = timestamp ? new Date(timestamp * 1000) : new Date();
-
-    if (mappedStatus === MessageStatus.delivered) {
-      updateData.deliveredAt = eventTime;
-    } else if (mappedStatus === MessageStatus.read) {
-      updateData.readAt = eventTime;
-    }
-
-    const result = await prisma.messageLog.updateMany({
-      where: { providerMessageId },
-      data: updateData,
-    });
-
-    if (result.count === 0) {
-      logger.warn('MessageLog not found for status update', { providerMessageId });
-      return;
-    }
-
-    logger.info('WhatsApp message status updated', { providerMessageId, newStatus: mappedStatus });
+    throwIfFailed(result);
+    return { messageLogId: result.messageLogId, providerMessageId: result.providerMessageId, sent: result.sent, ...(result.skipped ? { skipped: true } : {}) };
   }
 
   /**
@@ -491,8 +353,9 @@ class WhatsAppService {
     if (customerId) where.customerId = customerId;
     if (startDate || endDate) {
       where.createdAt = {};
-      if (startDate) where.createdAt.gte = new Date(startDate);
-      if (endDate) where.createdAt.lte = new Date(endDate);
+      const zone = getStoreTimeZone(getTenantId());
+      if (startDate) where.createdAt.gte = parseInclusiveBound(startDate, 'from', zone);
+      if (endDate) where.createdAt.lte = parseInclusiveBound(endDate, 'to', zone);
     }
 
     const [messages, total] = await Promise.all([
@@ -540,8 +403,9 @@ class WhatsAppService {
     const where: Prisma.MessageLogWhereInput = {};
     if (startDate || endDate) {
       where.createdAt = {};
-      if (startDate) where.createdAt.gte = new Date(startDate);
-      if (endDate) where.createdAt.lte = new Date(endDate);
+      const zone = getStoreTimeZone(getTenantId());
+      if (startDate) where.createdAt.gte = parseInclusiveBound(startDate, 'from', zone);
+      if (endDate) where.createdAt.lte = parseInclusiveBound(endDate, 'to', zone);
     }
 
     const [byStatus, byChannel] = await Promise.all([

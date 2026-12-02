@@ -3,7 +3,10 @@ import { AppError } from '../middleware/errorHandler';
 import { Prisma, AccountType, NormalBalance, JournalSourceType } from '@prisma/client';
 import logger from '../utils/logger';
 import { Requester } from '../utils/authUtils';
-import { getTenantId } from '../utils/tenantContext';
+import { getTenantId, resolveTenantId } from '../utils/tenantContext';
+import * as Money from '../utils/money';
+import { BALANCE_TOLERANCE } from '../config/glAccounts';
+import { getStoreTimeZone, parseInclusiveBound } from './kpi/dates';
 
 
 interface AccountFilters {
@@ -13,6 +16,8 @@ interface AccountFilters {
   limit?: number;
   startDate?: string;
   endDate?: string;
+  /** Matches the code or the name (F-921). */
+  search?: string;
 }
 
 interface CreateAccountData {
@@ -61,6 +66,43 @@ interface AccountLedgerFilters {
   page?: number;
   limit?: number;
 }
+
+/**
+ * What the journal void route does with an entry of each source type. Only a hand-made entry (and a Paystack
+ * payout, whose reference this frees for a corrected payout) is undone here; an automatic posting is reversed by
+ * the service that owns its source record, or the ledger and the record would disagree. Exhaustive on purpose:
+ * a new JournalSourceType value does not compile until it is listed.
+ */
+const VOID_RULES: Record<JournalSourceType, { voidableByHand: boolean; hint: string }> = {
+  manual: { voidableByHand: true, hint: '' },
+  paystack_payout: { voidableByHand: true, hint: '' },
+  expense: { voidableByHand: false, hint: 'This entry was posted by an expense. Edit or delete the expense instead.' },
+  payout: { voidableByHand: false, hint: 'This entry was posted by a payout. Reverse the payout instead.' },
+  agent_deposit: { voidableByHand: false, hint: 'This entry was posted by a deposit. Reject the deposit instead.' },
+  agent_collection: { voidableByHand: false, hint: 'This entry was posted by a collection. Change the collection instead.' },
+  order_delivery: { voidableByHand: false, hint: 'This entry was posted by an order. Change the order status instead.' },
+  failed_delivery: { voidableByHand: false, hint: 'This entry was posted by an order. Change the order status instead.' },
+  order_return: { voidableByHand: false, hint: 'This entry was posted by an order. Change the order status instead.' },
+  order_failed_delivery: { voidableByHand: false, hint: 'This entry was posted by an order. Change the order status instead.' },
+  inventory_purchase: { voidableByHand: false, hint: 'This entry was posted by a shipment. Change the shipment instead.' },
+  inventory_claim: { voidableByHand: false, hint: 'This entry was posted by a shipment. Change the shipment instead.' },
+  digital_sale: { voidableByHand: false, hint: 'This entry was posted by a digital order. Undo it where it was created.' },
+  period_close: { voidableByHand: false, hint: 'This entry was posted by the period close. Undo it where it was created.' },
+  delivery_fee: { voidableByHand: false, hint: 'This entry was posted by a delivery fee. Change the order status or the partner settlement instead.' },
+  commission_accrual: { voidableByHand: false, hint: 'This entry was posted by a rep commission. Reverse the commission instead.' },
+  finding_writeoff: { voidableByHand: false, hint: 'This entry was posted by a Finding write-off. A write-off cannot be undone here.' },
+  reversal: { voidableByHand: false, hint: 'This entry was posted by a reversal. A reversal cannot be voided.' },
+};
+
+/** True when the journal void route may reverse an entry of this source type. The screens read this, so they never keep their own list. */
+export const isVoidableByHand = (sourceType: JournalSourceType): boolean => VOID_RULES[sourceType].voidableByHand;
+
+/** Sets `voidableByHand` on a journal entry row for a screen, from the void rules. */
+const withVoidRule = <T extends { sourceType: JournalSourceType }>(entry: T) =>
+  Object.assign(entry, { voidableByHand: isVoidableByHand(entry.sourceType) });
+
+/** The ledger's order: newest entry date first, then newest line. Back-dated entries sit by their date, not their posting time. */
+const LEDGER_ORDER: Prisma.AccountTransactionOrderByWithRelationInput[] = [{ journalEntry: { entryDate: 'desc' } }, { id: 'desc' }];
 
 export class GLService {
   /**
@@ -221,7 +263,7 @@ export class GLService {
     const accountIds = [...new Set(data.transactions.map(txn => txn.accountId))];
     const accounts = await prisma.account.findMany({
       where: { id: { in: accountIds } },
-      select: { id: true, isActive: true, name: true }
+      select: { id: true, isActive: true, name: true, code: true }
     });
 
     const accountMap = new Map(accounts.map(a => [a.id, a]));
@@ -256,13 +298,13 @@ export class GLService {
       }
 
       if (!account.isActive) {
-        throw new AppError(`Account ${account.name} is inactive and cannot be used`, 400);
+        throw new AppError(`Account ${account.code} ${account.name} is inactive and cannot be used`, 400, 'GL_ACCOUNT_INACTIVE');
       }
     }
 
     // Check balance with 0.01 tolerance for floating-point precision
     const difference = totalDebits.minus(totalCredits).abs();
-    if (difference.greaterThan(new Decimal(0.01))) {
+    if (difference.greaterThan(BALANCE_TOLERANCE)) {
       throw new AppError(
         `Journal entry not balanced. Debits: ${totalDebits.toString()}, Credits: ${totalCredits.toString()}`,
         400,
@@ -348,11 +390,17 @@ export class GLService {
    * Get all accounts with filters and pagination
    */
   async getAllAccounts(filters: AccountFilters) {
-    const { accountType, isActive, page = 1, limit = 50, startDate, endDate } = filters;
+    const { accountType, isActive, page = 1, limit = 50, startDate, endDate, search } = filters;
 
     const where: Prisma.AccountWhereInput = {};
     if (accountType) where.accountType = accountType;
     if (isActive !== undefined) where.isActive = isActive;
+    if (search?.trim()) {
+      where.OR = [
+        { code: { contains: search.trim() } },
+        { name: { contains: search.trim(), mode: 'insensitive' } }
+      ];
+    }
 
 
     const skip = (page - 1) * limit;
@@ -384,15 +432,12 @@ export class GLService {
     ]);
 
     // Compute period activity per account when a date range is provided
-    let periodActivityMap: Map<number, { debits: number; credits: number }> | null = null;
+    let periodActivityMap: Map<number, { debits: Money.Money; credits: Money.Money }> | null = null;
     if (startDate || endDate) {
       const dateFilter: Prisma.DateTimeFilter = {};
-      if (startDate) dateFilter.gte = new Date(startDate);
-      if (endDate) {
-        const end = new Date(endDate);
-        end.setHours(23, 59, 59, 999);
-        dateFilter.lte = end;
-      }
+      const zone = getStoreTimeZone(getTenantId());
+      if (startDate) dateFilter.gte = parseInclusiveBound(startDate, 'from', zone);
+      if (endDate) dateFilter.lte = parseInclusiveBound(endDate, 'to', zone, { snapToDay: true });
       const accountIds = accounts.map(a => a.id);
       const txns = await prisma.accountTransaction.groupBy({
         by: ['accountId'],
@@ -405,8 +450,8 @@ export class GLService {
       periodActivityMap = new Map();
       for (const txn of txns) {
         periodActivityMap.set(txn.accountId, {
-          debits: Number(txn._sum.debitAmount ?? 0),
-          credits: Number(txn._sum.creditAmount ?? 0)
+          debits: Money.orZero(txn._sum.debitAmount),
+          credits: Money.orZero(txn._sum.creditAmount)
         });
       }
     }
@@ -414,7 +459,7 @@ export class GLService {
     const accountsWithActivity = accounts.map(acc => ({
       ...acc,
       periodActivity: periodActivityMap
-        ? (periodActivityMap.get(acc.id) ?? { debits: 0, credits: 0 })
+        ? (periodActivityMap.get(acc.id) ?? { debits: Money.ZERO, credits: Money.ZERO })
         : null
     }));
 
@@ -476,7 +521,7 @@ export class GLService {
 
     // Check if code already exists
     const existing = await prisma.account.findUnique({
-      where: { code }
+      where: { tenantId_code: { tenantId: resolveTenantId(), code } }
     });
 
     if (existing) {
@@ -533,6 +578,7 @@ export class GLService {
     // Create audit log
     await prisma.auditLog.create({
       data: {
+        tenantId: resolveTenantId(account.tenantId),
         userId: requester?.id,
         action: 'create_account',
         resource: 'account',
@@ -620,6 +666,7 @@ export class GLService {
     // Create audit log
     await prisma.auditLog.create({
       data: {
+        tenantId: resolveTenantId(updated.tenantId),
         userId: requester?.id,
         action: 'update_account',
         resource: 'account',
@@ -684,6 +731,7 @@ export class GLService {
     // Create audit log
     await prisma.auditLog.create({
       data: {
+        tenantId: resolveTenantId(account.tenantId),
         userId: requester?.id,
         action: 'delete_account',
         resource: 'account',
@@ -723,6 +771,7 @@ export class GLService {
     // Create audit log
     await prisma.auditLog.create({
       data: {
+        tenantId: resolveTenantId(updated.tenantId),
         userId: requester?.id,
         action: 'toggle_account_status',
         resource: 'account',
@@ -828,6 +877,7 @@ export class GLService {
       // Create audit log
       await tx.auditLog.create({
         data: {
+          tenantId: resolveTenantId(entry.tenantId),
           userId: requester?.id,
           action: 'create_journal_entry',
           resource: 'journal_entry',
@@ -864,9 +914,11 @@ export class GLService {
     if (sourceId) where.sourceId = sourceId;
     if (isVoided !== undefined) where.isVoided = isVoided;
     if (startDate || endDate) {
+      const zone = getStoreTimeZone(getTenantId());
+      const asString = (v: Date | string) => (v instanceof Date ? v.toISOString() : v);
       where.entryDate = {};
-      if (startDate) where.entryDate.gte = new Date(startDate);
-      if (endDate) where.entryDate.lte = new Date(endDate);
+      if (startDate) where.entryDate.gte = parseInclusiveBound(asString(startDate), 'from', zone);
+      if (endDate) where.entryDate.lte = parseInclusiveBound(asString(endDate), 'to', zone);
     }
 
 
@@ -910,7 +962,7 @@ export class GLService {
     ]);
 
     return {
-      entries,
+      entries: entries.map(withVoidRule),
       pagination: {
         page,
         limit,
@@ -972,7 +1024,7 @@ export class GLService {
       throw new AppError('Journal entry not found', 404);
     }
 
-    return entry;
+    return withVoidRule(entry);
   }
 
   /**
@@ -995,6 +1047,9 @@ export class GLService {
         throw new AppError('Journal entry is already voided', 400);
       }
 
+      const rule = VOID_RULES[entry.sourceType];
+      if (!rule.voidableByHand) throw new AppError(rule.hint, 400, 'GL_ENTRY_NOT_MANUAL');
+
       // The reversing entry inherits the tenant of the entry being reversed —
       // both parent and children must be stamped (the extension only covers
       // the top-level create). account_transactions.tenant_id is NOT NULL, so a
@@ -1004,8 +1059,25 @@ export class GLService {
         throw new AppError('Cannot void a journal entry that has no tenant.', 400);
       }
 
-      // Create reversing entry with swapped debits/credits
+      // Reversing lines with swapped debits/credits. Each line's running balance is computed first, as in createJournalEntry.
       const reversingEntryNumber = await this.generateEntryNumber(tx as Prisma.TransactionClient);
+      const reversingLines = [];
+      for (const t of entry.transactions) {
+        const runningBalance = await this.updateAccountBalance(
+          t.accountId,
+          t.creditAmount, // Swapped
+          t.debitAmount,  // Swapped
+          tx as Prisma.TransactionClient
+        );
+        reversingLines.push({
+          accountId: t.accountId,
+          debitAmount: t.creditAmount,
+          creditAmount: t.debitAmount,
+          runningBalance,
+          description: `Reversal of ${entry.entryNumber}`,
+          tenantId
+        });
+      }
       const reversingEntry = await tx.journalEntry.create({
         data: {
           tenantId,
@@ -1015,36 +1087,17 @@ export class GLService {
           sourceType: JournalSourceType.reversal,
           sourceId: entry.id,
           createdBy: requester?.id || 0,
-                    transactions: {
-            create: entry.transactions.map(t => ({
-              accountId: t.accountId,
-              debitAmount: t.creditAmount,  // Swapped
-              creditAmount: t.debitAmount,   // Swapped
-              description: `Reversal of ${entry.entryNumber}`,
-              tenantId
-            }))
-          }
-        },
-        include: {
-          transactions: true
+          transactions: { create: reversingLines }
         }
       });
-
-      // Update balances for reversal
-      for (const txn of reversingEntry.transactions) {
-        await this.updateAccountBalance(
-          txn.accountId,
-          txn.debitAmount,
-          txn.creditAmount,
-          tx as Prisma.TransactionClient
-        );
-      }
 
       // Mark original as voided
       const voided = await tx.journalEntry.update({
         where: { id },
         data: {
           isVoided: true,
+          // A voided entry frees its outside reference, so a corrected payout can be posted under it again.
+          externalRef: null,
           voidedAt: new Date(),
           voidedBy: requester?.id,
           voidReason: reason,
@@ -1082,6 +1135,7 @@ export class GLService {
       // Create audit log
       await tx.auditLog.create({
         data: {
+          tenantId: resolveTenantId(entry.tenantId),
           userId: requester?.id,
           action: 'void_journal_entry',
           resource: 'journal_entry',
@@ -1126,6 +1180,27 @@ export class GLService {
   }
 
   /**
+   * Trial balance line (F-921): total debits and total credits of every ledger line, up to `endDate` when given.
+   * Every entry is balanced, so the two totals are equal. A voided entry and its reversal are both counted.
+   */
+  async getTrialBalance(filters: { endDate?: string } = {}) {
+    const where: Prisma.AccountTransactionWhereInput = {};
+    if (filters.endDate) {
+      const zone = getStoreTimeZone(getTenantId());
+      where.journalEntry = { entryDate: { lte: parseInclusiveBound(filters.endDate, 'to', zone, { snapToDay: true }) } };
+    }
+    const { _sum } = await prisma.accountTransaction.aggregate({ where, _sum: { debitAmount: true, creditAmount: true } });
+    const totalDebits = Money.orZero(_sum.debitAmount);
+    const totalCredits = Money.orZero(_sum.creditAmount);
+    return {
+      totalDebits: Money.toApi(totalDebits),
+      totalCredits: Money.toApi(totalCredits),
+      difference: Money.toApi(Money.sub(totalDebits, totalCredits)),
+      balanced: Money.sub(totalDebits, totalCredits).abs().lte(BALANCE_TOLERANCE)
+    };
+  }
+
+  /**
    * Get account ledger (transaction history)
    */
   async getAccountLedger(accountId: string, filters: AccountLedgerFilters) {
@@ -1139,7 +1214,8 @@ export class GLService {
         name: true,
         accountType: true,
         normalBalance: true,
-        currentBalance: true
+        currentBalance: true,
+        isActive: true
       }
     });
 
@@ -1156,14 +1232,15 @@ export class GLService {
     // Filter by journal entry date if provided
     if (startDate || endDate) {
       const dateFilter: Prisma.DateTimeFilter = {};
-      if (startDate) dateFilter.gte = new Date(startDate);
-      if (endDate) dateFilter.lte = new Date(endDate);
+      const zone = getStoreTimeZone(getTenantId());
+      if (startDate) dateFilter.gte = parseInclusiveBound(startDate instanceof Date ? startDate.toISOString() : startDate, 'from', zone);
+      if (endDate) dateFilter.lte = parseInclusiveBound(endDate instanceof Date ? endDate.toISOString() : endDate, 'to', zone);
       where.journalEntry = { entryDate: dateFilter };
     }
 
     const skip = (page - 1) * limit;
 
-    const [transactions, total] = await Promise.all([
+    const [rows, total] = await Promise.all([
       prisma.accountTransaction.findMany({
         where,
         skip,
@@ -1180,14 +1257,15 @@ export class GLService {
             }
           }
         },
-        orderBy: { createdAt: 'desc' }
+        orderBy: LEDGER_ORDER
       }),
       prisma.accountTransaction.count({ where })
     ]);
+    const transactions = await this.withRunningBalance(account, rows);
 
     return {
       account,
-      transactions,
+      transactions: transactions.map((t) => Object.assign(t, { journalEntry: withVoidRule(t.journalEntry) })),
       pagination: {
         page,
         limit,
@@ -1195,6 +1273,37 @@ export class GLService {
         pages: Math.ceil(total / limit)
       }
     };
+  }
+
+  /**
+   * Running balance of each ledger line, in entry-date order (the ledger's own order). `rows` are newest first, as
+   * LEDGER_ORDER returns them. The balance before the oldest row is every earlier line (by entry date, then id)
+   * summed, ignoring the screen's date filter; the rows then add up from there. The stored `running_balance` is the
+   * balance at posting time, which is wrong for a back-dated entry, so it is not used.
+   */
+  private async withRunningBalance<T extends { id: number; debitAmount: Prisma.Decimal; creditAmount: Prisma.Decimal; journalEntry: { entryDate: Date } }>(
+    account: { id: number; normalBalance: NormalBalance },
+    rows: T[]
+  ): Promise<Array<T & { runningBalance: Prisma.Decimal }>> {
+    if (rows.length === 0) return [];
+    const oldest = rows[rows.length - 1];
+    const before = await prisma.accountTransaction.aggregate({
+      where: {
+        accountId: account.id,
+        OR: [
+          { journalEntry: { entryDate: { lt: oldest.journalEntry.entryDate } } },
+          { journalEntry: { entryDate: oldest.journalEntry.entryDate }, id: { lt: oldest.id } }
+        ]
+      },
+      _sum: { debitAmount: true, creditAmount: true }
+    });
+    const signed = (debit: Money.MoneyInput, credit: Money.MoneyInput) =>
+      account.normalBalance === NormalBalance.debit ? Money.sub(debit, credit) : Money.sub(credit, debit);
+    let balance = signed(Money.orZero(before?._sum?.debitAmount), Money.orZero(before?._sum?.creditAmount));
+    return [...rows].reverse().map((row) => {
+      balance = Money.add(balance, signed(row.debitAmount, row.creditAmount));
+      return { ...row, runningBalance: balance };
+    }).reverse();
   }
 
   /**
@@ -1284,7 +1393,7 @@ export class GLService {
     // Get account info first
     const account = await prisma.account.findUnique({
       where: { id },
-      select: { code: true }
+      select: { code: true, normalBalance: true }
     });
 
     if (!account) {
@@ -1296,8 +1405,9 @@ export class GLService {
 
     if (startDate || endDate) {
       const dateFilter: Prisma.DateTimeFilter = {};
-      if (startDate) dateFilter.gte = new Date(startDate);
-      if (endDate) dateFilter.lte = new Date(endDate);
+      const zone = getStoreTimeZone(getTenantId());
+      if (startDate) dateFilter.gte = parseInclusiveBound(startDate instanceof Date ? startDate.toISOString() : startDate, 'from', zone);
+      if (endDate) dateFilter.lte = parseInclusiveBound(endDate instanceof Date ? endDate.toISOString() : endDate, 'to', zone);
       where.journalEntry = { entryDate: dateFilter };
     }
 
@@ -1322,20 +1432,21 @@ export class GLService {
             }
           }
         },
-        orderBy: { createdAt: 'desc' }
+        orderBy: LEDGER_ORDER
       }) as any[];
 
       if (chunk.length === 0) {
         hasMore = false;
       } else {
-        const mappedChunk = chunk.map((t) => ({
+        const withBalance = await this.withRunningBalance({ id, normalBalance: account.normalBalance }, chunk);
+        const mappedChunk = withBalance.map((t) => ({
           Date: t.journalEntry.entryDate.toISOString().split('T')[0],
           EntryNumber: t.journalEntry.entryNumber,
           Description: t.description || t.journalEntry.description,
           Source: t.journalEntry.sourceType,
-          Debit: t.debitAmount.toNumber(),
-          Credit: t.creditAmount.toNumber(),
-          RunningBalance: t.runningBalance.toNumber()
+          Debit: Money.toApi(t.debitAmount),
+          Credit: Money.toApi(t.creditAmount),
+          RunningBalance: Money.toApi(t.runningBalance)
         }));
 
         allData = allData.concat(mappedChunk);

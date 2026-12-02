@@ -4,6 +4,7 @@
  */
 
 import React from 'react';
+import { PieChart as PieChartIcon } from 'lucide-react';
 import {
   PieChart,
   Pie,
@@ -15,24 +16,21 @@ import {
 import { DonutChartConfig, WidgetProps } from '../../../config/types/dashboard';
 import { ORDER_STATUS_CONFIG } from '../../../utils/constants';
 import { OrderStatus } from '../../../types';
+import { STATUS_TONE } from '../../../pages/orders/model';
+import type { TagTone } from '../../ui-v2';
+import { CHART_COLORS, LEGEND_STYLE, TOOLTIP_STYLE, WidgetCard, WidgetEmpty, WidgetLoading } from './widgetKit';
 
 interface DonutChartWidgetProps extends WidgetProps {
   config: DonutChartConfig;
 }
 
-const DEFAULT_COLORS = ['#3B82F6', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6', '#EC4899'];
-
-// Status color mapping (matching Orders page status badge colors exactly)
-const STATUS_COLORS: Record<OrderStatus, string> = {
-  pending_confirmation: '#EAB308', // yellow-500
-  confirmed: '#3B82F6', // blue-500
-  preparing: '#A855F7', // purple-500
-  ready_for_pickup: '#06B6D4', // cyan-500
-  out_for_delivery: '#6366F1', // indigo-500
-  delivered: '#22C55E', // green-500
-  cancelled: '#EF4444', // red-500
-  returned: '#F97316', // orange-500
-  failed_delivery: '#DC2626', // red-600
+// Status colour comes from the one tone map the Orders page uses (STATUS_TONE), mapped to tokens
+const TONE_COLOR: Record<TagTone, string> = {
+  ok: 'var(--mint)',
+  bad: 'var(--coral)',
+  warn: 'var(--gold)',
+  v: 'var(--violet)',
+  n: 'var(--ink-3)',
 };
 
 export const DonutChartWidget: React.FC<DonutChartWidgetProps> = ({
@@ -59,55 +57,25 @@ export const DonutChartWidget: React.FC<DonutChartWidgetProps> = ({
 
   // Generate colors based on status or use defaults
   const colors = chartData.map((item: any, index: number) => {
-    if (item._originalStatus && STATUS_COLORS[item._originalStatus as OrderStatus]) {
-      return STATUS_COLORS[item._originalStatus as OrderStatus];
+    if (item._originalStatus && STATUS_TONE[item._originalStatus as OrderStatus]) {
+      return TONE_COLOR[STATUS_TONE[item._originalStatus as OrderStatus]];
     }
-    return config.config.colors?.[index] || DEFAULT_COLORS[index % DEFAULT_COLORS.length];
+    return config.config.colors?.[index] || CHART_COLORS[index % CHART_COLORS.length];
   });
 
   // Handle empty state
   if (!loading && chartData.length === 0) {
     return (
-      <div className="bg-white rounded-lg border border-gray-200 shadow-sm p-6">
-        <h3 className="text-lg font-semibold mb-4">{config.title}</h3>
-        <div
-          className="flex flex-col items-center justify-center bg-gray-50 rounded-lg"
-          style={{ height: config.height }}
-        >
-          <svg
-            className="w-16 h-16 text-gray-300 mb-4"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2}
-              d="M11 3.055A9.001 9.001 0 1020.945 13H11V3.055z"
-            />
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2}
-              d="M20.488 9H15V3.512A9.025 9.025 0 0120.488 9z"
-            />
-          </svg>
-          <p className="text-gray-500 text-sm">No data available</p>
-        </div>
-      </div>
+      <WidgetCard title={config.title}>
+        <WidgetEmpty icon={<PieChartIcon />} title="No data available" height={config.height} />
+      </WidgetCard>
     );
   }
 
   return (
-    <div className="bg-white rounded-lg border border-gray-200 shadow-sm p-6">
-      <h3 className="text-lg font-semibold mb-4">{config.title}</h3>
-
+    <WidgetCard title={config.title}>
       {loading ? (
-        <div
-          className="bg-gray-100 animate-pulse rounded-lg"
-          style={{ height: config.height }}
-        />
+        <WidgetLoading height={config.height} />
       ) : (
         <ResponsiveContainer width="100%" height={config.height}>
           <PieChart>
@@ -120,32 +88,27 @@ export const DonutChartWidget: React.FC<DonutChartWidgetProps> = ({
               innerRadius={config.config.innerRadius || 0}
               outerRadius="80%"
               paddingAngle={2}
-              label={config.config.showLabels !== false}
+              stroke="var(--card)"
+              label={config.config.showLabels !== false ? { fill: 'var(--ink-2)', fontSize: 12 } : false}
             >
               {chartData.map((entry, index) => (
                 <Cell key={`cell-${index}`} fill={colors[index % colors.length]} />
               ))}
             </Pie>
 
-            <Tooltip
-              contentStyle={{
-                backgroundColor: '#FFFFFF',
-                border: '1px solid #E5E7EB',
-                borderRadius: '8px',
-                boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)',
-              }}
-            />
+            <Tooltip contentStyle={TOOLTIP_STYLE} />
 
             {config.config.showLegend !== false && (
               <Legend
                 verticalAlign="bottom"
                 height={36}
-                wrapperStyle={{ fontSize: '12px' }}
+                wrapperStyle={LEGEND_STYLE}
+                formatter={(value) => <span style={{ color: 'var(--ink-2)' }}>{value}</span>}
               />
             )}
           </PieChart>
         </ResponsiveContainer>
       )}
-    </div>
+    </WidgetCard>
   );
 };

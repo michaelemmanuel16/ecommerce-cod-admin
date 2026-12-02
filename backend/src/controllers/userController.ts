@@ -4,6 +4,12 @@ import prisma from '../utils/prisma';
 import { AppError } from '../middleware/errorHandler';
 import { getRepPerformanceDetails } from '../services/repPerformanceService';
 import { adminService } from '../services/adminService';
+import { resolveTenantId } from '../utils/tenantContext';
+import { readDateBound, toInvalidRange } from '../utils/kpiRequest';
+import { accountService } from '../services/accountService';
+import { dataExportService } from '../services/dataExportService';
+import { isManagerUp } from '../utils/authUtils';
+import { announceAvailability } from '../services/deliveryPartnerAdminService';
 
 export const getAllUsers = async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
   try {
@@ -30,13 +36,9 @@ export const getAllUsers = async (req: AuthRequest, res: Response, next: NextFun
   }
 };
 
-export const createUser = async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
-  try {
-    const user = await adminService.createUser(req.user!, req.body);
-    res.status(201).json({ user });
-  } catch (error) {
-    next(error);
-  }
+/** M6-T06: a person is invited (POST /api/staff/invite), never created with a password. */
+export const createUser = async (_req: AuthRequest, _res: Response, next: NextFunction): Promise<void> => {
+  next(new AppError('Creating a user with a password is gone. Invite the person instead: POST /api/staff/invite.', 410, 'USE_INVITE'));
 };
 
 export const getUser = async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
@@ -84,18 +86,26 @@ export const toggleAvailability = async (req: AuthRequest, res: Response, next: 
       throw new AppError('Invalid user ID', 400);
     }
 
+    // Only the user themself, or manager-up, may change availability
+    if (!req.user || (req.user.id !== id && !isManagerUp(req.user))) {
+      throw new AppError('You can only change your own availability', 403);
+    }
+
     const { isAvailable } = req.body;
 
-    const user = await prisma.user.update({
+    const { role, ...user } = await prisma.user.update({
       where: { id },
       data: { isAvailable },
       select: {
         id: true,
+        role: true,
         firstName: true,
         lastName: true,
         isAvailable: true
       }
     });
+    // F-709: the Deliveries screens listen for agent:availability_changed
+    if (role === 'delivery_agent') announceAvailability(id, user.isAvailable);
 
     res.json({ user });
   } catch (error) {
@@ -159,10 +169,10 @@ export const getAgentPerformance = async (req: AuthRequest, res: Response, next:
     if (startDate || endDate) {
       orderWhere.createdAt = {};
       if (startDate) {
-        orderWhere.createdAt.gte = new Date(startDate as string);
+        orderWhere.createdAt.gte = readDateBound(startDate, 'from');
       }
       if (endDate) {
-        orderWhere.createdAt.lte = new Date(endDate as string);
+        orderWhere.createdAt.lte = readDateBound(endDate, 'to');
       }
     }
 
@@ -175,9 +185,6 @@ export const getAgentPerformance = async (req: AuthRequest, res: Response, next:
         isAvailable: true,
         vehicleType: true,
         vehicleId: true,
-        deliveryRate: true,
-        commissionAmount: true,
-        totalEarnings: true,
         location: true,
         country: true,
         assignedOrdersAsAgent: {
@@ -202,9 +209,6 @@ export const getAgentPerformance = async (req: AuthRequest, res: Response, next:
         !['delivered', 'cancelled', 'returned'].includes(o.status)
       ).length;
 
-      const rate = agent.deliveryRate || agent.commissionAmount || 0;
-      const calculatedEarnings = delivered * rate;
-
       // MTD metrics
       const mtdOrders = orders.filter((o: any) => new Date(o.createdAt) >= startOfMonth);
       const mtdCompleted = mtdOrders.filter((o: any) => o.status === 'delivered').length;
@@ -221,9 +225,6 @@ export const getAgentPerformance = async (req: AuthRequest, res: Response, next:
         successRate: total > 0 ? (delivered / total) * 100 : 0,
         vehicleType: agent.vehicleType,
         vehicleId: agent.vehicleId,
-        deliveryRate: rate,
-        totalEarnings: calculatedEarnings,
-        mtdEarnings: mtdCompleted * rate,
         location: agent.location,
         mtdCompleted,
         mtdTotalAssigned: mtdOrders.length,
@@ -247,6 +248,7 @@ export const getRepPerformance = async (req: AuthRequest, res: Response, next: N
     }
 
     const performance = await getRepPerformanceDetails(
+      resolveTenantId(),
       repId as string | undefined,
       startDate as string | undefined,
       endDate as string | undefined
@@ -254,7 +256,7 @@ export const getRepPerformance = async (req: AuthRequest, res: Response, next: N
 
     res.json({ performance });
   } catch (error) {
-    next(error);
+    next(toInvalidRange(error));
   }
 };
 
@@ -341,7 +343,7 @@ export const getMyPayoutHistory = async (req: AuthRequest, res: Response, next: 
     }
 
     const payouts = await prisma.payout.findMany({
-      where: { repId: userId },
+      where: { payeeId: userId },
       include: {
         _count: {
           select: { orders: true }
@@ -368,3 +370,45 @@ export const getMyPayoutHistory = async (req: AuthRequest, res: Response, next: 
   }
 };
 
+
+// ---- Self-service account (M3-T22) ----
+
+const auditContext = (req: AuthRequest) => ({ ip: req.ip ?? null, userAgent: req.get('user-agent') ?? null });
+
+export const updateMe = async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const user = await accountService.updateProfile(req.user!.id, req.body ?? {}, auditContext(req), req.user!.sid);
+    res.json({ user });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const uploadMyPhoto = async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    if (!req.file) throw new AppError('No photo uploaded', 400);
+    const user = await accountService.setPhoto(req.user!.id, req.user!.tenantId, req.file, auditContext(req));
+    res.json({ user });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const removeMyPhoto = async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const user = await accountService.removePhoto(req.user!.id, auditContext(req));
+    res.json({ user });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const exportMyData = async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    await dataExportService.stream(res, req.user!, auditContext(req));
+  } catch (error) {
+    // Once the first byte is out the status cannot change: cut the connection
+    if (res.headersSent) res.destroy(error as Error);
+    else next(error);
+  }
+};

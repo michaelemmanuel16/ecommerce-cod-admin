@@ -16,7 +16,7 @@ import app from '../../server';
 
 // Integration tests require a real test database with seeded data
 // TODO: Set up test database and seed script before enabling these tests
-describe.skip('Order Workflow Integration Tests', () => {
+describe.skip('[COD-2] Order Workflow Integration Tests (skipped: needs seeded test DB)', () => {
   let authToken: string;
   let orderId: string;
   let customerId: string;
@@ -130,17 +130,6 @@ describe.skip('Order Workflow Integration Tests', () => {
       expect(response.status).toBe(200);
       expect(response.body.order.orderHistory).toBeInstanceOf(Array);
       expect(response.body.order.orderHistory.length).toBeGreaterThan(0);
-    });
-
-    it('should get kanban view with orders grouped by status', async () => {
-      const response = await request(app)
-        .get('/api/orders/kanban')
-        .set('Authorization', `Bearer ${authToken}`);
-
-      expect(response.status).toBe(200);
-      expect(response.body.kanban).toHaveProperty('pending_confirmation');
-      expect(response.body.kanban).toHaveProperty('confirmed');
-      expect(response.body.kanban).toHaveProperty('delivered');
     });
   });
 });

@@ -1,11 +1,13 @@
 export interface UserPreferences {
-  ordersDefaultView?: 'kanban' | 'list';
   onboardingCompleted?: boolean;
   onboardingCompletedAt?: string;
+  /** The North Star wizard step the Owner reached (3 to 6), and whether step 6 was finished (M6-T17). */
+  northStarStep?: number;
+  northStarDone?: boolean;
 }
 
-export type Resource = 'users' | 'orders' | 'customers' | 'products' | 'financial' | 'analytics' | 'workflows' | 'settings';
-export type Action = 'create' | 'view' | 'update' | 'delete' | 'bulk_import' | 'assign' | 'update_stock' | 'execute';
+export type Resource = 'users' | 'orders' | 'customers' | 'products' | 'financial' | 'payouts' | 'analytics' | 'workflows' | 'settings' | 'gl' | 'journal' | 'expenses' | 'marketing' | 'messages';
+export type Action = 'create' | 'view' | 'update' | 'delete' | 'bulk_import' | 'assign' | 'update_stock' | 'execute' | 'export' | 'post' | 'void' | 'edit' | 'view_all';
 
 export type Permissions = Record<string, string[]> | string[];
 
@@ -17,6 +19,10 @@ export interface User {
   role: 'super_admin' | 'admin' | 'manager' | 'sales_rep' | 'inventory_manager' | 'delivery_agent' | 'accountant' | 'customer_rep';
   isPlatformAdmin?: boolean;
   avatar?: string;
+  /** Shown to the team in notes and assignments (F-1221). */
+  displayName?: string | null;
+  photoUrl?: string | null;
+  phoneNumber?: string | null;
   preferences?: UserPreferences;
   commissionAmount?: number;
   deliveryRate?: number;
@@ -34,25 +40,24 @@ export interface LoginCredentials {
   password: string;
 }
 
-export interface RegisterData {
-  email: string;
-  password: string;
-  firstName: string;
-  lastName: string;
-  phoneNumber: string;
-  role: string;
-}
-
 export type OrderStatus =
   | 'pending_confirmation'
+  | 'payment_pending'
   | 'confirmed'
   | 'preparing'
   | 'ready_for_pickup'
   | 'out_for_delivery'
   | 'delivered'
+  | 'digital_delivered'
   | 'cancelled'
   | 'returned'
-  | 'failed_delivery';
+  | 'failed_delivery'
+  | 'payment_failed';
+
+export type FailureReason = 'not_reachable' | 'refused' | 'wrong_address' | 'rescheduled' | 'other';
+
+export type DeclineReason =
+  | 'price_too_high' | 'prank_or_mistake' | 'changed_mind' | 'bought_elsewhere' | 'wrong_number' | 'other';
 
 export type OrderPriority = 'low' | 'medium' | 'high' | 'urgent';
 
@@ -155,40 +160,6 @@ export interface Product {
   updatedAt: string;
 }
 
-export interface InventoryShipment {
-  id: number;
-  productId: number;
-  supplier: string | null;
-  quantity: number;
-  unitCost: number;
-  shippingCost: number;
-  customsDuties: number;
-  otherCosts: number;
-  totalCost: number;
-  status: 'pending' | 'arrived';
-  expectedArrivalDate: string | null;
-  arrivedAt: string | null;
-  glJournalEntryId: number | null;
-  notes: string | null;
-  createdById: number;
-  createdAt: string;
-  updatedAt: string;
-  product: { id: number; name: string; sku: string };
-  createdBy: { id: number; firstName: string; lastName: string };
-}
-
-export interface CreateShipmentPayload {
-  productId: number;
-  supplier?: string;
-  quantity: number;
-  unitCost: number;
-  shippingCost?: number;
-  customsDuties?: number;
-  otherCosts?: number;
-  expectedArrivalDate?: string;
-  notes?: string;
-}
-
 export interface Notification {
   id: number;
   type: 'order:created' | 'order:updated' | 'order:status_changed' | 'system';
@@ -271,13 +242,19 @@ export interface FilterOptions {
   format?: 'csv' | 'xlsx';
 }
 
-export enum CallOutcome {
-  CONFIRMED = 'confirmed',
-  RESCHEDULED = 'rescheduled',
-  NO_ANSWER = 'no_answer',
-  CANCELLED = 'cancelled',
-  OTHER = 'other'
-}
+// A const object with a type of the same name (an `enum` is not allowed under erasableSyntaxOnly)
+export const CallOutcome = {
+  CONFIRMED: 'confirmed',
+  NOT_REACHABLE: 'not_reachable',
+  CALL_BACK_LATER: 'call_back_later',
+  DECLINED: 'declined',
+  WRONG_NUMBER: 'wrong_number',
+  RESCHEDULED: 'rescheduled',
+  NO_ANSWER: 'no_answer',
+  CANCELLED: 'cancelled',
+  OTHER: 'other',
+} as const;
+export type CallOutcome = (typeof CallOutcome)[keyof typeof CallOutcome];
 
 export interface Call {
   id: number;

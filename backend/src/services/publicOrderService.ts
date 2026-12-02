@@ -1,6 +1,18 @@
 import prisma from '../utils/prisma';
+import { resolveTenantId } from '../utils/tenantContext';
 import { AppError } from '../middleware/errorHandler';
 import logger from '../utils/logger';
+import { OrderStatus, Prisma } from '@prisma/client';
+import * as Money from '../utils/money';
+import { normalizeOrderRegion } from './regionService';
+import { getAvailableToSell } from './stockService';
+import { customerNeedsManualCall } from './refusalRuleService';
+import { emitOrderCreatedEvent } from '../utils/appEvents';
+import { getSocketInstance } from '../utils/socketInstance';
+import { emitOrderCreated } from '../sockets';
+import { metaCapiService } from './metaCapiService';
+import { deliveryAddressOf } from '../utils/checkoutLocation';
+import type { OrderAttribution } from '../utils/attribution';
 
 interface PublicOrderData {
   // Customer info
@@ -48,6 +60,9 @@ export class PublicOrderService {
       throw new AppError('Checkout form not found or inactive', 404);
     }
 
+    // O3: the region is a value of the store country's list; an unknown one stays as typed
+    orderData = { ...orderData, deliveryState: await normalizeOrderRegion(orderData.deliveryState, form.tenantId) };
+
     // Validate selected package
     const selectedPackage = form.packages.find(
       (pkg) => pkg.id === orderData.selectedPackageId
@@ -57,18 +72,21 @@ export class PublicOrderService {
       throw new AppError('Invalid package selection', 400);
     }
 
-    // Validate product stock
+    // Validate product stock: available to sell (on hand less reserved, F-651). A digital product has none.
     const totalQuantity = selectedPackage.quantity;
-    if (form.product.stockQuantity < totalQuantity) {
-      throw new AppError(
-        `Insufficient stock. Available: ${form.product.stockQuantity}`,
-        400
-      );
+    if (form.product.productType !== 'digital') {
+      const available = await getAvailableToSell(form.productId);
+      if (available < totalQuantity) {
+        throw new AppError(
+          `Insufficient stock. Available: ${Math.max(available, 0)}`,
+          400
+        );
+      }
     }
 
     // Validate and calculate upsells
-    let selectedUpsells: Array<{ id: string; name: string; price: number; items: any; productId: number | null }> = [];
-    let upsellsTotal = 0;
+    let selectedUpsells: Array<{ id: string; name: string; price: Prisma.Decimal; items: any; productId: number | null }> = [];
+    let upsellsTotal: Prisma.Decimal = Money.ZERO;
 
     if (orderData.selectedUpsellIds && orderData.selectedUpsellIds.length > 0) {
       for (const upsellId of orderData.selectedUpsellIds) {
@@ -83,13 +101,13 @@ export class PublicOrderService {
           items: upsell.items,
           productId: upsell.productId
         });
-        upsellsTotal += upsell.price;
+        upsellsTotal = Money.add(upsellsTotal, upsell.price);
       }
     }
 
     // Calculate total
     const subtotal = selectedPackage.price;
-    const totalAmount = Math.round((subtotal + upsellsTotal) * 100) / 100;
+    const totalAmount = Money.roundHalfUp(Money.add(subtotal, upsellsTotal), 2);
 
     // Dedup guard: prevent double-submits within 30 minutes (same phone + package + total)
     // Run before any customer mutations so side-effects don't occur on duplicate requests
@@ -117,11 +135,11 @@ export class PublicOrderService {
           existingOrderId: existingOrder.id,
           phone: orderData.phoneNumber,
           packageId: orderData.selectedPackageId,
-          totalAmount
+          totalAmount: Money.toApi(totalAmount)
         });
         return {
           orderId: existingOrder.id,
-          totalAmount,
+          totalAmount: Money.toApi(totalAmount),
           customer: {
             firstName: orderData.firstName,
             lastName: orderData.lastName,
@@ -130,7 +148,7 @@ export class PublicOrderService {
           package: {
             name: selectedPackage.name,
             quantity: selectedPackage.quantity,
-            price: selectedPackage.price
+            price: Money.toApi(selectedPackage.price)
           },
           upsells: []
         };
@@ -184,6 +202,7 @@ export class PublicOrderService {
           subtotal,
           totalAmount,
           codAmount: totalAmount,
+          requiresManualCall: customerNeedsManualCall(customer),
           deliveryAddress: orderData.deliveryAddress,
           deliveryState: orderData.deliveryState,
           deliveryArea: orderData.deliveryArea,
@@ -221,6 +240,7 @@ export class PublicOrderService {
           },
           orderHistory: {
             create: {
+              tenantId: resolveTenantId(form.tenantId),
               status: 'pending_confirmation',
               notes: `Order created from checkout form: ${form.name}`,
               metadata: {
@@ -244,6 +264,7 @@ export class PublicOrderService {
       // Create form submission record
       await tx.formSubmission.create({
         data: {
+          tenantId: resolveTenantId(form.tenantId),
           formId: form.id,
           orderId: order.id,
           formData: {
@@ -260,7 +281,7 @@ export class PublicOrderService {
           selectedPackage: {
             id: selectedPackage.id,
             name: selectedPackage.name,
-            price: selectedPackage.price,
+            price: Money.toApi(selectedPackage.price),
             quantity: selectedPackage.quantity
           },
           selectedUpsells:
@@ -268,22 +289,12 @@ export class PublicOrderService {
               ? selectedUpsells.map((u) => ({
                   id: u.id,
                   name: u.name,
-                  price: u.price
+                  price: Money.toApi(u.price)
                 }))
               : undefined,
           totalAmount,
           ipAddress: orderData.ipAddress,
           userAgent: orderData.userAgent
-        }
-      });
-
-      // Update product stock
-      await tx.product.update({
-        where: { id: form.productId },
-        data: {
-          stockQuantity: {
-            decrement: selectedPackage.quantity
-          }
         }
       });
 
@@ -299,18 +310,21 @@ export class PublicOrderService {
       return order;
     });
 
+    // The stats listener recomputes the customer's counts and last order from this event
+    emitOrderCreatedEvent(result);
+
     logger.info('Public order created from checkout form', {
       orderId: result.id,
       formSlug,
       customerId: customer.id,
-      totalAmount,
+      totalAmount: Money.toApi(totalAmount),
       packageName: selectedPackage.name,
       upsellsCount: selectedUpsells.length
     });
 
     return {
       orderId: result.id,
-      totalAmount,
+      totalAmount: Money.toApi(totalAmount),
       customer: {
         firstName: customer.firstName,
         lastName: customer.lastName,
@@ -319,11 +333,11 @@ export class PublicOrderService {
       package: {
         name: selectedPackage.name,
         quantity: selectedPackage.quantity,
-        price: selectedPackage.price
+        price: Money.toApi(selectedPackage.price)
       },
       upsells: selectedUpsells.map((u) => ({
         name: u.name,
-        price: u.price
+        price: Money.toApi(u.price)
       }))
     };
   }
@@ -401,6 +415,111 @@ export class PublicOrderService {
 
     return submission;
   }
+}
+
+/** What the public checkout resolved for a cash-on-delivery order. The controller validates; this service writes. */
+export interface CodCheckoutOrderInput {
+  customer: Parameters<typeof customerNeedsManualCall>[0] & { id: number };
+  formId: number;
+  formTenantId: string | null;
+  isDigital: boolean;
+  paymentMethod: any;
+  subtotal: Prisma.Decimal;
+  shippingCost: Prisma.Decimal;
+  discount: Prisma.Decimal;
+  finalTotal: Prisma.Decimal;
+  formData: any;
+  landmark: string | null | undefined;
+  area: string | null | undefined;
+  selectedPackage: unknown;
+  selectedUpsells: unknown;
+  orderItems: Prisma.OrderItemCreateWithoutOrderInput[] | any[];
+  fbp: string | null;
+  fbc: string | null;
+  ip: string | undefined;
+  userAgent: string | undefined;
+  /** M8b: the ad data built from the request (utm, Meta ids, IP, user agent, page URL, quality). */
+  attribution?: OrderAttribution;
+}
+
+/**
+ * The public checkout's cash-on-delivery write (M9-T21): the order, its form submission and the customer totals,
+ * then `order.created` (workflows), the socket event and the Meta Purchase event. The order is created at
+ * pending_confirmation because payment settles on delivery. `order.created` fires here, after the writes, once.
+ */
+export async function createCodCheckoutOrder(input: CodCheckoutOrderInput) {
+  const order = await prisma.order.create({
+    data: {
+      customerId: input.customer.id,
+      status: OrderStatus.pending_confirmation,
+      orderType: input.isDigital ? 'digital' : 'physical',
+      paymentMethod: input.paymentMethod,
+      subtotal: input.subtotal,
+      shippingCost: input.shippingCost,
+      discount: input.discount,
+      totalAmount: input.finalTotal,
+      codAmount: input.finalTotal,
+      requiresManualCall: customerNeedsManualCall(input.customer),
+      balanceDue: 0,
+      deliveryAddress: deliveryAddressOf(input.formData.address, input.landmark),
+      deliveryState: input.formData.state || null,
+      deliveryArea: input.area || null,
+      notes: input.formData.notes || null,
+      source: 'checkout_form',
+      fbp: input.fbp,
+      fbc: input.fbc,
+      ...input.attribution,
+      ...(input.formTenantId ? { tenantId: input.formTenantId } : {}),
+      orderItems: {
+        create: input.orderItems,
+      },
+    },
+    include: {
+      customer: true,
+      orderItems: {
+        include: {
+          product: true,
+        },
+      },
+    },
+  });
+
+  await prisma.formSubmission.create({
+    data: {
+      tenantId: resolveTenantId(input.formTenantId),
+      formId: input.formId,
+      orderId: order.id,
+      formData: input.formData,
+      selectedPackage: input.selectedPackage as any,
+      selectedUpsells: input.selectedUpsells as any,
+      totalAmount: input.finalTotal,
+      ipAddress: input.ip,
+      userAgent: input.userAgent,
+    },
+  });
+
+  await prisma.customer.update({
+    where: { id: input.customer.id },
+    data: {
+      totalOrders: { increment: 1 },
+      totalSpent: { increment: input.finalTotal },
+    },
+  });
+
+  // Trigger workflows (non-blocking)
+  emitOrderCreatedEvent(order);
+
+  // Emit socket event for real-time update
+  emitOrderCreated(getSocketInstance() as any, order);
+
+  // COD orders are "purchased" at creation (payment settles on delivery), so
+  // fire the server-side Meta Purchase event now. Best-effort + idempotent;
+  // Paystack orders fire instead on settlement (see paymentSettlementService).
+  metaCapiService.fireCapiPurchaseEvent(order.id).catch((err) => {
+    console.error('Meta CAPI fire failed for COD order:', err);
+  });
+
+  return order;
 }
 
 export default new PublicOrderService();

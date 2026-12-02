@@ -4,11 +4,21 @@ import { ArrowLeft, Phone, MapPin, Camera, Check, X, AlertTriangle, RotateCcw } 
 import { deliveriesService, DeliveryListItem, formatDeliveryAddress } from '../../services/deliveries.service';
 import { ordersService } from '../../services/orders.service';
 import { resizeImage } from '../../utils/imageResize';
-import { Skeleton } from '../../components/ui/Skeleton';
-import { OrderStatus } from '../../types';
+import { currencySymbol, formatCurrency, storeDateTime } from '../../utils/format';
+import { EmptyState, Input, Select, Skeleton } from '../../components/ui-v2';
+import clsx from 'clsx';
+import { OrderStatus, FailureReason } from '../../types';
+import { ORDER_STATUS_LABELS } from '../../utils/orderStatus';
+
+const FAILURE_REASONS: { value: FailureReason; label: string }[] = [
+  { value: 'not_reachable', label: 'Customer not reachable' },
+  { value: 'refused', label: 'Customer refused' },
+  { value: 'wrong_address', label: 'Wrong address' },
+  { value: 'other', label: 'Other' },
+];
 import toast from 'react-hot-toast';
 
-const STEPS = ['Pickup', 'In Transit', 'Delivered'] as const;
+const STEPS = [ORDER_STATUS_LABELS.ready_for_pickup, ORDER_STATUS_LABELS.out_for_delivery, ORDER_STATUS_LABELS.delivered];
 
 function getStepIndex(status: string): number {
   if (status === 'ready_for_pickup') return 0;
@@ -21,37 +31,29 @@ function getStepIndex(status: string): number {
 function StatusStepper({ status }: { status: string }) {
   const current = getStepIndex(status);
   const isFailed = status === 'failed_delivery';
+  const isDone = status === 'delivered';
 
   return (
-    <div className="flex items-center justify-between px-2">
+    <ol className="m-steps" aria-label="Delivery progress">
       {STEPS.map((step, i) => {
         const isActive = i <= current;
         const isFailedStep = isFailed && i === 1;
+        const tone = isFailedStep ? 'bad' : isActive ? 'on' : '';
         return (
-          <div key={step} className="flex items-center flex-1">
-            <div className="flex flex-col items-center">
-              <div
-                className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-semibold ${
-                  isFailedStep
-                    ? 'bg-red-500 text-white'
-                    : isActive
-                    ? 'bg-blue-600 text-white'
-                    : 'bg-gray-200 text-gray-500'
-                }`}
-              >
-                {isFailedStep ? '!' : isActive && i < current ? '✓' : i + 1}
+          <li key={step} className="m-step" aria-current={i === current ? 'step' : undefined}>
+            <div className="m-stepmark">
+              <div className={clsx('m-dot', tone)}>
+                {isFailedStep ? <AlertTriangle aria-hidden="true" /> : isActive && (i < current || isDone) ? <Check aria-hidden="true" /> : i + 1}
               </div>
-              <span className={`text-[10px] mt-1 ${isFailedStep ? 'text-red-600 font-medium' : isActive ? 'text-blue-600 font-medium' : 'text-gray-400'}`}>
-                {isFailedStep ? 'Failed' : step}
-              </span>
+              <span className={clsx('m-steplabel', tone)}>{isFailedStep ? ORDER_STATUS_LABELS.failed_delivery : step}</span>
             </div>
             {i < STEPS.length - 1 && (
-              <div className={`flex-1 h-0.5 mx-1 ${i < current ? (isFailed && i === 0 ? 'bg-red-300' : 'bg-blue-400') : 'bg-gray-200'}`} />
+              <div className={clsx('m-rule', i < current && (isFailed && i === 0 ? 'bad' : 'on'))} />
             )}
-          </div>
+          </li>
         );
       })}
-    </div>
+    </ol>
   );
 }
 
@@ -81,6 +83,7 @@ export default function MobileDeliveryDetail() {
   const [showFailedSheet, setShowFailedSheet] = useState(false);
   const [failReason, setFailReason] = useState('');
   const [reschedule, setReschedule] = useState(false);
+  const [failureReason, setFailureReason] = useState<FailureReason>('not_reachable');
 
   const fetchDelivery = useCallback(async () => {
     if (!id && !orderId) return;
@@ -144,15 +147,11 @@ export default function MobileDeliveryDetail() {
       toast.error('Recipient name is required');
       return;
     }
-    if (delivery.id <= 0) {
-      toast.error('No delivery record — please contact admin');
-      return;
-    }
     setActionLoading(true);
     try {
       let proofData = '';
       if (photo) {
-        const result = await deliveriesService.uploadImage(photo);
+        const result = await deliveriesService.uploadImage(photo, 'proofs');
         proofData = result.imageUrl;
       }
       const parsedAmount = parseFloat(codAmount);
@@ -184,15 +183,18 @@ export default function MobileDeliveryDetail() {
     }
     setActionLoading(true);
     try {
-      const newStatus: OrderStatus = reschedule ? 'ready_for_pickup' : 'failed_delivery';
-      await ordersService.updateOrderStatus(delivery.order.id, newStatus, failReason.trim());
+      // D3: a reschedule is a failed attempt with reason `rescheduled`. The server sets the next attempt (tomorrow).
+      await ordersService.updateOrderStatus(delivery.order.id, 'failed_delivery', failReason.trim(), {
+        failureReason: reschedule ? 'rescheduled' : failureReason,
+      });
       toast.success(reschedule ? 'Rescheduled for tomorrow' : 'Marked as failed');
       setShowFailedSheet(false);
       setFailReason('');
       setReschedule(false);
+      setFailureReason('not_reachable');
       await fetchDelivery();
-    } catch {
-      toast.error('Failed to update delivery');
+    } catch (error: any) {
+      toast.error(error.response?.data?.error || 'Failed to update delivery');
     } finally {
       setActionLoading(false);
     }
@@ -200,54 +202,52 @@ export default function MobileDeliveryDetail() {
 
   if (loading) {
     return (
-      <div className="bg-gray-50 min-h-full p-4 space-y-4">
-        <Skeleton className="h-8 w-48" />
-        <Skeleton className="h-20 w-full rounded-xl" />
-        <Skeleton className="h-32 w-full rounded-xl" />
-        <Skeleton className="h-48 w-full rounded-xl" />
+      <div className="m-body" aria-busy="true" aria-label="Loading">
+        <Skeleton width={192} height={32} />
+        <Skeleton height={80} />
+        <Skeleton height={128} />
+        <Skeleton height={192} />
       </div>
     );
   }
 
   if (!delivery) {
     return (
-      <div className="flex flex-col items-center justify-center h-full p-4 text-gray-400">
-        <AlertTriangle size={48} />
-        <p className="mt-3 text-sm">Delivery not found</p>
-        <button onClick={() => navigate('/m/deliveries')} className="mt-4 text-blue-600 text-sm font-medium">
-          Go back
-        </button>
+      <div className="m-pad">
+        <EmptyState
+          icon={<AlertTriangle />}
+          title="Delivery not found"
+          action={<button type="button" onClick={() => navigate('/m/deliveries')} className="btn">Go back</button>}
+        />
       </div>
     );
   }
 
   return (
-    <div className="bg-gray-50 min-h-full pb-24">
+    <div className="m-detail">
       {/* Header */}
-      <div className="bg-white px-4 py-3 flex items-center gap-3 border-b sticky top-0 z-10">
-        <button onClick={() => navigate('/m/deliveries')} className="p-1 -ml-1">
-          <ArrowLeft size={20} />
+      <div className="m-detailhead">
+        <button type="button" onClick={() => navigate('/m/deliveries')} className="m-back" aria-label="Back to deliveries">
+          <ArrowLeft aria-hidden="true" />
         </button>
-        <h1 className="text-base font-semibold text-gray-900">
-          Delivery #{delivery.order?.id || delivery.id}
-        </h1>
+        <h1>Delivery #{delivery.order?.id || delivery.id}</h1>
       </div>
 
-      <div className="p-4 space-y-4">
+      <div className="m-body">
         {/* Status Stepper */}
-        <div className="bg-white rounded-xl p-4 shadow-sm">
+        <div className="card m-block">
           <StatusStepper status={orderStatus} />
         </div>
 
         {/* Customer Info */}
-        <div className="bg-white rounded-xl p-4 shadow-sm">
-          <h2 className="text-xs font-semibold text-gray-400 uppercase mb-2">Customer</h2>
-          <p className="font-semibold text-gray-900 text-sm">
+        <div className="card m-block">
+          <h2>Customer</h2>
+          <p className="who">
             {customer ? `${customer.firstName} ${customer.lastName}` : 'Unknown'}
           </p>
           {customer?.phoneNumber && (
-            <a href={`tel:${customer.phoneNumber}`} className="flex items-center gap-2 mt-2 text-sm text-blue-600">
-              <Phone size={14} /> {customer.phoneNumber}
+            <a href={`tel:${customer.phoneNumber}`} className="m-link">
+              <Phone aria-hidden="true" /> {customer.phoneNumber}
             </a>
           )}
           {delivery.order?.deliveryAddress && (
@@ -255,246 +255,258 @@ export default function MobileDeliveryDetail() {
               href={`https://maps.google.com/?q=${encodeURIComponent(address)}`}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex items-center gap-2 mt-2 text-sm text-blue-600"
+              className="m-link"
             >
-              <MapPin size={14} /> {address}
+              <MapPin aria-hidden="true" /> {address}
             </a>
           )}
         </div>
 
         {/* Order Items */}
         {items.length > 0 && (
-          <div className="bg-white rounded-xl p-4 shadow-sm">
-            <h2 className="text-xs font-semibold text-gray-400 uppercase mb-2">Order Items</h2>
-            <div className="space-y-2">
+          <div className="card m-block">
+            <h2>Order items</h2>
+            <div className="m-items">
               {items.map(item => (
-                <div key={item.id} className="flex justify-between text-sm">
-                  <span className="text-gray-700">
-                    {item.product?.name || 'Item'} <span className="text-gray-400">×{item.quantity}</span>
+                <div key={item.id} className="m-item">
+                  <span>
+                    {item.product?.name || 'Item'} <small>×{item.quantity}</small>
                   </span>
-                  <span className="font-medium text-gray-900">GH₵{(item.totalPrice ?? item.unitPrice * item.quantity).toFixed(2)}</span>
+                  <b className="num">{formatCurrency(item.totalPrice ?? item.unitPrice * item.quantity)}</b>
                 </div>
               ))}
             </div>
-            <div className="border-t mt-3 pt-3 flex justify-between">
-              <span className="font-semibold text-sm">COD Total</span>
-              <span className="font-bold text-sm">GH₵{totalAmount.toFixed(2)}</span>
+            <div className="m-total">
+              <span>COD total</span>
+              <span className="num">{formatCurrency(totalAmount)}</span>
             </div>
           </div>
         )}
 
         {/* COD Total (when no items available) */}
         {items.length === 0 && totalAmount > 0 && (
-          <div className="bg-white rounded-xl p-4 shadow-sm">
-            <h2 className="text-xs font-semibold text-gray-400 uppercase mb-2">Order</h2>
-            <div className="flex justify-between">
-              <span className="font-semibold text-sm">COD Total</span>
-              <span className="font-bold text-sm">GH₵{totalAmount.toFixed(2)}</span>
+          <div className="card m-block">
+            <h2>Order</h2>
+            <div className="m-item">
+              <b>COD total</b>
+              <b className="num">{formatCurrency(totalAmount)}</b>
             </div>
           </div>
         )}
 
         {/* Notes */}
         {(delivery.notes || delivery.order?.notes) && (
-          <div className="bg-white rounded-xl p-4 shadow-sm">
-            <h2 className="text-xs font-semibold text-gray-400 uppercase mb-2">Notes</h2>
-            <p className="text-sm text-gray-700">{delivery.notes || delivery.order?.notes}</p>
+          <div className="card m-block">
+            <h2>Notes</h2>
+            <p>{delivery.notes || delivery.order?.notes}</p>
           </div>
         )}
 
         {/* Attempts */}
         {delivery.deliveryAttempts > 0 && (
-          <div className="bg-white rounded-xl p-4 shadow-sm">
-            <h2 className="text-xs font-semibold text-gray-400 uppercase mb-2">Delivery Attempts</h2>
-            <p className="text-sm text-gray-700">{delivery.deliveryAttempts}</p>
+          <div className="card m-block">
+            <h2>Delivery attempts</h2>
+            <p>{delivery.deliveryAttempts}</p>
           </div>
         )}
 
         {/* Status Banners */}
         {orderStatus === 'delivered' && (
-          <div className="bg-green-50 border border-green-200 rounded-xl p-4 flex items-center gap-3">
-            <div className="w-10 h-10 rounded-full bg-green-500 flex items-center justify-center flex-shrink-0">
-              <Check size={20} className="text-white" />
-            </div>
+          <div className="m-banner ok" role="status">
+            <Check aria-hidden="true" />
             <div>
-              <p className="font-semibold text-green-800 text-sm">Delivery Completed</p>
-              <p className="text-xs text-green-600">
+              <b>Delivery completed</b>
+              <small>
                 {delivery.actualDeliveryTime
-                  ? `Completed ${new Date(delivery.actualDeliveryTime).toLocaleString()}`
+                  ? `Completed ${storeDateTime(delivery.actualDeliveryTime)}`
                   : 'Successfully delivered'}
-              </p>
+              </small>
             </div>
           </div>
         )}
 
         {orderStatus === 'failed_delivery' && (
-          <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center gap-3">
-            <div className="w-10 h-10 rounded-full bg-red-500 flex items-center justify-center flex-shrink-0">
-              <AlertTriangle size={20} className="text-white" />
-            </div>
+          <div className="m-banner bad" role="status">
+            <AlertTriangle aria-hidden="true" />
             <div>
-              <p className="font-semibold text-red-800 text-sm">Delivery Failed</p>
-              <p className="text-xs text-red-600">
+              <b>Delivery failed</b>
+              <small>
                 {delivery.deliveryAttempts > 0 ? `${delivery.deliveryAttempts} attempt(s)` : 'Failed delivery'}
-              </p>
+              </small>
             </div>
           </div>
         )}
       </div>
 
-      {/* Action Buttons - Fixed at bottom */}
+      {/* Action Buttons - Fixed above the tab bar */}
       {orderStatus === 'ready_for_pickup' && (
-        <div className="fixed bottom-16 left-0 right-0 p-4 bg-white border-t">
+        <div className="m-actionbar">
           <button
+            type="button"
             onClick={handlePickup}
             disabled={actionLoading}
-            className="w-full py-3 bg-blue-600 text-white rounded-xl font-semibold text-sm disabled:opacity-50 active:bg-blue-700"
+            className="m-btn pri"
           >
-            {actionLoading ? 'Updating...' : 'Pick Up Order'}
+            {actionLoading ? 'Updating...' : 'Pick up order'}
           </button>
         </div>
       )}
 
       {orderStatus === 'out_for_delivery' && (
-        <div className="fixed bottom-16 left-0 right-0 p-4 bg-white border-t flex gap-3">
+        <div className="m-actionbar">
           <button
+            type="button"
             onClick={() => { setFailReason(''); setReschedule(false); setShowFailedSheet(true); }}
             disabled={actionLoading}
-            className="flex-1 py-3 bg-red-50 text-red-600 border border-red-200 rounded-xl font-semibold text-sm disabled:opacity-50 active:bg-red-100"
+            className="m-btn soft"
           >
             Failed
           </button>
           <button
+            type="button"
             onClick={openCompleteSheet}
             disabled={actionLoading}
-            className="flex-1 py-3 bg-green-600 text-white rounded-xl font-semibold text-sm disabled:opacity-50 active:bg-green-700"
+            className="m-btn pri"
           >
-            Mark Delivered
+            Mark delivered
           </button>
         </div>
       )}
 
       {/* Complete Delivery Sheet */}
       {showCompleteSheet && (
-        <div className="fixed inset-0 z-50 flex items-end">
-          <div className="absolute inset-0 bg-black/40" onClick={() => !actionLoading && setShowCompleteSheet(false)} />
-          <div className="relative w-full bg-white rounded-t-2xl p-5 pb-8 max-h-[85vh] overflow-y-auto animate-slide-up">
-            <div className="flex items-center justify-between mb-5">
-              <h3 className="text-base font-semibold">Complete Delivery</h3>
-              <button onClick={() => !actionLoading && setShowCompleteSheet(false)} className="p-1">
-                <X size={20} className="text-gray-400" />
+        <>
+          <div className="m-veil" onClick={() => !actionLoading && setShowCompleteSheet(false)} aria-hidden="true" />
+          <div className="m-sheet" role="dialog" aria-modal="true" aria-label="Complete delivery">
+            <div className="m-sheethead">
+              <h2>Complete delivery</h2>
+              <button type="button" onClick={() => !actionLoading && setShowCompleteSheet(false)} className="m-close" aria-label="Close">
+                <X aria-hidden="true" />
               </button>
             </div>
 
-            {/* Photo Capture */}
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/*"
-              capture="environment"
-              onChange={handlePhotoCapture}
-              className="hidden"
-            />
-            {photoPreview ? (
-              <div className="mb-4 relative">
-                <img src={photoPreview} alt="Proof" className="w-full h-40 object-cover rounded-lg" />
-                <button
-                  onClick={() => setPhoto(null)}
-                  className="absolute top-2 right-2 p-1 bg-black/50 rounded-full"
-                >
-                  <X size={14} className="text-white" />
-                </button>
-              </div>
-            ) : (
-              <button
-                onClick={() => fileInputRef.current?.click()}
-                className="w-full mb-4 py-3 border-2 border-dashed border-gray-300 rounded-lg flex items-center justify-center gap-2 text-sm text-gray-500 active:bg-gray-50"
-              >
-                <Camera size={18} /> Capture Photo (Optional)
-              </button>
-            )}
-
-            {/* Recipient Name */}
-            <label className="block text-sm font-medium text-gray-700 mb-1">Recipient Name</label>
-            <input
-              type="text"
-              value={recipientName}
-              onChange={e => setRecipientName(e.target.value)}
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm mb-4 focus:outline-none focus:ring-2 focus:ring-blue-500"
-              placeholder="Name of person receiving"
-            />
-
-            {/* COD Amount */}
-            <label className="block text-sm font-medium text-gray-700 mb-1">COD Amount Collected</label>
-            <div className="relative mb-5">
-              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-gray-500">GH₵</span>
+            <div className="m-sheetbody m-form">
+              {/* Photo Capture */}
               <input
-                type="number"
-                inputMode="decimal"
-                value={codAmount}
-                onChange={e => setCodAmount(e.target.value)}
-                className="w-full pl-12 pr-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                onChange={handlePhotoCapture}
+                className="sr-only"
+                tabIndex={-1}
+                aria-hidden="true"
               />
-            </div>
+              {photoPreview ? (
+                <div className="m-photo">
+                  <img src={photoPreview} alt="Proof" />
+                  <button type="button" onClick={() => setPhoto(null)} className="m-photoremove" aria-label="Remove photo">
+                    <span><X aria-hidden="true" /></span>
+                  </button>
+                </div>
+              ) : (
+                <button type="button" onClick={() => fileInputRef.current?.click()} className="m-capture">
+                  <Camera aria-hidden="true" /> Capture photo (optional)
+                </button>
+              )}
 
-            <button
-              onClick={handleComplete}
-              disabled={actionLoading || !recipientName.trim()}
-              className="w-full py-3 bg-green-600 text-white rounded-xl font-semibold text-sm disabled:opacity-50 active:bg-green-700"
-            >
-              {actionLoading ? 'Completing...' : 'Confirm Delivery'}
-            </button>
+              {/* Recipient Name */}
+              <Input
+                label="Recipient name"
+                type="text"
+                value={recipientName}
+                onChange={e => setRecipientName(e.target.value)}
+                placeholder="Name of person receiving"
+              />
+
+              {/* COD Amount */}
+              <div className="fl">
+                <label htmlFor="m-cod-amount">COD amount collected</label>
+                <div className="m-money">
+                  <span aria-hidden="true">{currencySymbol()}</span>
+                  <input
+                    id="m-cod-amount"
+                    type="number"
+                    inputMode="decimal"
+                    value={codAmount}
+                    onChange={e => setCodAmount(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleComplete}
+                disabled={actionLoading || !recipientName.trim()}
+                className="m-btn pri"
+              >
+                {actionLoading ? 'Completing...' : 'Confirm delivery'}
+              </button>
+            </div>
           </div>
-        </div>
+        </>
       )}
 
       {/* Failed Delivery Sheet */}
       {showFailedSheet && (
-        <div className="fixed inset-0 z-50 flex items-end">
-          <div className="absolute inset-0 bg-black/40" onClick={() => !actionLoading && setShowFailedSheet(false)} />
-          <div className="relative w-full bg-white rounded-t-2xl p-5 pb-8 animate-slide-up">
-            <div className="flex items-center justify-between mb-5">
-              <h3 className="text-base font-semibold">Report Failed Delivery</h3>
-              <button onClick={() => !actionLoading && setShowFailedSheet(false)} className="p-1">
-                <X size={20} className="text-gray-400" />
+        <>
+          <div className="m-veil" onClick={() => !actionLoading && setShowFailedSheet(false)} aria-hidden="true" />
+          <div className="m-sheet" role="dialog" aria-modal="true" aria-label="Report failed delivery">
+            <div className="m-sheethead">
+              <h2>Report failed delivery</h2>
+              <button type="button" onClick={() => !actionLoading && setShowFailedSheet(false)} className="m-close" aria-label="Close">
+                <X aria-hidden="true" />
               </button>
             </div>
 
-            <label className="block text-sm font-medium text-gray-700 mb-1">Reason</label>
-            <textarea
-              value={failReason}
-              onChange={e => setFailReason(e.target.value)}
-              rows={3}
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm mb-4 focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
-              placeholder="Why couldn't the delivery be completed?"
-            />
+            <div className="m-sheetbody m-form">
+              <div className="fl">
+                <label htmlFor="m-fail-reason">Reason</label>
+                <textarea
+                  id="m-fail-reason"
+                  value={failReason}
+                  onChange={e => setFailReason(e.target.value)}
+                  rows={3}
+                  placeholder="Why couldn't the delivery be completed?"
+                />
+              </div>
 
-            <button
-              type="button"
-              onClick={() => setReschedule(!reschedule)}
-              className="flex items-center gap-3 mb-5 cursor-pointer"
-            >
-              <div
-                className={`w-5 h-5 rounded border-2 flex items-center justify-center transition-colors ${
-                  reschedule ? 'bg-blue-600 border-blue-600' : 'border-gray-300'
-                }`}
+              {!reschedule && (
+                <Select
+                  label="Failure type"
+                  value={failureReason}
+                  onChange={e => setFailureReason(e.target.value as FailureReason)}
+                >
+                  {FAILURE_REASONS.map(r => (
+                    <option key={r.value} value={r.value}>{r.label}</option>
+                  ))}
+                </Select>
+              )}
+
+              <button
+                type="button"
+                role="checkbox"
+                aria-checked={reschedule}
+                onClick={() => setReschedule(!reschedule)}
+                className="m-check"
               >
-                {reschedule && <Check size={14} className="text-white" />}
-              </div>
-              <div className="flex items-center gap-1.5 text-sm text-gray-700">
-                <RotateCcw size={14} /> Reschedule for tomorrow
-              </div>
-            </button>
+                <span className={clsx('m-checkbox', reschedule && 'on')}>
+                  {reschedule && <Check aria-hidden="true" />}
+                </span>
+                <RotateCcw size={16} aria-hidden="true" /> Reschedule for tomorrow
+              </button>
 
-            <button
-              onClick={handleFailed}
-              disabled={actionLoading || !failReason.trim()}
-              className="w-full py-3 bg-red-600 text-white rounded-xl font-semibold text-sm disabled:opacity-50 active:bg-red-700"
-            >
-              {actionLoading ? 'Submitting...' : 'Submit'}
-            </button>
+              <button
+                type="button"
+                onClick={handleFailed}
+                disabled={actionLoading || !failReason.trim()}
+                className="m-btn bad"
+              >
+                {actionLoading ? 'Submitting...' : 'Submit'}
+              </button>
+            </div>
           </div>
-        </div>
+        </>
       )}
     </div>
   );

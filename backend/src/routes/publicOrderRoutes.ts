@@ -1,15 +1,19 @@
 import { Router } from 'express';
 import * as publicOrderController from '../controllers/publicOrderController';
-import { webhookLimiter, publicOrderLimiter } from '../middleware/rateLimiter';
+import { webhookLimiter, publicOrderLimiter, publicDownloadLimiter } from '../middleware/rateLimiter';
 import { validate } from '../middleware/validation';
 import { body, param } from 'express-validator';
 import { digitalDeliveryService } from '../services/digitalDeliveryService';
 import logger from '../utils/logger';
+import { resolveFormSlugTenant } from '../middleware/publicTenant';
 
 const router = Router();
 
 // Apply rate limiting to all public routes
 router.use(webhookLimiter);
+
+// Every /forms/:slug route resolves its tenant from the slug before any other query
+router.param('slug', resolveFormSlugTenant);
 
 // Validation rules
 const getFormValidation = [
@@ -27,7 +31,7 @@ const createOrderValidation = [
     .matches(/^\+?[0-9]{8,15}$/).withMessage('Invalid alternate phone number format'),
   body('formData.email').optional({ nullable: true, checkFalsy: true }).isEmail().withMessage('Invalid email format'),
   // Address and state are optional for digital products — validated in controller
-  body('formData.address').optional().notEmpty().withMessage('Address is required'),
+  body('formData.address').optional({ nullable: true, checkFalsy: true }).notEmpty().withMessage('Address is required'),
   body('formData.state').optional().notEmpty().withMessage('State is required'),
   body('selectedPackage').isObject().withMessage('Package selection is required'),
   body('selectedPackage.name').notEmpty().withMessage('Package name is required'),
@@ -95,7 +99,7 @@ router.post(
 );
 
 // Download digital product by token
-router.get('/download/:token', async (req, res) => {
+router.get('/download/:token', publicDownloadLimiter, async (req, res) => {
   try {
     const { token } = req.params;
     const result = await digitalDeliveryService.validateAndGetDownloadUrl(token);
@@ -103,6 +107,14 @@ router.get('/download/:token', async (req, res) => {
     if (!result) {
       res.status(404).json({
         error: 'Download link is invalid, expired, or has reached its download limit.',
+      });
+      return;
+    }
+
+    // The token exists but can no longer be used: 410 Gone, not a missing page
+    if ('gone' in result) {
+      res.status(410).json({
+        error: 'Download link has expired or has reached its download limit.',
       });
       return;
     }
@@ -120,5 +132,9 @@ router.get('/download/:token', async (req, res) => {
     res.status(500).json({ error: 'Failed to process download' });
   }
 });
+
+// M7-T08: Customer auto-confirm token endpoints
+router.get('/confirm/:token', publicOrderLimiter, publicOrderController.getConfirmOrder);
+router.post('/confirm/:token', publicOrderLimiter, publicOrderController.postConfirmOrder);
 
 export default router;

@@ -29,15 +29,24 @@ export interface RepPerformance {
   repName: string;
   totalOrders: number;
   deliveredOrders: number;
-  successRate: number;
+  /** Percent, null when there is nothing to divide. Confirmed / assigned. */
+  confirmationRate: number | null;
+  confirmed: number;
+  /** Percent, null when the rep has no closed orders. Delivered / closed among the orders the rep confirmed. */
+  deliveredFromConfirmedRate: number | null;
+  closedOrders: number;
   totalEarnings: number;
   monthlyEarnings: number;
   country: string | null;
   pendingOrders: number;
+  mtdConfirmationRate: number | null;
+  mtdDeliveredFromConfirmedRate: number | null;
   mtdDelivered: number;
-  mtdTotalAssigned: number;
-  mtdSuccessRate: number;
+  mtdClosed: number;
 }
+
+/** The numbers of a RepPerformance row, without the rep's identity. */
+export type RepPerformanceFigures = Omit<RepPerformance, 'repId' | 'repName' | 'country'>;
 
 export interface UpdateRepData {
   firstName?: string;
@@ -47,28 +56,6 @@ export interface UpdateRepData {
   country?: string;
   commissionAmount?: number;
   isActive?: boolean;
-}
-
-export interface RepPayout {
-  id: number;
-  repId: number;
-  amount: number;
-  method: string;
-  status: string;
-  payoutDate: string;
-  notes?: string;
-  createdAt: string;
-  _count?: {
-    orders: number;
-  };
-}
-
-export interface PendingPayment {
-  orderId: number;
-  totalAmount: number;
-  commissionAmount: number;
-  customerName: string;
-  deliveredAt: string;
 }
 
 export const customerRepsService = {
@@ -139,31 +126,20 @@ export const customerRepsService = {
         repId: p.repId,
         repName: p.repName,
         totalOrders: p.metrics?.totalAssigned || 0,
-        deliveredOrders: p.metrics?.deliveredCount || 0,
-        successRate: p.metrics?.successRate || 0,
+        deliveredOrders: p.metrics?.deliveredFromConfirmedRate?.detail?.delivered || 0,
+        confirmationRate: p.metrics?.confirmationRate?.value ?? null,
+        confirmed: p.metrics?.confirmationRate?.detail?.confirmed || 0,
+        deliveredFromConfirmedRate: p.metrics?.deliveredFromConfirmedRate?.value ?? null,
+        closedOrders: p.metrics?.deliveredFromConfirmedRate?.detail?.closed || 0,
         totalEarnings: p.metrics?.totalEarnings || 0,
         monthlyEarnings: p.metrics?.monthlyEarnings || 0,
         country: p.country || null,
         pendingOrders,
-        mtdDelivered: p.metrics?.mtdDelivered || 0,
-        mtdTotalAssigned: p.metrics?.mtdTotalAssigned || 0,
-        mtdSuccessRate: p.metrics?.mtdSuccessRate || 0,
+        mtdConfirmationRate: p.metrics?.mtdConfirmationRate?.value ?? null,
+        mtdDeliveredFromConfirmedRate: p.metrics?.mtdDeliveredFromConfirmedRate?.value ?? null,
+        mtdDelivered: p.metrics?.mtdDeliveredFromConfirmedRate?.detail?.delivered || 0,
+        mtdClosed: p.metrics?.mtdDeliveredFromConfirmedRate?.detail?.closed || 0,
       };
     });
-  },
-
-  async getPendingPayments(id: string): Promise<PendingPayment[]> {
-    const response = await apiClient.get(`/api/users/reps/${id}/pending-payments`);
-    return response.data || [];
-  },
-
-  async getPayoutHistory(id: string): Promise<RepPayout[]> {
-    const response = await apiClient.get(`/api/users/reps/${id}/payout-history`);
-    return response.data || [];
-  },
-
-  async processPayout(id: string, data: { amount: number; method: string; orderIds: number[]; notes?: string }): Promise<RepPayout> {
-    const response = await apiClient.post(`/api/users/reps/${id}/process-payout`, data);
-    return response.data.payout;
   }
 };

@@ -20,13 +20,14 @@ jest.mock('../../utils/socketInstance', () => ({
 describe('Bulk Agent Collection Reconciliation Integration', () => {
     let testUser: any;
     let testAgent: any;
+    let testTenantId: string;
     let testOrders: any[] = [];
     let draftCollections: any[] = [];
 
     beforeEach(async () => {
         GLAccountService.clearCache();
         // Unscoped cleanup, then seed + enter tenant context (mirrors a request).
-        await withGlTestTenant(async () => {
+        testTenantId = await withGlTestTenant(async () => {
             // Clean up - Order matters due to foreign keys
             await prisma.accountTransaction.deleteMany({});
             await (prisma as any).agentCollection.deleteMany({});
@@ -50,7 +51,7 @@ describe('Bulk Agent Collection Reconciliation Integration', () => {
         ];
         for (const a of accounts) {
             await prisma.account.upsert({
-                where: { code: a.code },
+                where: { tenantId_code: { tenantId: testTenantId, code: a.code } },
                 update: a as Prisma.AccountUpdateInput,
                 create: a
             });
@@ -115,6 +116,7 @@ describe('Bulk Agent Collection Reconciliation Integration', () => {
 
             const collection = await (prisma as any).agentCollection.create({
                 data: {
+                    tenantId: testTenantId,
                     orderId: order.id,
                     agentId: testAgent.id,
                     amount: new Decimal(1000 * (i + 1)),
@@ -124,6 +126,11 @@ describe('Bulk Agent Collection Reconciliation Integration', () => {
             });
             draftCollections.push(collection);
         }
+
+        // The delivery flow adds each collection to the partner's cash held; a verify takes it off again and may not go below zero
+        await (prisma as any).agentBalance.create({
+            data: { tenantId: testTenantId, agentId: testAgent.id, totalCollected: 6000, totalDeposited: 0, currentBalance: 6000 }
+        });
     });
 
     it('should verify multiple collections in bulk', async () => {
@@ -153,14 +160,14 @@ describe('Bulk Agent Collection Reconciliation Integration', () => {
             expect(o.paymentStatus).toBe('reconciled');
         });
 
-        // Verify GL Entries created
+        // Verifying a collection posts no journal entry (M5-T07, F-904)
         const glEntries = await prisma.journalEntry.findMany({
             where: {
                 sourceId: { in: ids },
                 sourceType: 'agent_collection'
             }
         });
-        expect(glEntries).toHaveLength(3);
+        expect(glEntries).toHaveLength(0);
     });
 
     it('should roll back all if one verification fails (atomic transaction)', async () => {

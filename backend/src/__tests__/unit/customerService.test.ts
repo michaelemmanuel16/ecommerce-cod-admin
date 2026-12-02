@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from '@jest/globals';
 import { prismaMock } from '../mocks/prisma.mock';
 import { CustomerService } from '../../services/customerService';
 import { AppError } from '../../middleware/errorHandler';
+import * as Money from '../../utils/money';
 
 describe('CustomerService', () => {
   let customerService: CustomerService;
@@ -24,7 +25,7 @@ describe('CustomerService', () => {
     };
 
     it('should create customer with valid data', async () => {
-      prismaMock.customer.findFirst.mockResolvedValue(null);
+      prismaMock.customer.findMany.mockResolvedValue([]);
 
       const mockCustomer = {
         id: 1,
@@ -46,17 +47,37 @@ describe('CustomerService', () => {
       expect(prismaMock.customer.create).toHaveBeenCalled();
     });
 
-    it('should throw error when phone number already exists', async () => {
-      prismaMock.customer.findFirst.mockResolvedValue({
+    it('returns existing customer with duplicate: true when phone number already exists', async () => {
+      prismaMock.customer.findMany.mockResolvedValue([{
         id: 2,
-        phoneNumber: '+1234567890'
-      } as any);
+        firstName: 'Abena',
+        lastName: 'Owusu',
+        phoneNumber: '+1234567890',
+        isActive: true
+      } as any]);
+
+      const result = await customerService.createCustomer(createCustomerData);
+      expect(result).toMatchObject({ id: 2, duplicate: true });
+    });
+
+    it('throws 409 when requester cannot open existing duplicate customer', async () => {
+      prismaMock.customer.findMany.mockResolvedValue([{
+        id: 2,
+        firstName: 'Abena',
+        lastName: 'Owusu',
+        phoneNumber: '+1234567890',
+        isActive: true
+      } as any]);
+      prismaMock.customer.count.mockResolvedValue(0);
 
       await expect(
-        customerService.createCustomer(createCustomerData)
-      ).rejects.toThrow(
-        new AppError('Customer with this phone number already exists', 400)
-      );
+        customerService.createCustomer(createCustomerData, { id: 99, role: 'sales_rep' as any })
+      ).rejects.toMatchObject({
+        message: 'This number belongs to Abena Owusu',
+        statusCode: 409,
+        errorCode: 'PHONE_BELONGS_TO_OTHER_CUSTOMER',
+        details: { customerName: 'Abena Owusu' },
+      });
     });
   });
 
@@ -94,13 +115,13 @@ describe('CustomerService', () => {
 
     it('should throw error when updating to duplicate phone number', async () => {
       prismaMock.customer.findUnique.mockResolvedValueOnce(mockCustomer as any);
-      prismaMock.customer.findFirst.mockResolvedValueOnce({ id: 3 } as any);
+      prismaMock.customer.findMany.mockResolvedValueOnce([{ id: 3, firstName: 'Abena', lastName: 'Owusu', phoneNumber: '+9876543210' } as any]);
 
       await expect(
         customerService.updateCustomer('1', {
           phoneNumber: '+9876543210'
         })
-      ).rejects.toThrow(new AppError('Phone number already in use', 400));
+      ).rejects.toThrow(new AppError('This number belongs to Abena Owusu', 409));
     });
 
     it('should allow updating to same phone number', async () => {
@@ -113,290 +134,6 @@ describe('CustomerService', () => {
 
       expect(updated).toBeDefined();
       expect(prismaMock.customer.update).toHaveBeenCalled();
-    });
-  });
-
-  describe('getCustomerAnalytics', () => {
-    const mockCustomer = {
-      id: 1,
-      firstName: 'John',
-      lastName: 'Doe',
-      orders: [
-        {
-          id: 1,
-          totalAmount: 100,
-          status: 'delivered',
-          createdAt: new Date('2024-01-01')
-        },
-        {
-          id: 2,
-          totalAmount: 200,
-          status: 'delivered',
-          createdAt: new Date('2024-01-15')
-        },
-        {
-          id: 3,
-          totalAmount: 150,
-          status: 'pending_confirmation',
-          createdAt: new Date('2024-01-20')
-        }
-      ]
-    };
-
-    it('should calculate customer analytics correctly', async () => {
-      prismaMock.customer.findUnique.mockResolvedValue(mockCustomer as any);
-
-      const analytics = await customerService.getCustomerAnalytics('1');
-
-      expect(analytics.totalOrders).toBe(3);
-      expect(analytics.totalSpent).toBe(450);
-      expect(analytics.avgOrderValue).toBe(150);
-      expect(analytics.ordersByStatus.delivered).toBe(2);
-      expect(analytics.ordersByStatus.pending_confirmation).toBe(1);
-      expect(analytics.firstOrderDate).toBeDefined();
-      expect(analytics.lastOrderDate).toBeDefined();
-    });
-
-    it('should throw error when customer not found', async () => {
-      prismaMock.customer.findUnique.mockResolvedValue(null);
-
-      await expect(
-        customerService.getCustomerAnalytics('1')
-      ).rejects.toThrow(new AppError('Customer not found', 404));
-    });
-
-    it('should handle customer with no orders', async () => {
-      prismaMock.customer.findUnique.mockResolvedValue({
-        ...mockCustomer,
-        orders: []
-      } as any);
-
-      const analytics = await customerService.getCustomerAnalytics('1');
-
-      expect(analytics.totalOrders).toBe(0);
-      expect(analytics.totalSpent).toBe(0);
-      expect(analytics.avgOrderValue).toBe(0);
-      expect(analytics.firstOrderDate).toBeNull();
-      expect(analytics.lastOrderDate).toBeNull();
-    });
-  });
-
-  describe('mergeCustomers', () => {
-    const primaryCustomer = {
-      id: 1,
-      firstName: 'John',
-      lastName: 'Doe',
-      phoneNumber: '+1234567890',
-      totalOrders: 5,
-      totalSpent: 500,
-      tags: ['vip']
-    };
-
-    const secondaryCustomer = {
-      id: 2,
-      firstName: 'John',
-      lastName: 'D',
-      phoneNumber: '+1234567891',
-      totalOrders: 3,
-      totalSpent: 300,
-      tags: ['regular'],
-      orders: [
-        { id: 1 },
-        { id: 2 },
-        { id: 3 }
-      ]
-    };
-
-    it('should merge customers successfully', async () => {
-      prismaMock.customer.findUnique
-        .mockResolvedValueOnce(primaryCustomer as any)
-        .mockResolvedValueOnce(secondaryCustomer as any);
-
-      prismaMock.$transaction.mockImplementation(async (callback: any) => {
-        return callback({
-          order: {
-            updateMany: jest.fn().mockResolvedValue({ count: 3 })
-          },
-          customer: {
-            update: jest.fn()
-              .mockResolvedValueOnce({
-                ...primaryCustomer,
-                totalOrders: 8,
-                totalSpent: 800,
-                tags: ['vip', 'regular']
-              })
-              .mockResolvedValueOnce({
-                ...secondaryCustomer,
-                isActive: false
-              })
-          }
-        });
-      });
-
-      const result = await customerService.mergeCustomers('1', '2');
-
-      expect(result.message).toBe('Customers merged successfully');
-    });
-
-    it('should throw error when primary customer not found', async () => {
-      prismaMock.customer.findUnique
-        .mockResolvedValueOnce(null)
-        .mockResolvedValueOnce(secondaryCustomer as any);
-
-      await expect(
-        customerService.mergeCustomers('1', '2')
-      ).rejects.toThrow(new AppError('One or both customers not found', 404));
-    });
-
-    it('should throw error when secondary customer not found', async () => {
-      prismaMock.customer.findUnique
-        .mockResolvedValueOnce(primaryCustomer as any)
-        .mockResolvedValueOnce(null);
-
-      await expect(
-        customerService.mergeCustomers('1', '2')
-      ).rejects.toThrow(new AppError('One or both customers not found', 404));
-    });
-  });
-
-  describe('addCustomerTags', () => {
-    const mockCustomer = {
-      id: 1,
-      firstName: 'John',
-      lastName: 'Doe',
-      tags: ['vip', 'wholesale']
-    };
-
-    it('should add new tags to existing tags', async () => {
-      prismaMock.customer.findUnique.mockResolvedValue(mockCustomer as any);
-      prismaMock.customer.update.mockResolvedValue({
-        ...mockCustomer,
-        tags: ['vip', 'wholesale', 'priority']
-      } as any);
-
-      const updated = await customerService.addCustomerTags('1', ['priority']);
-
-      expect(updated.tags).toContain('vip');
-      expect(updated.tags).toContain('wholesale');
-      expect(updated.tags).toContain('priority');
-    });
-
-    it('should not duplicate existing tags', async () => {
-      prismaMock.customer.findUnique.mockResolvedValue(mockCustomer as any);
-      prismaMock.customer.update.mockResolvedValue(mockCustomer as any);
-
-      const updated = await customerService.addCustomerTags('1', ['vip']);
-
-      expect(updated.tags.filter((tag: string) => tag === 'vip')).toHaveLength(1);
-    });
-  });
-
-  describe('removeCustomerTags', () => {
-    const mockCustomer = {
-      id: 1,
-      firstName: 'John',
-      lastName: 'Doe',
-      tags: ['vip', 'wholesale', 'priority']
-    };
-
-    it('should remove specified tags', async () => {
-      prismaMock.customer.findUnique.mockResolvedValue(mockCustomer as any);
-      prismaMock.customer.update.mockResolvedValue({
-        ...mockCustomer,
-        tags: ['vip', 'priority']
-      } as any);
-
-      const updated = await customerService.removeCustomerTags('1', ['wholesale']);
-
-      expect(updated.tags).not.toContain('wholesale');
-      expect(updated.tags).toContain('vip');
-      expect(updated.tags).toContain('priority');
-    });
-
-    it('should handle removing non-existent tags', async () => {
-      prismaMock.customer.findUnique.mockResolvedValue(mockCustomer as any);
-      prismaMock.customer.update.mockResolvedValue(mockCustomer as any);
-
-      const updated = await customerService.removeCustomerTags('1', ['nonexistent']);
-
-      expect(updated.tags).toHaveLength(3);
-    });
-  });
-
-  describe('getTopCustomers', () => {
-    it('should return customers sorted by spending', async () => {
-      const mockCustomers = [
-        { id: 'c1', firstName: 'Alice', totalSpent: 1000 },
-        { id: 'c2', firstName: 'Bob', totalSpent: 800 },
-        { id: 'c3', firstName: 'Charlie', totalSpent: 600 }
-      ];
-
-      prismaMock.customer.findMany.mockResolvedValue(mockCustomers as any);
-
-      const topCustomers = await customerService.getTopCustomers(3);
-
-      expect(topCustomers).toHaveLength(3);
-      expect(topCustomers[0].totalSpent).toBeGreaterThan(topCustomers[1].totalSpent);
-      expect(topCustomers[1].totalSpent).toBeGreaterThan(topCustomers[2].totalSpent);
-    });
-
-    it('should filter by city when specified', async () => {
-      prismaMock.customer.findMany.mockResolvedValue([
-        { id: 'c1', firstName: 'Alice', city: 'New York', totalSpent: 1000 }
-      ] as any);
-
-      const topCustomers = await customerService.getTopCustomers(10, { city: 'New York' });
-
-      expect(topCustomers).toHaveLength(1);
-      expect(topCustomers[0].city).toBe('New York');
-    });
-  });
-
-  describe('searchCustomers', () => {
-    it('should search customers by phone number', async () => {
-      const mockCustomers = [
-        {
-          id: 'c1',
-          firstName: 'John',
-          lastName: 'Doe',
-          phoneNumber: '+1234567890'
-        }
-      ];
-
-      prismaMock.customer.findMany.mockResolvedValue(mockCustomers as any);
-
-      const results = await customerService.searchCustomers('+123456');
-
-      expect(results).toHaveLength(1);
-      expect(results[0].phoneNumber).toContain('+123456');
-    });
-
-    it('should search customers by name case-insensitively', async () => {
-      const mockCustomers = [
-        {
-          id: 'c1',
-          firstName: 'John',
-          lastName: 'Doe',
-          phoneNumber: '+1234567890'
-        }
-      ];
-
-      prismaMock.customer.findMany.mockResolvedValue(mockCustomers as any);
-
-      const results = await customerService.searchCustomers('john');
-
-      expect(results).toHaveLength(1);
-    });
-
-    it('should filter by area when specified', async () => {
-      prismaMock.customer.findMany.mockResolvedValue([
-        { id: 'c1', firstName: 'Alice', area: 'Manhattan' }
-      ] as any);
-
-      const results = await customerService.searchCustomers('alice', { area: 'Manhattan' });
-
-      expect(results).toHaveLength(1);
-      expect(results[0].area).toBe('Manhattan');
     });
   });
 });

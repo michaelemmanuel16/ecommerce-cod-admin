@@ -7,7 +7,12 @@ export interface AuthRequest extends Request {
     email: string;
     role: UserRole;
     tenantId?: string | null;
+    sid?: number;
   };
+  /** Set by authenticate() once it has verified the platform-admin flag (saves a second lookup). */
+  isPlatformAdmin?: boolean;
+  /** Set on the inventory read routes for a delivery agent: the only stock location they may read. */
+  scopeLocationId?: number;
 }
 
 export interface JWTPayload {
@@ -15,6 +20,8 @@ export interface JWTPayload {
   email: string;
   role: UserRole;
   tenantId?: string | null;
+  /** UserSession id. Absent on tokens issued before sessions existed (M3-T23). */
+  sid?: number;
 }
 
 export interface PaginationParams {

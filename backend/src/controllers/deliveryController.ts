@@ -1,12 +1,18 @@
 import { Response } from 'express';
 import { AuthRequest } from '../types';
 import deliveryService from '../services/deliveryService';
+import { proofAndAttempts } from '../services/deliveryProofService';
+import { clearCache } from '../middleware/cache';
+
+const isAgent = (req: AuthRequest) => req.user!.role === 'delivery_agent';
+const requesterOf = (req: AuthRequest) => ({ id: req.user!.id, role: req.user!.role });
 
 export const getAllDeliveries = async (req: AuthRequest, res: Response): Promise<void> => {
   const { agentId, status, page = 1, limit = 20 } = req.query;
 
   const result = await deliveryService.getAllDeliveries({
-    agentId: agentId as string | undefined,
+    // a delivery agent only ever lists their own deliveries
+    agentId: isAgent(req) ? String(req.user!.id) : (agentId as string | undefined),
     status: status as string | undefined,
     page: Number(page),
     limit: Number(limit)
@@ -17,7 +23,7 @@ export const getAllDeliveries = async (req: AuthRequest, res: Response): Promise
 
 export const getDelivery = async (req: AuthRequest, res: Response): Promise<void> => {
   const { id } = req.params;
-  const delivery = await deliveryService.getDeliveryById(id);
+  const delivery = await deliveryService.getDeliveryById(id, requesterOf(req));
   res.json({ delivery });
 };
 
@@ -25,12 +31,11 @@ export const uploadProofOfDelivery = async (req: AuthRequest, res: Response): Pr
   const { id } = req.params;
   const { proofType, proofData, recipientName, recipientPhone } = req.body;
 
-  const delivery = await deliveryService.uploadProofOfDelivery(id, {
-    proofType,
-    proofData,
-    recipientName,
-    recipientPhone
-  });
+  const delivery = await deliveryService.uploadProofOfDelivery(
+    id,
+    { proofType, proofData, recipientName, recipientPhone },
+    requesterOf(req)
+  );
 
   res.json({ delivery });
 };
@@ -41,14 +46,13 @@ export const completeDelivery = async (req: AuthRequest, res: Response): Promise
 
   const result = await deliveryService.completeDelivery(
     id,
-    {
-      codAmount,
-      proofType,
-      proofData,
-      recipientName
-    },
-    req.user?.id?.toString()
+    { codAmount, proofType, proofData, recipientName },
+    req.user?.id?.toString(),
+    requesterOf(req)
   );
+
+  // The analytics answers (agent dashboard counts) change with a delivery
+  clearCache('/api/analytics');
 
   res.json(result);
 };
@@ -70,22 +74,9 @@ export const getAgentOrders = async (req: AuthRequest, res: Response): Promise<v
 };
 
 export const getDeliveryByOrderId = async (req: AuthRequest, res: Response): Promise<void> => {
-  const { orderId } = req.params;
-  const delivery = await deliveryService.getDeliveryByOrderId(
-    parseInt(orderId, 10),
-    req.user!.role === 'delivery_agent' ? req.user!.id : undefined
-  );
-  res.json({ delivery });
-};
-
-export const getAgentRoute = async (req: AuthRequest, res: Response): Promise<void> => {
-  const { agentId } = req.params;
-  const { date } = req.query;
-
-  const route = await deliveryService.getAgentRoute(
-    agentId,
-    date ? new Date(date as string) : undefined
-  );
-
-  res.json({ route });
+  const id = parseInt(req.params.orderId, 10);
+  const delivery = await deliveryService.getDeliveryByOrderId(id, isAgent(req) ? req.user!.id : undefined);
+  // F-711, F-713: the proof block (photo by a signed link that expires) and the attempts. The stored photo address is not sent to admin roles.
+  const { proof, attempts } = await proofAndAttempts(id, delivery);
+  res.json({ delivery: isAgent(req) ? delivery : { ...delivery, proofImageUrl: null }, proof, attempts });
 };

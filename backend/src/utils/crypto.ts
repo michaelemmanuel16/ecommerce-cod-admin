@@ -14,13 +14,31 @@ export const generateSignature = (payload: string): string => {
     .digest('hex');
 };
 
-export const verifySignature = (payload: string, signature: string): boolean => {
-  const expectedSignature = generateSignature(payload);
-  return crypto.timingSafeEqual(
-    Buffer.from(signature),
-    Buffer.from(expectedSignature)
+/**
+ * Constant-time string compare. Both sides are hashed first so a length mismatch
+ * returns false instead of throwing (and leaks nothing about the length).
+ */
+export const safeEqual = (a: string, b: string): boolean =>
+  crypto.timingSafeEqual(
+    crypto.createHash('sha256').update(a).digest(),
+    crypto.createHash('sha256').update(b).digest()
   );
-};
+
+const MINUTE_MS = 60 * 1000;
+
+/**
+ * A single-use link token: 32 random bytes as hex, its SHA-256 hash (the only part stored) and the moment it stops working.
+ * Used by password reset and the staff invite.
+ */
+export function newHashedToken(ttlMs: number, now: Date = new Date()): { raw: string; hash: string; expiresAt: Date } {
+  const raw = crypto.randomBytes(32).toString('hex');
+  return { raw, hash: sha256Hex(raw), expiresAt: new Date(now.getTime() + ttlMs) };
+}
+
+export const RESET_TOKEN_TTL_MS = 15 * MINUTE_MS;
+
+export const verifySignature = (payload: string, signature: string): boolean =>
+  safeEqual(signature, generateSignature(payload));
 
 /**
  * SECURITY NOTE: API Key Generation
@@ -36,3 +54,6 @@ export const verifySignature = (payload: string, signature: string): boolean => 
 export const generateApiKey = (): string => {
   return crypto.randomBytes(32).toString('hex');
 };
+
+/** Hex SHA-256 of a text (a file fingerprint). */
+export const sha256Hex = (text: string): string => crypto.createHash('sha256').update(text).digest('hex');

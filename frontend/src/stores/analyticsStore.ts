@@ -13,6 +13,7 @@ import {
 } from '../services/analytics.service';
 import { deliveriesService } from '../services/deliveries.service';
 import { getSocket } from '../services/socket';
+import { formatOrderNumber } from '../utils/orderNumber';
 import toast from 'react-hot-toast';
 
 interface AnalyticsState {
@@ -51,6 +52,13 @@ interface AnalyticsState {
   setupSocketListeners: () => void;
 }
 
+// Refresh metrics when order status changes. A named handler, so setup can remove just this one.
+function refreshOnStatusChange() {
+  const { fetchDashboardMetrics, fetchPendingOrders } = useAnalyticsStore.getState();
+  fetchDashboardMetrics();
+  fetchPendingOrders();
+}
+
 export const useAnalyticsStore = create<AnalyticsState>((set, get) => {
   return {
     metrics: null,
@@ -76,7 +84,8 @@ export const useAnalyticsStore = create<AnalyticsState>((set, get) => {
       socket.off('order:created');
       socket.off('order:updated');
       socket.off('order:assigned');
-      socket.off('order:status_changed');
+      // Remove only this store's handler: the orders store and the toast also listen for this event.
+      socket.off('order:status_changed', refreshOnStatusChange);
       socket.off('delivery:completed');
 
       socket.on('order:created', () => {
@@ -100,11 +109,7 @@ export const useAnalyticsStore = create<AnalyticsState>((set, get) => {
         get().fetchAgentPerformance();
       });
 
-      socket.on('order:status_changed', () => {
-        // Refresh metrics when order status changes
-        get().fetchDashboardMetrics();
-        get().fetchPendingOrders();
-      });
+      socket.on('order:status_changed', refreshOnStatusChange);
 
       socket.on('delivery:completed', () => {
         // Refresh metrics when delivery is completed
@@ -222,7 +227,7 @@ export const useAnalyticsStore = create<AnalyticsState>((set, get) => {
         const data = await deliveriesService.getAgentOrders({ status: 'ready_for_pickup', limit: 5 });
         const readyForPickup: PendingOrder[] = (data.deliveries || []).map(d => ({
           id: d.orderId,
-          orderNumber: `#${String(d.orderId).padStart(6, '0')}`,
+          orderNumber: formatOrderNumber(d.orderId),
           customerName: d.order?.customer ? `${d.order.customer.firstName} ${d.order.customer.lastName}` : 'Unknown',
           customerPhone: d.order?.customer?.phoneNumber || '',
           customerArea: d.order?.deliveryArea || '',

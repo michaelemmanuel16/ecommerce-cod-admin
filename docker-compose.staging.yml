@@ -44,6 +44,8 @@ services:
       - "3001:3000"  # Expose on different port to avoid conflict with production
     environment:
       NODE_ENV: production
+      # Staging builds as production but must not reach the live Facebook pixel or CAPI (utils/trackingEnabled).
+      APP_ENV: staging
       PORT: 3000
       DATABASE_URL: postgresql://${POSTGRES_USER:-ecommerce_user}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-ecommerce_cod_staging}
       REDIS_HOST: redis
@@ -52,6 +54,7 @@ services:
       JWT_SECRET: ${JWT_SECRET}
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
       WEBHOOK_SECRET: ${WEBHOOK_SECRET}
+      METRICS_TOKEN: ${METRICS_TOKEN:-}
       FRONTEND_URL: ${FRONTEND_URL:-https://staging.codadminpro.com}
       CORS_ORIGIN: ${CORS_ORIGIN:-https://staging.codadminpro.com}
       WHATSAPP_APP_SECRET: ${WHATSAPP_APP_SECRET}
@@ -60,6 +63,14 @@ services:
       PLATFORM_PAYSTACK_PUBLIC_KEY: ${PLATFORM_PAYSTACK_PUBLIC_KEY}
       META_APP_ID: ${META_APP_ID:-}
       META_APP_SECRET: ${META_APP_SECRET:-}
+      META_ADS_CONFIG_ID: ${META_ADS_CONFIG_ID:-}
+      # Staging has its own R2 bucket (codadmin-uploads-staging, https://img-staging.codadminpro.com). All 5 or none.
+      R2_ACCOUNT_ID: ${R2_ACCOUNT_ID:-}
+      R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:-}
+      R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:-}
+      R2_BUCKET: ${R2_BUCKET:-}
+      R2_PUBLIC_URL: ${R2_PUBLIC_URL:-}
+      ARKESEL_CALLBACK_TOKEN: ${ARKESEL_CALLBACK_TOKEN:-}
       BACKEND_URL: ${BACKEND_URL:-https://staging.codadminpro.com}
     volumes:
       - backend_uploads_staging:/app/uploads

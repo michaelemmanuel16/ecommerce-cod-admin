@@ -1,13 +1,15 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { User, LoginCredentials, RegisterData, UserPreferences, Permissions } from '../types';
-import { authService } from '../services/auth.service';
+import type { User, LoginCredentials, UserPreferences, Permissions } from '../types';
+import { authService, type LoginResponse } from '../services/auth.service';
 import { usersService } from '../services/users.service';
 import { connectSocket, disconnectSocket, getSocket } from '../services/socket';
 import { useAnalyticsStore } from './analyticsStore';
 import { useDeliveryAgentsStore } from './deliveryAgentsStore';
 import { useCustomerRepsStore } from './customerRepsStore';
 import { useOrdersStore } from './ordersStore';
+import { useInboxStore } from './inboxStore';
+import { clearBlockCache } from '../pages/financial/profit/useBlock';
 import toast from 'react-hot-toast';
 
 interface AuthState {
@@ -15,13 +17,20 @@ interface AuthState {
   accessToken: string | null;
   refreshToken: string | null;
   permissions: Permissions | null;
+  /** From /api/auth/me. null until the first answer; the sidebar shows placeholders meanwhile. */
+  menu: string[] | null;
+  homeRoute: string | null;
+  roles: Array<{ id: number | null; name: string }> | null;
   isAuthenticated: boolean;
   isLoading: boolean;
   login: (credentials: LoginCredentials) => Promise<void>;
-  register: (data: RegisterData) => Promise<void>;
+  /** Accept an invite link: choose a password and be signed in. */
+  acceptInvite: (token: string, password: string) => Promise<void>;
   registerTenant: (data: { companyName: string; adminEmail: string; adminPassword: string; adminName: string; planName?: string }) => Promise<void>;
   logout: (showToast?: boolean) => void;
-  setAccessToken: (token: string) => void;
+  setAccessToken: (token: string, refreshToken?: string) => void;
+  /** Merge saved profile fields into the signed-in user, so the header shows them at once. */
+  patchUser: (fields: Partial<User>) => void;
   updatePreferences: (preferences: UserPreferences) => Promise<void>;
   refreshPermissions: () => Promise<void>;
   setupPermissionListener: () => void;
@@ -31,68 +40,67 @@ interface AuthState {
 
 export const useAuthStore = create<AuthState>()(
   persist(
-    (set, get) => ({
-      user: null,
-      accessToken: null,
-      refreshToken: null,
-      permissions: null,
-      isAuthenticated: false,
-      isLoading: false,  // This should not be persisted
-
-      login: async (credentials: LoginCredentials) => {
+    (set, get) => {
+      /** Sign in with the answer of a login-shaped call (login, accept-invite): store the session, greet, connect. */
+      const applySession = async (call: () => Promise<LoginResponse>, greeting: (user: User) => string) => {
         set({ isLoading: true });
         try {
-          const { user, tokens, permissions } = await authService.login(credentials);
+          const { user, tokens, permissions } = await call();
+          clearBlockCache(); // a new person signing in must not see the last person's cached Finance answers
           set({
             user,
             accessToken: tokens.accessToken,
             refreshToken: tokens.refreshToken,
             permissions: permissions || null,
+            // The menu of the last session must not outlive it: the sidebar waits for /me (refreshPermissions) so it never
+            // draws a partial list from an old menu and the sign-in permissions.
+            menu: null, homeRoute: null, roles: null,
             isAuthenticated: true,
             isLoading: false,
           });
-          toast.success(`Welcome back, ${user.firstName} ${user.lastName}!`);
+          toast.success(greeting(user));
           connectSocket();
           get().initSocket();
         } catch (error) {
           set({ isLoading: false });
           throw error;
         }
+      };
+
+      return ({
+      user: null,
+      accessToken: null,
+      refreshToken: null,
+      permissions: null,
+      menu: null,
+      homeRoute: null,
+      roles: null,
+      isAuthenticated: false,
+      isLoading: false,  // This should not be persisted
+
+      login: async (credentials: LoginCredentials) => {
+        await applySession(() => authService.login(credentials), (user) => `Welcome back, ${user.firstName} ${user.lastName}`);
       },
 
-      register: async (data: RegisterData) => {
-        set({ isLoading: true });
-        try {
-          const { user, tokens } = await authService.register(data);
-          set({
-            user,
-            accessToken: tokens.accessToken,
-            refreshToken: tokens.refreshToken,
-            permissions: null,
-            isAuthenticated: true,
-            isLoading: false,
-          });
-          toast.success(`Welcome, ${user.firstName} ${user.lastName}!`);
-          connectSocket();
-        } catch (error) {
-          set({ isLoading: false });
-          throw error;
-        }
+      acceptInvite: async (token: string, password: string) => {
+        await applySession(() => authService.acceptInvite(token, password), (user) => `Welcome, ${user.firstName}`);
       },
 
       registerTenant: async (data) => {
         set({ isLoading: true });
         try {
           const { user, tokens } = await authService.registerTenant(data);
+          clearBlockCache();
           set({
             user,
             accessToken: tokens.accessToken,
             refreshToken: tokens.refreshToken,
             permissions: null,
+            menu: null, homeRoute: null, roles: null,
             isAuthenticated: true,
             isLoading: false,
           });
-          toast.success(`Welcome, ${user.firstName}! Let's set up your company.`);
+          toast.success(`Welcome, ${user.firstName}. Let's set up your company.`);
           connectSocket();
         } catch (error) {
           set({ isLoading: false });
@@ -117,16 +125,27 @@ export const useAuthStore = create<AuthState>()(
           accessToken: null,
           refreshToken: null,
           permissions: null,
+          menu: null,
+          homeRoute: null,
+          roles: null,
           isAuthenticated: false,
         });
         disconnectSocket();
+        useInboxStore.getState().stop(); // the next person to sign in must not see this count
+        clearBlockCache(); // nor the cached Finance answers
         if (showToast) {
           toast.success('Logged out successfully');
         }
       },
 
-      setAccessToken: (token: string) => {
-        set({ accessToken: token });
+      // The server rotates the refresh token on every refresh (M3-T23): keep the new one
+      setAccessToken: (token: string, refreshToken?: string) => {
+        set(refreshToken ? { accessToken: token, refreshToken } : { accessToken: token });
+      },
+
+      patchUser: (fields: Partial<User>) => {
+        const current = get().user;
+        if (current) set({ user: { ...current, ...fields } });
       },
 
       updatePreferences: async (preferences: UserPreferences) => {
@@ -154,9 +173,12 @@ export const useAuthStore = create<AuthState>()(
             return;
           }
 
-          const { permissions } = await authService.getMe();
-          set({ permissions: permissions || null });
-          console.log('[AuthStore] Permissions refreshed successfully');
+          const { user: me, permissions, menu, homeRoute, roles } = await authService.getMe();
+          // The sign-in answer has no display name or photo; /me does, so the menu, the sidebar and the greeting can use them.
+          set({
+            permissions: permissions || null, menu: menu ?? null, homeRoute: homeRoute ?? null, roles: roles ?? null,
+            user: { ...user, displayName: me?.displayName ?? user.displayName, photoUrl: me?.photoUrl ?? user.photoUrl },
+          });
         } catch (error) {
           console.error('[AuthStore] Failed to refresh permissions:', error);
         }
@@ -215,10 +237,12 @@ export const useAuthStore = create<AuthState>()(
         useDeliveryAgentsStore.getState().setupSocketListeners();
         useCustomerRepsStore.getState().setupSocketListeners();
         useOrdersStore.getState().setupSocketListeners();
+        useInboxStore.getState().start();
 
         console.log('[AuthStore] All socket listeners initialized');
       },
-    }),
+      });
+    },
     {
       name: 'auth-storage',
       partialize: (state) => ({
@@ -226,6 +250,9 @@ export const useAuthStore = create<AuthState>()(
         accessToken: state.accessToken,
         refreshToken: state.refreshToken,
         permissions: state.permissions,
+        menu: state.menu,
+        homeRoute: state.homeRoute,
+        roles: state.roles,
         isAuthenticated: state.isAuthenticated,
         // Exclude isLoading from persistence
       }),

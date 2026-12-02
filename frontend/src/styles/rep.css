@@ -1,0 +1,1060 @@
+/* Call rep screen styling (M7-T14, M7-T15, M7-T16, F-750, F-751, F-752, F-753, F-754).
+   Built strictly from v2 tokens in tokens.css. Scoped under .v2 .rep-shell. No hex colours. */
+
+.v2 .rep-shell {
+  min-height: 100vh;
+  background: var(--bg);
+  color: var(--ink);
+}
+
+.v2 .rep-shell .app-layout {
+  display: grid;
+  grid-template-columns: 240px 1fr;
+  min-height: 100vh;
+}
+
+/* desktop rail */
+.v2 .rep-shell .side {
+  background: var(--side);
+  border-right: 1px solid var(--line);
+  padding: 20px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-y: auto;
+}
+
+.v2 .rep-shell .brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 12px 16px;
+  border-bottom: 1px solid var(--line);
+  font-size: 16px;
+  font-weight: 600;
+  font-family: "Bricolage Grotesque", sans-serif;
+  color: var(--ink);
+}
+
+.v2 .rep-shell .brand .logo {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--r-sm);
+  background: var(--pine);
+  color: var(--on-pine);
+  display: grid;
+  place-items: center;
+}
+
+.v2 .rep-shell .navgroup {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.v2 .rep-shell .nav {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  border-radius: var(--r);
+  color: var(--ink-2);
+  text-decoration: none;
+  font-weight: 500;
+  font-size: 14px;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.v2 .rep-shell .nav:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.v2 .rep-shell .nav.on {
+  background: var(--pine-soft);
+  color: var(--pine);
+}
+
+.v2 .rep-shell .nav .pill {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 1px 8px;
+  border-radius: var(--r-sm);
+  background: var(--coral-soft);
+  color: var(--coral);
+}
+
+/* main area and top bar */
+.v2 .rep-shell .main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.v2 .rep-shell .bar2 {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 28px;
+  background: color-mix(in srgb, var(--bg) 85%, transparent);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--line);
+}
+
+.v2 .rep-shell .bar2 .logo {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r);
+  display: none;
+  place-items: center;
+  background: var(--pine);
+  color: var(--on-pine);
+}
+
+.v2 .rep-shell .bar2 .who2 {
+  line-height: 1.2;
+}
+
+.v2 .rep-shell .bar2 .who2 b {
+  font-family: "Bricolage Grotesque", sans-serif;
+  font-size: 16px;
+  font-weight: 600;
+  display: block;
+}
+
+.v2 .rep-shell .bar2 .who2 small {
+  color: var(--ink-3);
+  font-size: 13px;
+}
+
+.v2 .rep-shell .bar2 .sp {
+  flex: 1;
+}
+
+.v2 .rep-shell .bar2 .back {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  color: var(--pine);
+  font-weight: 500;
+  text-decoration: none;
+  font-size: 13px;
+}
+
+.v2 .rep-shell .bar2 .back:hover {
+  text-decoration: underline;
+}
+
+.v2 .rep-shell .bar2 .bcnt {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 17px;
+  height: 17px;
+  border-radius: var(--r);
+  background: var(--coral);
+  color: var(--on-pine);
+  font-size: 12px;
+  font-weight: 500;
+  display: grid;
+  place-items: center;
+  padding: 0 4px;
+  pointer-events: none;
+}
+
+.v2 .rep-shell .bar2 .bell-btn {
+  position: relative;
+}
+
+.v2 .rep-shell .content {
+  padding: 28px 28px 72px;
+  flex: 1;
+}
+
+.v2 .rep-shell .head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 20px;
+  flex-wrap: wrap;
+}
+
+.v2 .rep-shell .head h1 {
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1.1;
+  font-family: "Bricolage Grotesque", sans-serif;
+}
+
+.v2 .rep-shell .head p {
+  color: var(--ink-2);
+  margin-top: 4px;
+  font-size: 14px;
+}
+
+/* mobile bottom tabs */
+.v2 .rep-shell .ptab {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  .v2 .rep-shell .app-layout {
+    grid-template-columns: 1fr;
+    background: none;
+  }
+  .v2 .rep-shell .side {
+    display: none;
+  }
+  .v2 .rep-shell .bar2 {
+    padding: 12px 16px;
+  }
+  .v2 .rep-shell .bar2 .logo {
+    display: grid;
+  }
+  .v2 .rep-shell .bar2 .back span {
+    display: none;
+  }
+  .v2 .rep-shell .content {
+    padding: 20px 16px 100px;
+  }
+  .v2 .rep-shell .ptab {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 30;
+    padding: 8px 8px calc(8px + env(safe-area-inset-bottom));
+    background: var(--card);
+    border-top: 1px solid var(--line);
+  }
+  .v2 .rep-shell .ptab a {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--ink-3);
+    text-decoration: none;
+    padding: 4px 0;
+    border-radius: var(--r);
+  }
+  .v2 .rep-shell .ptab a:hover,
+  .v2 .rep-shell .ptab a.on {
+    color: var(--pine);
+  }
+  .v2 .rep-shell .ptab a.on {
+    background: var(--pine-soft);
+  }
+  .v2 .rep-shell .ptab .pill {
+    position: absolute;
+    top: 0;
+    left: calc(50% + 6px);
+    font-size: 12px;
+    font-weight: 500;
+    padding: 0 8px;
+    border-radius: var(--r-sm);
+    background: var(--coral-soft);
+    color: var(--coral);
+  }
+}
+
+/* Today page styles */
+.v2 .rep-shell .today {
+  display: grid;
+  grid-template-columns: 1.1fr 1.5fr;
+  gap: 16px;
+}
+
+.v2 .rep-shell .hero {
+  /* flat pine with a perforated edge; no ruling behind the text, it cut through the figures */
+  position: relative;
+  padding: 24px;
+  background-color: var(--ns-bg);
+  color: var(--ns-ink);
+  border-radius: var(--r-lg);
+}
+
+.v2 .rep-shell .hero::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  background: radial-gradient(circle at 100% 50%, var(--card) 0 5px, transparent 5px) repeat-y;
+  background-size: 6px 20px;
+  pointer-events: none;
+}
+
+.v2 .rep-shell .hero small {
+  opacity: 0.85;
+  font-weight: 500;
+  display: block;
+  font-size: 13px;
+  line-height: 24px;
+}
+
+/* The one type-scale exception: the hero figure is 40px, on the ruling (two rows) */
+.v2 .rep-shell .hero .big {
+  font-size: 40px;
+  font-weight: 600;
+  line-height: 48px;
+  margin: 0;
+  letter-spacing: -0.02em;
+  font-family: "Bricolage Grotesque", sans-serif;
+}
+
+.v2 .rep-shell .hero .of {
+  opacity: 0.9;
+  font-size: 13px;
+  line-height: 24px;
+  border-top: 1px dashed var(--ns-dash);
+  margin: 0;
+}
+
+.v2 .rep-shell .hero .heroline {
+  display: flex;
+  gap: 16px;
+  font-size: 13px;
+  line-height: 24px;
+  opacity: 0.9;
+}
+
+.v2 .rep-shell .rew {
+  padding: 20px 20px;
+}
+
+.v2 .rep-shell .rew h3 {
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.v2 .rep-shell .tier {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.v2 .rep-shell .tier div {
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  padding: 12px 8px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--ink-3);
+  background: var(--bg);
+}
+
+.v2 .rep-shell .tier div b {
+  display: block;
+  font-family: "Bricolage Grotesque", sans-serif;
+  font-size: 14px;
+  color: var(--ink);
+  margin-bottom: 2px;
+}
+
+.v2 .rep-shell .tier .got {
+  background: var(--mint-soft);
+  border-color: transparent;
+}
+
+.v2 .rep-shell .tier .next {
+  border-color: var(--pine);
+  background: var(--pine-soft);
+}
+
+.v2 .rep-shell .tkpis {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.v2 .rep-shell .tk {
+  padding: 16px 16px;
+}
+
+.v2 .rep-shell .tk small {
+  color: var(--ink-2);
+  font-weight: 500;
+  display: block;
+  font-size: 13px;
+}
+
+.v2 .rep-shell .tk .v {
+  font-family: "Bricolage Grotesque", sans-serif;
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  margin-top: 8px;
+}
+
+.v2 .rep-shell .tk .s {
+  font-size: 13px;
+  color: var(--ink-3);
+  margin-top: 4px;
+}
+
+.v2 .rep-shell .prog {
+  height: 6px;
+  background: var(--hover);
+  border-radius: var(--r-sm);
+  overflow: hidden;
+  margin-top: 12px;
+}
+
+.v2 .rep-shell .prog i {
+  display: block;
+  height: 100%;
+  background: var(--pine);
+  border-radius: var(--r-sm);
+  transition: width 0.3s ease;
+}
+
+/* Queue page styles */
+.v2 .rep-shell .work {
+  display: grid;
+  grid-template-columns: minmax(340px, 440px) 1fr;
+  gap: 16px;
+  align-items: start;
+}
+
+.v2 .rep-shell .qtabs {
+  display: flex;
+  gap: 2px;
+  padding: 12px 12px;
+  border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+
+.v2 .rep-shell .qtabs .tab {
+  flex: none;
+  padding: 8px 12px;
+  gap: 8px;
+  font-size: 13px;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+}
+
+.v2 .rep-shell .qtabs .tab.on {
+  background: var(--ink);
+  color: var(--bg);
+}
+
+.v2 .rep-shell .find {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 16px;
+  margin: 12px 16px 0;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--bg);
+  color: var(--ink-3);
+}
+
+.v2 .rep-shell .find input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: 500 14px "Plus Jakarta Sans", sans-serif;
+  outline: 0;
+}
+
+.v2 .rep-shell .qlist {
+  padding: 8px 0;
+}
+
+.v2 .rep-shell .qi {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+  cursor: pointer;
+  border-left: 3px solid transparent;
+  transition: background 0.1s ease;
+}
+
+.v2 .rep-shell .qi:last-child {
+  border-bottom: 0;
+}
+
+.v2 .rep-shell .qi:hover {
+  background: var(--hover);
+}
+
+.v2 .rep-shell .qi.sel {
+  background: var(--pine-soft);
+  border-left-color: var(--pine);
+}
+
+.v2 .rep-shell .qi.late-callback {
+  background: var(--coral-soft);
+  border-left-color: var(--coral);
+}
+
+.v2 .rep-shell .wt {
+  flex: none;
+  min-width: 86px;
+  width: max-content;
+  white-space: nowrap;
+  text-align: center;
+  border-radius: var(--r);
+  padding: 8px 4px;
+  background: var(--hover);
+}
+
+.v2 .rep-shell .wt small {
+  display: block;
+  font-size: 12px;
+  color: var(--ink-3);
+  font-weight: 500;
+}
+
+.v2 .rep-shell .wt b {
+  display: block;
+  font-family: "Bricolage Grotesque", sans-serif;
+  font-size: 14px;
+  line-height: 1.2;
+}
+
+.v2 .rep-shell .wt.gold {
+  background: var(--gold-soft);
+}
+
+.v2 .rep-shell .wt.gold b {
+  color: var(--warn-ink);
+}
+
+.v2 .rep-shell .wt.coral {
+  background: var(--coral-soft);
+}
+
+.v2 .rep-shell .wt.coral b {
+  color: var(--coral);
+}
+
+.v2 .rep-shell .qm {
+  min-width: 0;
+  flex: 1;
+}
+
+.v2 .rep-shell .qm b {
+  display: block;
+  font-size: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.v2 .rep-shell .qm small {
+  display: block;
+  color: var(--ink-3);
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.v2 .rep-shell .qa {
+  display: flex;
+  gap: 8px;
+  flex: none;
+}
+
+.v2 .rep-shell .qa .ibtn {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--r);
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--ink);
+}
+
+.v2 .rep-shell .qa .ibtn.call {
+  background: var(--pine);
+  border-color: var(--pine);
+  color: var(--on-pine);
+}
+
+.v2 .rep-shell .empty {
+  padding: 36px 20px;
+  text-align: center;
+  color: var(--ink-2);
+}
+
+.v2 .rep-shell .callpanel {
+  position: sticky;
+  top: 76px;
+  max-height: calc(100vh - 92px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+@media (max-width: 1100px) {
+  .v2 .rep-shell .today {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .v2 .rep-shell .work {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .v2 .rep-shell .callpanel {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .v2 .rep-shell .tkpis {
+    grid-template-columns: 1fr;
+  }
+  .v2 .rep-shell .tier {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* M7-T19: My orders, My numbers, Earnings pages */
+.v2 .rep-shell .low {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  align-items: start;
+}
+
+.v2 .rep-shell .low > .card.sec {
+  margin-top: 0;
+}
+
+.v2 .rep-shell .owed {
+  padding: 20px 20px 8px;
+}
+
+.v2 .rep-shell .owed small {
+  color: var(--ink-3);
+  font-size: 13px;
+  font-weight: 500;
+  display: block;
+}
+
+.v2 .rep-shell .owed .big {
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1.1;
+  font-family: "Bricolage Grotesque", sans-serif;
+}
+
+.v2 .rep-shell .owed .big.coral {
+  color: var(--coral);
+}
+
+.v2 .rep-shell .lines {
+  padding: 8px 20px 4px;
+}
+
+.v2 .rep-shell .lines .li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+}
+
+.v2 .rep-shell .lines .li:last-child {
+  border-bottom: 0;
+}
+
+.v2 .rep-shell .lines .li span em {
+  display: block;
+  font-style: normal;
+  font-size: 12px;
+  color: var(--ink-3);
+  margin-top: 2px;
+}
+
+.v2 .rep-shell .note1 {
+  margin: 8px 20px 20px;
+  padding: 12px 12px;
+  border-radius: var(--r);
+  background: var(--gold-soft);
+  color: var(--ink);
+  font-size: 13px;
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.v2 .rep-shell .note1 svg {
+  flex: none;
+  color: var(--gold);
+}
+
+.v2 .rep-shell .pays {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.v2 .rep-shell .pays th {
+  text-align: left;
+  font-size: 12px;
+  color: var(--ink-3);
+  font-weight: 500;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.v2 .rep-shell .pays td {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.v2 .rep-shell .pays tr:last-child td {
+  border-bottom: 0;
+}
+
+.v2 .rep-shell .nums {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 20px 24px;
+  padding: 20px;
+}
+
+/* Tiles sit directly in the section card: no box of their own (one card level inside the page) */
+.v2 .rep-shell .nums .drv {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+.v2 .rep-shell .nums .drv small {
+  display: block;
+  font-size: 12px;
+  color: var(--ink-3);
+  font-weight: 500;
+  margin-bottom: 4px;
+}
+
+.v2 .rep-shell .nums .drv b {
+  display: block;
+  font-size: 20px;
+  font-family: "Bricolage Grotesque", sans-serif;
+  color: var(--ink);
+  line-height: 1.1;
+}
+
+.v2 .rep-shell .nums .drv em {
+  display: block;
+  font-style: normal;
+  font-size: 12px;
+  color: var(--ink-3);
+  margin-top: 4px;
+}
+
+.v2 .rep-shell .ranks {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  padding: 0 20px 16px;
+}
+
+.v2 .rep-shell .rk {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0;
+}
+
+.v2 .rep-shell .rk .rank {
+  background: var(--mint-soft);
+  color: var(--ok-ink);
+  font-size: 20px;
+  font-weight: 600;
+  font-family: "Bricolage Grotesque", sans-serif;
+  width: 38px;
+  height: 38px;
+  border-radius: var(--r);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+
+[data-theme="dark"] .v2 .rep-shell .rk .rank {
+  color: var(--mint);
+}
+
+.v2 .rep-shell .rk small {
+  display: block;
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.v2 .rep-shell .rk b {
+  font-size: 14px;
+  color: var(--ink);
+}
+
+.v2 .rep-shell .sh {
+  padding: 16px 20px 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink-3);
+}
+
+.v2 .rep-shell .stack {
+  display: flex;
+  height: 12px;
+  border-radius: var(--r-sm);
+  overflow: hidden;
+  gap: 2px;
+  margin: 12px 20px 0;
+  background: var(--hover);
+}
+
+.v2 .rep-shell .stack i {
+  display: block;
+  height: 100%;
+}
+
+.v2 .rep-shell .leg {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 12px 20px 4px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.v2 .rep-shell .leg i {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: var(--r-sm);
+  margin-right: 8px;
+  vertical-align: middle;
+}
+
+.v2 .rep-shell .callrow {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 24px;
+  padding: 16px 20px 0;
+}
+
+.v2 .rep-shell .callrow div {
+  font-size: 12px;
+  color: var(--ink-3);
+  padding: 0;
+}
+
+.v2 .rep-shell .callrow b {
+  display: block;
+  font-family: "Bricolage Grotesque", sans-serif;
+  font-size: 20px;
+  color: var(--ink);
+  line-height: 1.2;
+}
+
+.v2 .rep-shell .bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  height: 64px;
+  padding: 0 20px;
+  margin-top: 8px;
+}
+
+.v2 .rep-shell .bars i {
+  flex: 1;
+  background: var(--pine-soft);
+  border-radius: var(--r-sm) var(--r-sm) 0 0;
+  min-height: 4px;
+  transition: height 0.2s ease;
+}
+
+.v2 .rep-shell .bars i.t {
+  background: var(--pine);
+}
+
+.v2 .rep-shell .filter-bar {
+  display: flex;
+  gap: 12px;
+  padding: 16px 16px;
+  border-bottom: 1px solid var(--line);
+  align-items: center;
+}
+
+.v2 .rep-shell .status-select {
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--bg);
+  color: var(--ink);
+  font: 500 13px "Plus Jakarta Sans", sans-serif;
+  padding: 8px 12px;
+  outline: 0;
+  cursor: pointer;
+}
+
+.v2 .rep-shell .pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+@media (max-width: 1100px) {
+  .v2 .rep-shell .low {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .v2 .rep-shell #opanel.callpanel.open {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    max-height: 100vh;
+    border-radius: 0;
+    top: 0;
+    background: var(--card);
+    overflow-y: auto;
+  }
+}
+
+@media (max-width: 760px) {
+  .v2 .rep-shell .nums {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .v2 .rep-shell .ranks {
+    grid-template-columns: 1fr;
+  }
+  .v2 .rep-shell .callrow {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .v2 .rep-shell .filter-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
+@media (max-width: 640px) {
+  .v2 .rep-shell .nums {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Chat panel (RepChatPanel): opens over the current page; full screen on a phone */
+.v2 .rep-shell .rchat-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 110;
+  background: rgba(0, 0, 0, 0.35);
+}
+
+.v2 .rep-shell .rchat {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 111;
+  width: min(460px, 100vw);
+  display: flex;
+  flex-direction: column;
+  background: var(--card);
+  border-left: 1px solid var(--line);
+  box-shadow: -8px 0 28px rgba(0, 0, 0, 0.18);
+}
+
+.v2 .rep-shell .rchat-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.v2 .rep-shell .rchat-head .rchat-back {
+  display: none;
+}
+
+.v2 .rep-shell .rchat .inbox.rchat-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  height: auto;
+}
+
+.v2 .rep-shell .rchat .inbox .pane {
+  flex: 1;
+  border-right: 0;
+}
+
+.v2 .rep-shell .rchat .inbox .msgs {
+  min-height: 0;
+}
+
+@media (max-width: 760px) {
+  .v2 .rep-shell .rchat {
+    width: 100vw;
+    border-left: 0;
+  }
+  .v2 .rep-shell .rchat-head .rchat-back {
+    display: block;
+  }
+  .v2 .rep-shell .rchat-head .rchat-x {
+    display: none;
+  }
+}
+
+.v2 .rep-shell .rchat .compose[aria-disabled='true'] .msgin,
+.v2 .rep-shell .rchat .compose[aria-disabled='true'] .send {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Team notes panel: the thread scrolls inside the drawer */
+.v2 .rep-shell .rchat .rchat-notes {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px;
+}
+
+.v2 .rep-shell .rchat-head .rchat-title-link {
+  color: var(--pine);
+  text-decoration: none;
+  border-radius: var(--r-sm);
+}
+
+.v2 .rep-shell .rchat-head .rchat-title-link:hover {
+  text-decoration: underline;
+}
+
+.v2 .rep-shell .rchat-head .rchat-title-link:focus-visible {
+  outline: 2px solid var(--pine);
+  outline-offset: 2px;
+}

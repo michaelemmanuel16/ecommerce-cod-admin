@@ -1,4 +1,11 @@
+import { canSeeCost } from './costAccess';
+import { customerPhoneError } from './phone';
 import { body, param, query, ValidationChain } from 'express-validator';
+import { DeclineReason, FailureReason, OrderStatus } from '@prisma/client';
+import { ORDER_FLAG_CODES } from '../services/orderFlagService';
+import { ORDER_SORT_FIELDS } from '../services/orderService';
+import { CUSTOMER_RISKS, CUSTOMER_SEGMENTS, CUSTOMER_SORT_FIELDS } from '../services/customerService';
+import { MONTH_RE } from '../services/kpi/dates';
 
 /**
  * Password validation utility
@@ -50,36 +57,61 @@ export const registerTenantValidation: ValidationChain[] = [
   body('companyName').notEmpty().trim().isLength({ max: 100 }),
 ];
 
-export const registerValidation: ValidationChain[] = [
-  body('email').isEmail().normalizeEmail(),
-  body('password')
-    .isLength({ min: 8 })
-    .withMessage('Password must be at least 8 characters long')
-    .matches(/[A-Z]/)
-    .withMessage('Password must contain at least one uppercase letter')
-    .matches(/[a-z]/)
-    .withMessage('Password must contain at least one lowercase letter')
-    .matches(/[0-9]/)
-    .withMessage('Password must contain at least one number')
-    .matches(/[!@#$%^&*(),.?":{}|<>]/)
-    .withMessage('Password must contain at least one special character'),
-  body('firstName').notEmpty().trim(),
-  body('lastName').notEmpty().trim(),
-  body('role').isIn(['manager', 'sales_rep', 'inventory_manager', 'delivery_agent', 'accountant'])
-];
-
 export const loginValidation: ValidationChain[] = [
   body('email').isEmail().normalizeEmail(),
   body('password').notEmpty()
 ];
 
+/** F-355: a phone with letters is an error; fewer than 9 digits is too short. Spaces, + and dashes are fine (F-362). */
+const customerPhone = (field: string) => (v: unknown) => {
+  const error = customerPhoneError(field, v);
+  if (error) throw new Error(error);
+  return true;
+};
+
 export const createCustomerValidation: ValidationChain[] = [
   body('firstName').notEmpty().trim(),
   body('lastName').optional().trim(),
-  body('phoneNumber').isMobilePhone('any'),
+  body('phoneNumber').custom(customerPhone('Phone number')),
+  body('alternatePhone').optional({ values: 'falsy' }).custom(customerPhone('Alternate phone')),
   body('address').notEmpty(),
   body('state').notEmpty(),
   body('area').notEmpty()
+];
+
+/**
+ * Edit: every rule is optional, so only what was sent is checked. The phone rules run in customerService.updateCustomer,
+ * and only for a phone that changed: an imported customer keeps a legacy short phone. Lengths match the form.
+ */
+export const updateCustomerValidation: ValidationChain[] = [
+  body('firstName').optional().isString().trim().notEmpty().isLength({ max: 100 }),
+  body('lastName').optional().isString().trim().isLength({ max: 100 }),
+  body('phoneNumber').optional().isString().withMessage('Phone number is required').isLength({ max: 40 }),
+  body('alternatePhone').optional({ values: 'null' }).isString().isLength({ max: 40 }),
+  body('email').optional({ values: 'falsy' }).isString().trim().isEmail().isLength({ max: 254 }).withMessage('Enter a valid email address'),
+  body('address').optional().isString().isLength({ max: 500 }),
+  body('state').optional().isString().isLength({ max: 100 }),
+  body('area').optional().isString().isLength({ max: 100 }),
+  body('landmark').optional({ values: 'null' }).isString().isLength({ max: 300 }),
+  body('notes').optional({ values: 'null' }).isString().isLength({ max: 2000 }),
+];
+
+export const codOverrideValidation: ValidationChain[] = [
+  param('id').isInt({ min: 1 }).withMessage('Invalid customer ID').toInt(),
+  body('allow').isBoolean().withMessage('allow must be a boolean'),
+  body('note').isString().trim().notEmpty().withMessage('note is required'),
+];
+
+
+const NO_STOCK_QUANTITY = 'stockQuantity is not accepted. Give openingStock when you create a product, or use Adjust quantity in Inventory.';
+
+// Fields both create and update take (F-601). maxDownloads is the download limit of a digital product (null reads as 5).
+const productFieldRules = (): ValidationChain[] => [
+  body('stockQuantity').not().exists().withMessage(NO_STOCK_QUANTITY),
+  body('lowStockDays').optional({ nullable: true }).isInt({ min: 1, max: 365 }).withMessage('lowStockDays must be a whole number of days, 1 to 365'),
+  body('stopAtZeroStock').optional().isBoolean({ strict: true }).withMessage('stopAtZeroStock must be true or false'),
+  body('maxDownloads').optional({ nullable: true }).isInt({ min: 1, max: 100 }).withMessage('maxDownloads must be a whole number, 1 to 100'),
+  body('downloadLinkExpiryHours').optional({ nullable: true }).isInt({ min: 1 }).withMessage('downloadLinkExpiryHours must be a whole number above 0'),
 ];
 
 export const createProductValidation: ValidationChain[] = [
@@ -87,41 +119,132 @@ export const createProductValidation: ValidationChain[] = [
   body('name').notEmpty(),
   body('category').notEmpty(),
   body('price').isFloat({ min: 0 }),
-  body('cogs').isFloat({ min: 0 }),
-  body('stockQuantity').isInt({ min: 0 })
+  // A role that may not see cost sends none (the controller drops it); the product then starts at cost 0
+  body('cogs').if((_v, { req }) => canSeeCost(req.user?.role)).isFloat({ min: 0 }),
+  ...productFieldRules(),
+  body('openingStock').optional().isObject().withMessage('openingStock must be { locationId, quantity }'),
+  body('openingStock.locationId').optional().isInt({ min: 1 }).withMessage('openingStock.locationId must be a whole number above 0').toInt(),
+  body('openingStock.quantity').if(body('openingStock').exists()).isInt({ min: 0 }).withMessage('openingStock.quantity must be a whole number, 0 or more').toInt(),
 ];
+
+export const updateProductValidation: ValidationChain[] = [
+  body('price').optional().isFloat({ min: 0 }),
+  body('cogs').optional().isFloat({ min: 0 }),
+  ...productFieldRules(),
+];
+
 
 export const createOrderValidation: ValidationChain[] = [
   body('customerId').optional(),
-  body('customerPhone').optional(),
+  body('packageId').optional({ nullable: true }).isInt({ min: 1 }),
+  // F-317 / F-355: phone with letters is an error; fewer than 9 digits is too short
+  body('customerPhone').optional().custom(customerPhone('Phone number')),
   body('orderItems').isArray({ min: 1 }),
   body('orderItems.*.productId').notEmpty(),
   body('orderItems.*.quantity').isInt({ min: 1 }),
-  body('subtotal').isFloat({ min: 0 }),
+  body('subtotal').optional().isFloat({ min: 0 }),
+  body('discount').optional().isFloat({ min: 0 }),
   body('totalAmount').isFloat({ min: 0 }),
+  body('customerRepId').optional({ nullable: true }).isInt({ min: 1 }),
+  body('deliveryAgentId').optional({ nullable: true }).isInt({ min: 1 }),
+  body('customerConfirmed').optional().isBoolean().toBoolean(),
   body('deliveryAddress').notEmpty(),
   body('deliveryState').notEmpty(),
   body('deliveryArea').notEmpty()
 ];
 
+export const ORDER_STATUS_VALUES: string[] = Object.values(OrderStatus);
+
 export const updateOrderStatusValidation: ValidationChain[] = [
   param('id').notEmpty(),
-  body('status').isIn([
-    'pending_confirmation',
-    'confirmed',
-    'preparing',
-    'ready_for_pickup',
-    'out_for_delivery',
-    'delivered',
-    'cancelled',
-    'returned',
-    'failed_delivery'
-  ])
+  body('status').isIn(ORDER_STATUS_VALUES),
+  body('note').optional().isString().isLength({ max: 500 }),
+  body('force').optional().isBoolean().toBoolean(),
+  body('reason').optional().isString().isLength({ max: 500 }),
+  body('declineReason').optional().isIn(Object.values(DeclineReason)),
+  body('failureReason').optional().isIn(Object.values(FailureReason)),
+  body('nextAttemptDate').optional({ nullable: true }).isISO8601()
+];
+
+export const assignRepValidation: ValidationChain[] = [
+  param('id').isInt({ min: 1 }).withMessage('Order id must be a number'),
+  body('unassign').optional().equals('both'),
+  body('customerRepId').if(body('unassign').not().equals('both')).isInt({ min: 1 }).withMessage('customerRepId must be a number')
+];
+
+export const assignAgentValidation: ValidationChain[] = [
+  param('id').isInt({ min: 1 }).withMessage('Order id must be a number'),
+  body('unassign').optional().equals('both'),
+  body('deliveryAgentId').if(body('unassign').not().equals('both')).isInt({ min: 1 }).withMessage('deliveryAgentId must be a number'),
+  body('confirmBlocked').optional().isBoolean().toBoolean()
 ];
 
 export const paginationValidation: ValidationChain[] = [
   query('page').optional().isInt({ min: 1 }),
   query('limit').optional().isInt({ min: 1, max: 100 })
+];
+
+/** The chart of accounts is small and the Finance screens read all of it in one call, so its list allows a larger page than other lists. */
+export const accountListValidation: ValidationChain[] = [
+  query('page').optional().isInt({ min: 1 }),
+  query('limit').optional().isInt({ min: 1, max: 500 })
+];
+
+export const productIdValidation: ValidationChain[] = [param('id').isInt({ min: 1 }).withMessage('Invalid product ID').toInt()];
+
+/** Products list and summary filters (F-600). */
+export const productListValidation: ValidationChain[] = [
+  ...paginationValidation,
+  query('tab').optional().isIn(['active', 'archived', 'all']).withMessage('tab must be active, archived or all'),
+  query('month').optional().matches(MONTH_RE).withMessage('month must be YYYY-MM'),
+];
+
+/** Customers list, tiles and export filters (F-350 to F-353). */
+export const customerListValidation: ValidationChain[] = [
+  ...paginationValidation,
+  query('sortBy').optional().isIn([...CUSTOMER_SORT_FIELDS]).withMessage(`Sort by ${CUSTOMER_SORT_FIELDS.join(', ')}`),
+  query('sortOrder').optional().isIn(['asc', 'desc']),
+  query('search').optional().isString().isLength({ max: 100 }),
+  query('segment').optional().isIn([...CUSTOMER_SEGMENTS]),
+  query('risk').optional().isIn([...CUSTOMER_RISKS]),
+  query('blocked').optional().isBoolean(),
+  query('flagged').optional().isBoolean(),
+];
+
+/** Orders list and tab counts (F-310 to F-312). Counts ignore the sort and page fields. */
+export const orderListValidation: ValidationChain[] = [
+  ...paginationValidation,
+  query('sortBy').optional().isIn([...ORDER_SORT_FIELDS]).withMessage(`Sort by ${ORDER_SORT_FIELDS.join(', ')}`),
+  query('search').optional().isString().isLength({ max: 100 }),
+  query('sortOrder').optional().isIn(['asc', 'desc']),
+  query('tab').optional().isIn(['unpaid_by_agent']).withMessage('tab must be unpaid_by_agent'),
+  query('dateBasis').optional().isIn(['created', 'delivery', 'closed']),
+  query('flag').optional().isIn([...ORDER_FLAG_CODES, 'any']),
+  // The orders an import made (F-319): a comma list of ids, numbers only, at most 2,000
+  query('ids').optional().isString().matches(/^\d+(,\d+)*$/).withMessage('ids must be a comma list of numbers')
+    .custom((v: string) => v.split(',').length <= 2000).withMessage('ids can hold at most 2,000 numbers'),
+];
+
+/** `orderIds` length is limited in the service (413 above 200). */
+const orderIdsValidation = body('orderIds').isArray({ min: 1 }).withMessage('Select at least one order')
+  .custom((ids) => ids.every((id: any) => Number.isInteger(id) && id > 0)).withMessage('All order IDs must be numbers');
+
+export const bulkStatusValidation: ValidationChain[] = [
+  orderIdsValidation,
+  body('status').isIn(ORDER_STATUS_VALUES),
+  body('note').optional().isString().isLength({ max: 500 }),
+  body('declineReason').optional().isIn(Object.values(DeclineReason)),
+  body('failureReason').optional().isIn(Object.values(FailureReason)),
+  body('nextAttemptDate').optional({ nullable: true }).isISO8601()
+];
+
+export const bulkAssignValidation: ValidationChain[] = [
+  orderIdsValidation,
+  body('customerRepId').optional().isInt({ min: 1 }).withMessage('customerRepId must be a number'),
+  body('deliveryAgentId').optional().isInt({ min: 1 }).withMessage('deliveryAgentId must be a number'),
+  body('unassign').optional().equals('both'),
+  body().custom((b) => b.unassign === 'both' || b.customerRepId !== undefined || b.deliveryAgentId !== undefined).withMessage('Choose a call rep or a delivery agent.'),
+  body('confirmBlocked').optional().isBoolean().toBoolean(),
 ];
 
 export const bulkDeleteValidation: ValidationChain[] = [
@@ -137,8 +260,8 @@ export const forgotPasswordValidation: ValidationChain[] = [
 export const resetPasswordValidation: ValidationChain[] = [
   body('token').notEmpty(),
   body('password')
-    .isLength({ min: 8 })
-    .withMessage('Password must be at least 8 characters long')
+    .isLength({ min: 8, max: 72 })
+    .withMessage('Password must be 8 to 72 characters long')
     .matches(/[A-Z]/)
     .withMessage('Password must contain at least one uppercase letter')
     .matches(/[a-z]/)
@@ -152,9 +275,17 @@ export const resetPasswordValidation: ValidationChain[] = [
 export const createCallValidation: ValidationChain[] = [
   body('customerId').isInt().withMessage('Customer ID is required'),
   body('orderId').optional().isInt(),
-  body('outcome').isIn(['confirmed', 'rescheduled', 'no_answer', 'cancelled', 'other']).withMessage('Invalid call outcome'),
+  body('outcome').isIn(['confirmed', 'not_reachable', 'call_back_later', 'call_back', 'declined', 'wrong_number', 'other', 'rescheduled', 'no_answer', 'cancelled']).withMessage('Invalid call outcome'),
   body('duration').optional().isInt({ min: 0 }).withMessage('Duration must be a positive number'),
-  body('notes').optional().isString().isLength({ max: 500 }).withMessage('Notes must be 500 characters or less')
+  body('notes').optional().isString().isLength({ max: 500 }).withMessage('Notes must be 500 characters or less'),
+  body('startedAt').optional().isISO8601().withMessage('startedAt must be an ISO date'),
+  body('source').optional().isIn(['manual', 'auto_confirm', 'tap_to_call']).withMessage('Invalid call source'),
+  body('declineReason').optional().isIn(['price_too_high', 'prank_or_mistake', 'changed_mind', 'bought_elsewhere', 'wrong_number', 'other']).withMessage('Invalid decline reason'),
+  body('callbackAt').optional().isISO8601().withMessage('callbackAt must be an ISO date'),
+  body('orderChanges').optional().isObject().withMessage('orderChanges must be an object'),
+  body('orderChanges.packageId').optional({ nullable: true }).isInt({ min: 1 }).withMessage('packageId must be an integer'),
+  body('orderChanges.addOnIds').optional().isArray().withMessage('addOnIds must be an array'),
+  body('expectedUpdatedAt').optional().isISO8601().withMessage('expectedUpdatedAt must be an ISO date')
 ];
 
 export const createAccountValidation: ValidationChain[] = [
@@ -204,13 +335,6 @@ export const createJournalEntryValidation: ValidationChain[] = [
     .trim()
     .notEmpty().withMessage('Description is required')
     .isLength({ min: 3, max: 500 }).withMessage('Description must be 3-500 characters'),
-  body('sourceType')
-    .notEmpty().withMessage('Source type is required')
-    .isIn(['order_delivery', 'agent_deposit', 'expense', 'payout', 'manual', 'reversal'])
-    .withMessage('Invalid source type'),
-  body('sourceId')
-    .optional()
-    .isInt({ min: 1 }).withMessage('Source ID must be a positive integer'),
   body('transactions')
     .isArray({ min: 2 }).withMessage('At least 2 transactions are required'),
   body('transactions.*.accountId')

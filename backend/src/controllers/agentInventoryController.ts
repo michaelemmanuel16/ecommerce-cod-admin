@@ -3,6 +3,7 @@ import { AuthRequest } from '../types';
 import agentInventoryService from '../services/agentInventoryService';
 import { AppError } from '../middleware/errorHandler';
 import { TransferType } from '@prisma/client';
+import { readDateBound } from '../utils/kpiRequest';
 
 const isDev = process.env.NODE_ENV === 'development';
 
@@ -19,71 +20,6 @@ const handleError = (res: Response, context: string, error: unknown): void => {
 };
 
 class AgentInventoryController {
-  async allocateStock(req: AuthRequest, res: Response) {
-    try {
-      const { productId, agentId, quantity, notes } = req.body;
-      const transfer = await agentInventoryService.allocateStock(
-        productId,
-        agentId,
-        quantity,
-        req.user!.id,
-        notes
-      );
-      res.status(201).json(transfer);
-    } catch (error) {
-      handleError(res, 'allocate stock', error);
-    }
-  }
-
-  async transferStock(req: AuthRequest, res: Response) {
-    try {
-      const { productId, fromAgentId, toAgentId, quantity, notes } = req.body;
-      const transfer = await agentInventoryService.transferStock(
-        productId,
-        fromAgentId,
-        toAgentId,
-        quantity,
-        req.user!.id,
-        notes
-      );
-      res.status(201).json(transfer);
-    } catch (error) {
-      handleError(res, 'transfer stock', error);
-    }
-  }
-
-  async returnStock(req: AuthRequest, res: Response) {
-    try {
-      const { productId, agentId, quantity, notes } = req.body;
-      const transfer = await agentInventoryService.returnStock(
-        productId,
-        agentId,
-        quantity,
-        req.user!.id,
-        notes
-      );
-      res.status(201).json(transfer);
-    } catch (error) {
-      handleError(res, 'return stock', error);
-    }
-  }
-
-  async adjustStock(req: AuthRequest, res: Response) {
-    try {
-      const { productId, agentId, newQuantity, notes } = req.body;
-      const transfer = await agentInventoryService.adjustStock(
-        productId,
-        agentId,
-        newQuantity,
-        req.user!.id,
-        notes
-      );
-      res.json(transfer);
-    } catch (error) {
-      handleError(res, 'adjust stock', error);
-    }
-  }
-
   async getProductAgentStock(req: AuthRequest, res: Response) {
     try {
       const productId = parseInt(req.params.productId);
@@ -125,8 +61,8 @@ class AgentInventoryController {
         productId: productId ? parseInt(productId as string) : undefined,
         agentId: agentId ? parseInt(agentId as string) : undefined,
         type: type as TransferType | undefined,
-        startDate: startDate ? new Date(startDate as string) : undefined,
-        endDate: endDate ? new Date(endDate as string) : undefined,
+        startDate: readDateBound(startDate, 'from'),
+        endDate: readDateBound(endDate, 'to'),
         page: page ? parseInt(page as string) : 1,
         limit: limit ? parseInt(limit as string) : 50,
       });

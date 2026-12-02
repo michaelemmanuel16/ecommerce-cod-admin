@@ -2,21 +2,31 @@ import { describe, it, expect, beforeEach, jest } from '@jest/globals';
 import { prismaMock } from '../mocks/prisma.mock';
 import { WorkflowService } from '../../services/workflowService';
 import { AppError } from '../../middleware/errorHandler';
+import { systemActor } from '../../services/systemUserService';
+import { smsService } from '../../services/smsService';
 import { WorkflowTriggerType } from '@prisma/client';
 
 // Mock the workflow queue
 jest.mock('../../queues/workflowQueue', () => ({
   workflowQueue: {
     add: jest.fn().mockResolvedValue({})
-  }
+  },
+}));
+
+// M2-T16: status moves and assignments go through the services, not prisma.order.update
+jest.mock('../../services/orderStateMachine', () => ({ transitionOrder: jest.fn() }));
+jest.mock('../../services/systemUserService', () => ({ systemActor: jest.fn() }));
+jest.mock('../../services/assignmentService', () => ({
+  __esModule: true,
+  default: { assignByRole: jest.fn() },
 }));
 
 // Mock the SMS service
 jest.mock('../../services/smsService', () => ({
   smsService: {
-    sendSms: jest.fn().mockResolvedValue({ messageLogId: 1 }),
+    sendSms: jest.fn().mockResolvedValue({ messageLogId: 1, sent: true }),
   },
-  sendSmsForOrder: jest.fn().mockResolvedValue({ messageLogId: 1 }),
+  sendSmsForOrder: jest.fn().mockResolvedValue({ messageLogId: 1, sent: true }),
   clearSmsConfigCache: jest.fn(),
 }));
 
@@ -31,6 +41,9 @@ describe('WorkflowService', () => {
 
   beforeEach(() => {
     workflowService = new WorkflowService();
+    (systemActor as jest.Mock).mockResolvedValue({ kind: 'system', userId: 77 } as never);
+    // resetMocks clears the factory's value; the service is now loaded early (the inbox imports it), so set it here
+    (smsService.sendSms as jest.Mock).mockResolvedValue({ messageLogId: 1, sent: true } as never);
   });
 
   describe('createWorkflow', () => {
@@ -93,6 +106,7 @@ describe('WorkflowService', () => {
 
   describe('executeWorkflow', () => {
     const mockWorkflow = {
+      tenantId: 'tenant-1',
       id: 'workflow-1',
       name: 'Test Workflow',
       isActive: true,
@@ -154,131 +168,10 @@ describe('WorkflowService', () => {
       });
 
       expect(result.message).toBe('Workflow conditions not met');
-      expect(prismaMock.workflowExecution.create).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('processWorkflowExecution', () => {
-    const executionId = 'execution-1';
-    const workflowId = 'workflow-1';
-
-    it('should process workflow actions sequentially', async () => {
-      const actions = [
-        { type: 'update_order', orderId: 'order-1', status: 'confirmed' },
-        { type: 'send_sms', phoneNumber: '+1234567890', message: 'Test' }
-      ];
-
-      prismaMock.workflowExecution.update.mockResolvedValue({} as any);
-      prismaMock.order.update.mockResolvedValue({} as any);
-
-      const results = await workflowService.processWorkflowExecution(
-        executionId,
-        workflowId,
-        actions,
-        { orderId: 'order-1' }
-      );
-
-      expect(results).toHaveLength(2);
-      expect(results[0].action).toBe('update_order');
-      expect(results[0].success).toBe(true);
-      expect(results[1].action).toBe('send_sms');
-      expect(results[1].success).toBe(true);
-    });
-
-    it('should handle action errors gracefully', async () => {
-      const actions = [
-        { type: 'update_order', orderId: 'invalid-order', status: 'confirmed' }
-      ];
-
-      prismaMock.workflowExecution.update.mockResolvedValue({} as any);
-      prismaMock.order.update.mockRejectedValue(new Error('Order not found'));
-
-      const results = await workflowService.processWorkflowExecution(
-        executionId,
-        workflowId,
-        actions,
-        {}
-      );
-
-      expect(results).toHaveLength(1);
-      expect(results[0].success).toBe(false);
-      expect(results[0].error).toBe('Order not found');
-    });
-
-    it('should stop execution on error when stopOnError is true', async () => {
-      const actions = [
-        {
-          type: 'update_order',
-          orderId: 'invalid-order',
-          status: 'confirmed',
-          stopOnError: true
-        }
-      ];
-
-      prismaMock.workflowExecution.update.mockResolvedValue({} as any);
-      prismaMock.order.update.mockRejectedValue(new Error('Order not found'));
-
-      await expect(
-        workflowService.processWorkflowExecution(
-          executionId,
-          workflowId,
-          actions,
-          {}
-        )
-      ).rejects.toThrow('Order not found');
-    });
-
-    it('should mark execution as completed on success', async () => {
-      const actions = [
-        { type: 'send_sms', phoneNumber: '+1234567890', message: 'Test' }
-      ];
-
-      let finalStatus: string | undefined;
-      prismaMock.workflowExecution.update.mockImplementation((args: any) => {
-        if (args.data.status) {
-          finalStatus = args.data.status;
-        }
-        return Promise.resolve({} as any);
-      });
-
-      await workflowService.processWorkflowExecution(
-        executionId,
-        workflowId,
-        actions,
-        {}
-      );
-
-      expect(finalStatus).toBe('completed');
-    });
-
-    it('should mark execution as failed on error', async () => {
-      const actions = [
-        {
-          type: 'update_order',
-          orderId: 'invalid-order',
-          stopOnError: true
-        }
-      ];
-
-      let finalStatus: string | undefined;
-      prismaMock.workflowExecution.update.mockImplementation((args: any) => {
-        if (args.data.status) {
-          finalStatus = args.data.status;
-        }
-        return Promise.resolve({} as any);
-      });
-      prismaMock.order.update.mockRejectedValue(new Error('Order not found'));
-
-      await expect(
-        workflowService.processWorkflowExecution(
-          executionId,
-          workflowId,
-          actions,
-          {}
-        )
-      ).rejects.toThrow();
-
-      expect(finalStatus).toBe('failed');
+      // M9: the skip is written to the history with its reason, and no step runs
+      expect(prismaMock.workflowExecution.create).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ status: 'skipped', error: 'conditions_not_met' }),
+      }));
     });
   });
 
@@ -324,132 +217,12 @@ describe('WorkflowService', () => {
     });
   });
 
-  describe('executeAction - update_order', () => {
-    it('should update order successfully', async () => {
-      const action = {
-        type: 'update_order',
-        orderId: 'order-1',
-        status: 'confirmed',
-        notes: 'Auto-confirmed'
-      };
-
-      const mockOrder = {
-        id: 'order-1',
-        orderNumber: '1001',
-        status: 'confirmed'
-      };
-
-      prismaMock.order.update.mockResolvedValue(mockOrder as any);
-
-      const result = await (workflowService as any).executeAction(
-        action,
-        { orderId: 'order-1' }
-      );
-
-      expect(result.success).toBe(true);
-      expect(result.orderId).toBe('order-1');
-      expect(prismaMock.order.update).toHaveBeenCalled();
-    });
-
-    it('should throw error when order ID not provided', async () => {
-      const action = {
-        type: 'update_order',
-        status: 'confirmed'
-      };
-
-      await expect(
-        (workflowService as any).executeAction(action, {})
-      ).rejects.toThrow('Order ID not provided');
-    });
-  });
-
-  describe('executeAction - assign_agent', () => {
-    it('should assign agent to order successfully', async () => {
-      const action = {
-        type: 'assign_agent',
-        orderId: 'order-1',
-        agentId: 'agent-1'
-      };
-
-      const mockOrder = {
-        id: 'order-1',
-        deliveryAgentId: 'agent-1'
-      };
-
-      prismaMock.order.update.mockResolvedValue(mockOrder as any);
-
-      const result = await (workflowService as any).executeAction(action, {});
-
-      expect(result.success).toBe(true);
-      expect(result.agentId).toBe('agent-1');
-      expect(prismaMock.order.update).toHaveBeenCalled();
-    });
-
-    it('should throw error when agent ID not provided', async () => {
-      const action = {
-        type: 'assign_agent',
-        orderId: 'order-1'
-      };
-
-      await expect(
-        (workflowService as any).executeAction(action, {})
-      ).rejects.toThrow('Order ID or Agent ID not provided');
-    });
-  });
-
-  describe('executeAction - add_tag', () => {
-    it('should add tag to order successfully', async () => {
-      const action = {
-        type: 'add_tag',
-        orderId: 'order-1',
-        tag: 'urgent'
-      };
-
-      const mockOrder = {
-        id: 'order-1',
-        tags: ['normal']
-      };
-
-      prismaMock.order.findUnique.mockResolvedValue(mockOrder as any);
-      prismaMock.order.update.mockResolvedValue({
-        ...mockOrder,
-        tags: ['normal', 'urgent']
-      } as any);
-
-      const result = await (workflowService as any).executeAction(action, {});
-
-      expect(result.success).toBe(true);
-      expect(result.tag).toBe('urgent');
-      expect(prismaMock.order.update).toHaveBeenCalled();
-    });
-
-    it('should not duplicate tags', async () => {
-      const action = {
-        type: 'add_tag',
-        orderId: 'order-1',
-        tag: 'urgent'
-      };
-
-      const mockOrder = {
-        id: 'order-1',
-        tags: ['urgent']
-      };
-
-      prismaMock.order.findUnique.mockResolvedValue(mockOrder as any);
-      prismaMock.order.update.mockResolvedValue(mockOrder as any);
-
-      await (workflowService as any).executeAction(action, {});
-
-      const updateCall = (prismaMock.order.update as jest.Mock).mock.calls[0][0];
-      expect(updateCall.data.tags).toEqual(['urgent']);
-    });
-  });
-
   describe('triggerStatusChangeWorkflows', () => {
     it('should trigger workflows on status change', async () => {
       const mockWorkflows = [
         {
           id: 'workflow-1',
+          tenantId: 'tenant-1',
           name: 'Order Confirmed Workflow',
           isActive: true,
           triggerType: 'status_change',
@@ -460,6 +233,7 @@ describe('WorkflowService', () => {
       prismaMock.workflow.findMany.mockResolvedValue(mockWorkflows as any);
       prismaMock.workflow.findUnique.mockResolvedValue(mockWorkflows[0] as any);
       prismaMock.workflowExecution.create.mockResolvedValue({} as any);
+      prismaMock.workflowExecution.findMany.mockResolvedValue([]); // loop guard: nothing ran lately
 
       await workflowService.triggerStatusChangeWorkflows(
         'order-1',

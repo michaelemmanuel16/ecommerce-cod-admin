@@ -10,15 +10,16 @@
  * All methods are designed to be called from within Prisma transactions to ensure atomicity.
  */
 
-import { Prisma, Order, OrderItem, Product, Delivery, Customer, User, JournalEntry, AccountTransaction, JournalSourceType, AgentDeposit, InventoryShipment } from '@prisma/client';
+import { Prisma, Order, OrderItem, Product, Customer, User, JournalEntry, AccountTransaction, JournalSourceType, AgentDeposit, InventoryShipment, FeeOutcome } from '@prisma/client';
 import { Decimal } from '@prisma/client/runtime/library';
-import { GL_ACCOUNTS, GL_DEFAULTS } from '../config/glAccounts';
+import { BALANCE_TOLERANCE, GL_ACCOUNTS, GL_DEFAULTS, RETIRED_EXPENSE_CODES } from '../config/glAccounts';
 import { GLAccountService } from './glAccountService';
 import logger from '../utils/logger';
-import prisma from '../utils/prisma';
 import { GLUtils } from '../utils/glUtils';
-import { getTenantId } from '../utils/tenantContext';
-// import { SYSTEM_USER_ID } from '../config/constants'; // Commented out unused variable to resolve lint error
+import { openFindingOnce } from './findingService';
+import { getTenantId, resolveTenantId } from '../utils/tenantContext';
+import type { TransactionClient } from '../utils/prisma';
+import * as Money from '../utils/money';
 
 // Define JournalSourceType locally if not correctly imported or use string literal
 // type JournalSourceType = 'order_delivery' | 'failed_delivery' | 'order_return' | 'manual' | 'agent_collection'; // Commented out unused type to resolve lint error
@@ -47,7 +48,9 @@ interface JournalEntryCreateData {
   entryDate: Date;
   description: string;
   sourceType: JournalSourceType;
-  sourceId: number;
+  sourceId?: number;
+  /** Outside id (a payout reference). Unique per tenant and source type; a repeat is a P2002 the caller sees. */
+  externalRef?: string;
   createdBy: number;
   // Tenant that owns this entry. Pass explicitly (e.g. order.tenantId) so the
   // GL write is correct regardless of execution context. Background callers
@@ -70,6 +73,14 @@ export type JournalEntryWithTransactions = JournalEntry & {
     };
   })[];
 };
+
+/** The order shape GL posting and the financial sync read: full customer, agent, rep, items with products. */
+export const ORDER_GL_INCLUDE = {
+  customer: true,
+  deliveryAgent: true,
+  customerRep: true,
+  orderItems: { include: { product: true } },
+} as const;
 
 /**
  * GL Automation Service
@@ -131,10 +142,10 @@ export class GLAutomationService {
    * Throws if the imbalance exceeds 0.01 tolerance.
    */
   private static validateJournalEntryBalance(transactions: Array<{ debitAmount: number | Decimal; creditAmount: number | Decimal }>): void {
-    const totalDebits = transactions.reduce((sum, t) => sum.plus(new Decimal(t.debitAmount.toString())), new Decimal(0));
-    const totalCredits = transactions.reduce((sum, t) => sum.plus(new Decimal(t.creditAmount.toString())), new Decimal(0));
+    const totalDebits = Money.sum(transactions.map((t) => t.debitAmount));
+    const totalCredits = Money.sum(transactions.map((t) => t.creditAmount));
     const imbalance = totalDebits.minus(totalCredits).abs();
-    if (imbalance.greaterThan(new Decimal('0.01'))) {
+    if (imbalance.greaterThan(BALANCE_TOLERANCE)) {
       throw new Error(`Journal entry is unbalanced: debits=${totalDebits.toFixed(4)}, credits=${totalCredits.toFixed(4)}, difference=${imbalance.toFixed(4)}`);
     }
   }
@@ -207,7 +218,9 @@ export class GLAutomationService {
       } catch (error: any) {
         lastError = error;
         // P2002 is Prisma's code for unique constraint violation
-        if (error.code === 'P2002' && (error.meta?.target?.includes('entry_number') || error.message?.includes('entry_number'))) {
+        // Only the entry-number key is retried. Any other unique key (an external_ref repeat) is the caller's answer.
+        const target = JSON.stringify(error.meta?.target ?? '');
+        if (error.code === 'P2002' && target.includes('entry_number') && !target.includes('external_ref')) {
           retries++;
           logger.warn(`Unique constraint violation on journal entry_number, retrying (${retries}/${maxRetries})...`);
           // Small random delay before retry to reduce contention
@@ -227,16 +240,38 @@ export class GLAutomationService {
    * @param orderItems - Array of order items with product information
    * @returns Total COGS as Decimal
    */
-  static calculateTotalCOGS(orderItems: OrderItemWithProduct[]): Decimal {
-    let totalCOGS = new Decimal(0);
+  static calculateTotalCOGS(orderItems: Array<{ quantity: number; product: { cogs: Decimal | null } }>): Decimal {
+    return Money.sum(orderItems.map((item) => Money.mul(Money.orZero(item.product.cogs), item.quantity)));
+  }
 
-    for (const item of orderItems) {
-      const productCOGS = new Decimal(item.product.cogs || 0);
-      const itemCOGS = productCOGS.times(item.quantity);
-      totalCOGS = totalCOGS.plus(itemCOGS);
-    }
+  /**
+   * The COGS of an order being delivered: the landed cost booked on the order when it entered delivered (F-611), else the
+   * items at the product cost now (orders delivered before M4, and an order with no physical line).
+   */
+  static cogsOfOrder(order: { landedCostTotal?: Decimal | null; orderItems: OrderItemWithProduct[] }): Decimal {
+    return order.landedCostTotal != null ? Money.parse(order.landedCostTotal) : this.calculateTotalCOGS(order.orderItems);
+  }
 
-    return totalCOGS;
+  /**
+   * The COGS leg of an entry, read from its lines: what the entry booked, not what the product costs today.
+   * Null when the lines were not loaded.
+   */
+  static cogsBooked(entry: JournalEntryWithTransactions | undefined | null): Decimal | null {
+    if (!entry?.transactions) return null;
+    return Money.sum(entry.transactions.filter((t) => t.account?.code === GL_ACCOUNTS.COGS).map((t) => t.debitAmount));
+  }
+
+  /**
+   * Agent commission an entry booked before M5: the debit on the retired commission expense account (lines must carry
+   * their account). Entries booked from M5 on have none, so this is 0 for them.
+   */
+  static legacyAgentCommission(entry: JournalEntryWithTransactions | undefined | null): Decimal {
+    if (!entry?.transactions) return Money.ZERO;
+    return Money.sum(
+      entry.transactions
+        .filter((t) => t.account && t.account.code !== undefined && RETIRED_EXPENSE_CODES.includes(t.account.code))
+        .map((t) => Money.sub(t.debitAmount, t.creditAmount)),
+    );
   }
 
   /**
@@ -252,8 +287,7 @@ export class GLAutomationService {
     const missingProducts: string[] = [];
 
     for (const item of orderItems) {
-      const cogs = new Decimal(item.product.cogs || 0);
-      if (cogs.equals(0)) {
+      if (!Money.isNonZero(item.product.cogs)) {
         missingProducts.push(item.product.name);
       }
     }
@@ -265,11 +299,22 @@ export class GLAutomationService {
   }
 
   /**
+   * The order's active revenue entry: not voided and not reversed (D7), so a returned order has none
+   * and may be delivered again. Include is what `createReturnReversalEntry` needs.
+   */
+  static async findActiveRevenueEntry(tx: Prisma.TransactionClient, orderId: number) {
+    return tx.journalEntry.findFirst({
+      where: { sourceType: JournalSourceType.order_delivery, sourceId: orderId, isVoided: false, reversingEntryId: null },
+      include: { transactions: { include: { account: true } } },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  /**
    * Create revenue recognition GL entry when order is delivered
    *
    * Creates journal entry with:
-   * - Debit: Cash in Transit (order amount - delivery commission - sales rep commission)
-   * - Debit: Delivery Agent Commission Expense (if agent assigned)
+   * - Debit: Cash in Transit 1015 (the full order amount; the delivery fee is a separate entry, F-936)
    * - Debit: Sales Rep Commission Expense (if rep assigned)
    * - Credit: Product Revenue (full order amount)
    * - Debit: COGS (if totalCOGS > threshold)
@@ -288,80 +333,49 @@ export class GLAutomationService {
     userId: number
   ): Promise<JournalEntryWithTransactions> {
     // Idempotency guard — prevent duplicate GL entries for the same order
-    const existingEntry = await tx.journalEntry.findFirst({
-      where: {
-        sourceType: JournalSourceType.order_delivery,
-        sourceId: order.id,
-        isVoided: false
-      },
-      include: {
-        transactions: {
-          include: {
-            account: true
-          }
-        }
-      }
-    });
+    const existingEntry = await this.findActiveRevenueEntry(tx, order.id);
     if (existingEntry) {
       logger.warn(`Skipping duplicate GL entry for order ${order.id}: ${existingEntry.entryNumber} already exists`);
       return existingEntry as JournalEntryWithTransactions;
     }
 
-    const orderAmount = new Decimal(order.totalAmount.toString());
+    const orderAmount = Money.parse(order.totalAmount);
 
-    const deliveryAgent = order.deliveryAgent;
     const salesRep = order.customerRep;
-
-    // Uses profile flat rate — must match draft collection creation in deliveryService
-    const deliveryCommission: Decimal = deliveryAgent?.commissionAmount
-      ? new Decimal(deliveryAgent.commissionAmount.toString())
-      : new Decimal(0);
-    const salesRepCommission: Decimal = salesRep?.commissionAmount
-      ? new Decimal(salesRep.commissionAmount.toString())
-      : new Decimal(0);
+    const salesRepCommission = Money.orZero(salesRep?.commissionAmount);
 
     // Build journal entry transactions
-    // Note: Cash in Transit = Gross Amount - Agent Commission
+    // Cash in Transit = the gross amount the partner collected. The partner keeps its delivery fee from that cash;
+    // the fee posts as its own entry (DR 5070, CR 1015), so 1015 ends at gross minus fee.
     // Commissions Payable = Sales Rep Commission (since they don't hold the cash)
-    const agentComm = deliveryCommission;
     const repComm = salesRepCommission;
-    const netCashInTransit = orderAmount.minus(agentComm);
 
     const transactions: TransactionCreateData[] = [
       {
         accountId: await GLAccountService.getAccountIdByCode(GL_ACCOUNTS.CASH_IN_TRANSIT),
-        debitAmount: netCashInTransit,
-        creditAmount: new Decimal(0),
-        description: `Net collection held by agent for order ${order.id} (Gross ${orderAmount} - Agent Comm ${agentComm})`,
+        debitAmount: orderAmount,
+        creditAmount: Money.ZERO,
+        description: `Collection held by partner for order ${order.id} (Gross ${orderAmount})`,
       },
       {
         accountId: await GLAccountService.getAccountIdByCode(GL_ACCOUNTS.PRODUCT_REVENUE),
-        debitAmount: new Decimal(0),
+        debitAmount: Money.ZERO,
         creditAmount: orderAmount,
         description: 'Product sales revenue (Gross)',
       },
     ];
 
-    if (agentComm.greaterThan(0)) {
-      transactions.push({
-        accountId: await GLAccountService.getAccountIdByCode(GL_ACCOUNTS.DELIVERY_AGENT_COMMISSION),
-        debitAmount: agentComm,
-        creditAmount: new Decimal(0),
-        description: 'Delivery agent commission expense',
-      });
-    }
-
     if (repComm.greaterThan(0)) {
       transactions.push({
         accountId: await GLAccountService.getAccountIdByCode(GL_ACCOUNTS.SALES_REP_COMMISSION),
         debitAmount: repComm,
-        creditAmount: new Decimal(0),
+        creditAmount: Money.ZERO,
         description: 'Sales representative commission expense',
       });
 
       transactions.push({
         accountId: await GLAccountService.getAccountIdByCode(GL_ACCOUNTS.COMMISSIONS_PAYABLE),
-        debitAmount: new Decimal(0),
+        debitAmount: Money.ZERO,
         creditAmount: repComm,
         description: 'Accrued commissions payable to sales rep',
       });
@@ -372,12 +386,12 @@ export class GLAutomationService {
         {
           accountId: await GLAccountService.getAccountIdByCode(GL_ACCOUNTS.COGS),
           debitAmount: totalCOGS,
-          creditAmount: new Decimal(0),
+          creditAmount: Money.ZERO,
           description: 'Cost of goods sold',
         },
         {
           accountId: await GLAccountService.getAccountIdByCode(GL_ACCOUNTS.INVENTORY),
-          debitAmount: new Decimal(0),
+          debitAmount: Money.ZERO,
           creditAmount: totalCOGS,
           description: 'Inventory reduction',
         }
@@ -400,67 +414,213 @@ export class GLAutomationService {
   }
 
   /**
-   * Create failed delivery expense GL entry
-   *
-   * Records operational cost of failed delivery:
-   * - Debit: Failed Delivery Expense
-   * - Credit: Cash in Hand
-   *
-   * @param tx - Prisma transaction client
-   * @param delivery - Delivery record
-   * @param order - Associated order
-   * @param userId - ID of user creating the entry
-   * @returns Created journal entry
+   * One two-line entry, posted once: DR `debitCode` / CR `creditCode` for `amount`, keyed `externalRef` under `sourceType`.
+   * A repeat of the key returns the entry already posted; an amount of 0 or below posts nothing (null).
    */
-  static async createFailedDeliveryEntry(
+  private static async postOnce(
     tx: Prisma.TransactionClient,
-    delivery: Delivery,
-    order: Order,
-    userId: number
-  ): Promise<JournalEntryWithTransactions> {
-    // Idempotency guard — prevent duplicate GL entries for the same delivery
+    p: {
+      sourceType: JournalSourceType; externalRef: string; sourceId: number; entryDate: Date; description: string;
+      createdBy: number; tenantId?: string | null; debitCode: string; creditCode: string; amount: Money.MoneyInput;
+      debitNote: string; creditNote: string;
+    }
+  ): Promise<JournalEntryWithTransactions | null> {
+    const amount = Money.parse(p.amount);
+    if (!amount.greaterThan(0)) return null;
+
     const existingEntry = await tx.journalEntry.findFirst({
-      where: {
-        sourceType: JournalSourceType.failed_delivery,
-        sourceId: delivery.id,
-        isVoided: false
-      },
+      where: { sourceType: p.sourceType, externalRef: p.externalRef, isVoided: false },
       include: { transactions: { include: { account: true } } }
     });
-    if (existingEntry) {
-      logger.warn(`Skipping duplicate GL entry for failed delivery ${delivery.id}: ${existingEntry.entryNumber} already exists`);
-      return existingEntry as JournalEntryWithTransactions;
-    }
+    if (existingEntry) return existingEntry as JournalEntryWithTransactions;
 
-    // Use default failed delivery fee as operational cost
-    const expenseAmount = new Decimal(GL_DEFAULTS.FAILED_DELIVERY_FEE);
-
-    const transactions: TransactionCreateData[] = [
-      {
-        accountId: await GLAccountService.getAccountIdByCode(GL_ACCOUNTS.FAILED_DELIVERY_EXPENSE),
-        debitAmount: expenseAmount,
-        creditAmount: new Decimal(0),
-        description: `Failed delivery - Order #${order.id}`,
-      },
-      {
-        accountId: await GLAccountService.getAccountIdByCode(GL_ACCOUNTS.CASH_IN_HAND),
-        debitAmount: new Decimal(0),
-        creditAmount: expenseAmount,
-        description: 'Cash impact of failed delivery',
-      },
-    ];
-
+    const [debitAccountId, creditAccountId] = await Promise.all([
+      GLAccountService.getAccountIdByCode(p.debitCode, tx),
+      GLAccountService.getAccountIdByCode(p.creditCode, tx),
+    ]);
     return await this.createJournalEntryWithRetry(tx, {
-      entryDate: new Date(),
-      description: `Failed delivery expense - Order #${order.id}`,
-      sourceType: JournalSourceType.failed_delivery,
-      sourceId: delivery.id,
-      createdBy: userId,
-      tenantId: (order as any).tenantId ?? undefined,
+      entryDate: p.entryDate,
+      description: p.description,
+      sourceType: p.sourceType,
+      sourceId: p.sourceId,
+      externalRef: p.externalRef,
+      createdBy: p.createdBy,
+      tenantId: p.tenantId ?? undefined,
       transactions: {
-        create: transactions,
+        create: [
+          { accountId: debitAccountId, debitAmount: amount, creditAmount: Money.ZERO, description: p.debitNote },
+          { accountId: creditAccountId, debitAmount: Money.ZERO, creditAmount: amount, description: p.creditNote },
+        ],
       },
     });
+  }
+
+  /**
+   * Meta ad spend entry for one expense (M8-T07). A rise posts DR 5080 / CR 1010 for the amount, a fall posts the
+   * reverse (DR 1010 / CR 5080). `seq` counts the expense's entries (1 for the first), so each change is one entry
+   * and a repeat of the same call posts nothing twice. Entries are dated by the expense date and never edited.
+   */
+  static async createMetaSpendGLEntry(
+    tx: Prisma.TransactionClient,
+    p: { expenseId: number; seq: number; delta: Money.MoneyInput; description: string; userId: number; entryDate: Date }
+  ): Promise<JournalEntryWithTransactions | null> {
+    const delta = Money.parse(p.delta);
+    const rise = delta.greaterThan(0);
+    return this.postOnce(tx, {
+      sourceType: JournalSourceType.expense,
+      externalRef: `meta-spend:${p.expenseId}:${p.seq}`,
+      sourceId: p.expenseId,
+      entryDate: p.entryDate,
+      description: `Expense - ${p.description}`,
+      createdBy: p.userId,
+      debitCode: rise ? GL_ACCOUNTS.META_AD_SPEND : GL_ACCOUNTS.CASH_IN_HAND,
+      creditCode: rise ? GL_ACCOUNTS.CASH_IN_HAND : GL_ACCOUNTS.META_AD_SPEND,
+      amount: delta.abs(),
+      debitNote: rise ? `Meta ad spend: ${p.description}` : `Cash back for lower Meta spend: ${p.description}`,
+      creditNote: rise ? `Cash reduction for Meta ad spend: ${p.description}` : `Meta ad spend lowered: ${p.description}`,
+    });
+  }
+
+  /**
+   * Delivery fee entry, one per outcome move (F-936, F-935): DR 5070 / CR 1015 for the fee stamped on the order.
+   * The partner keeps the fee from the cash it holds, so 1015 goes down by the fee and nothing is paid out.
+   * Keyed on `<outcome>:<OrderHistory id>` in `externalRef` with the order as source, so a repeat of the same
+   * move posts nothing and a second failed attempt posts a second fee. A fee of 0 posts nothing.
+   * Dated by the outcome (delivery date, close date or return date).
+   */
+  static async createDeliveryFeeEntry(
+    tx: Prisma.TransactionClient,
+    order: { id: number; tenantId?: string | null },
+    outcome: FeeOutcome,
+    fee: Money.MoneyInput,
+    historyId: number,
+    userId: number,
+    entryDate: Date = new Date()
+  ): Promise<JournalEntryWithTransactions | null> {
+    return this.postOnce(tx, {
+      sourceType: JournalSourceType.delivery_fee,
+      externalRef: `${outcome}:${historyId}`,
+      sourceId: order.id,
+      entryDate,
+      description: `Delivery fee (${outcome}) - Order #${order.id}`,
+      createdBy: userId,
+      tenantId: order.tenantId,
+      debitCode: GL_ACCOUNTS.DELIVERY_FEES,
+      creditCode: GL_ACCOUNTS.CASH_IN_TRANSIT,
+      amount: fee,
+      debitNote: `Delivery fee kept by partner (${outcome}) - Order #${order.id}`,
+      creditNote: 'Fee netted from the cash the partner holds',
+    });
+  }
+
+  /**
+   * Fee true-up of one settlement (F-906, F-936): the partner's real charges replace the fees booked at delivery.
+   * `net` is the sum over the settlement's lines of (charge - fee booked). Above 0: DR 5070 / CR 1015. Below 0 the
+   * entry is flipped. One entry per settlement, keyed `trueup:<settlementId>`, so a repeat posts nothing. 0 posts nothing.
+   */
+  static async createFeeTrueUpEntry(
+    tx: Prisma.TransactionClient,
+    settlement: { id: number; reference: string; tenantId?: string | null },
+    net: Money.MoneyInput,
+    userId: number,
+    entryDate: Date = new Date()
+  ): Promise<JournalEntryWithTransactions | null> {
+    const amount = Money.parse(net);
+    const more = amount.gt(0);
+    return this.postOnce(tx, {
+      sourceType: JournalSourceType.delivery_fee,
+      externalRef: `trueup:${settlement.id}`,
+      sourceId: settlement.id,
+      entryDate,
+      description: `Delivery fee true-up - settlement ${settlement.reference}`,
+      createdBy: userId,
+      tenantId: settlement.tenantId,
+      debitCode: more ? GL_ACCOUNTS.DELIVERY_FEES : GL_ACCOUNTS.CASH_IN_TRANSIT,
+      creditCode: more ? GL_ACCOUNTS.CASH_IN_TRANSIT : GL_ACCOUNTS.DELIVERY_FEES,
+      amount: amount.abs(),
+      debitNote: `Partner charge ${more ? 'above' : 'below'} the fee booked (settlement ${settlement.reference})`,
+      creditNote: 'Fee true-up netted from the cash the partner holds',
+    });
+  }
+
+  /**
+   * What a written-off Finding posts, by its type (F-909). Cash we expected and will not get: DR 5100 / CR 1015, an
+   * expense. Extra money we hold: DR 2040 / CR 5100, the liability is released against operating expense. (The PRD text
+   * "DR 5100 and CR 1015 or 2040" is corrected here for the 2040 types.) A type not listed has no ledger amount.
+   */
+  private static readonly WRITE_OFF_ACCOUNTS: Partial<Record<string, { debit: string; credit: string }>> = {
+    short_pay: { debit: GL_ACCOUNTS.OPERATING_EXPENSE, credit: GL_ACCOUNTS.CASH_IN_TRANSIT },
+    cash_gap: { debit: GL_ACCOUNTS.OPERATING_EXPENSE, credit: GL_ACCOUNTS.CASH_IN_TRANSIT },
+    unpaid_term: { debit: GL_ACCOUNTS.OPERATING_EXPENSE, credit: GL_ACCOUNTS.CASH_IN_TRANSIT },
+    negative_cash_held: { debit: GL_ACCOUNTS.OPERATING_EXPENSE, credit: GL_ACCOUNTS.CASH_IN_TRANSIT },
+    excess_deposit: { debit: GL_ACCOUNTS.UNAPPLIED_PARTNER_RECEIPTS, credit: GL_ACCOUNTS.OPERATING_EXPENSE },
+    over_pay: { debit: GL_ACCOUNTS.UNAPPLIED_PARTNER_RECEIPTS, credit: GL_ACCOUNTS.OPERATING_EXPENSE },
+  };
+
+  /**
+   * Write-off of a Finding: the accounts come from its type (see WRITE_OFF_ACCOUNTS). Keyed `finding-writeoff:<id>` with
+   * its own source type, so a repeat posts nothing and a manual journal void cannot reach it. A type with no ledger
+   * amount, or an amount of 0 or none, posts nothing.
+   */
+  static async createFindingWriteOffEntry(
+    tx: Prisma.TransactionClient,
+    finding: { id: number; type: string; amount: Money.MoneyInput | null; tenantId?: string | null },
+    userId: number,
+    note: string
+  ): Promise<JournalEntryWithTransactions | null> {
+    const accounts = this.WRITE_OFF_ACCOUNTS[finding.type];
+    if (!accounts || finding.amount === null) return null;
+    return this.postOnce(tx, {
+      sourceType: JournalSourceType.finding_writeoff,
+      externalRef: `finding-writeoff:${finding.id}`,
+      sourceId: finding.id,
+      entryDate: new Date(),
+      description: `Write-off of finding #${finding.id} (${finding.type}): ${note}`,
+      createdBy: userId,
+      tenantId: finding.tenantId,
+      debitCode: accounts.debit,
+      creditCode: accounts.credit,
+      amount: finding.amount,
+      debitNote: `Written-off ${finding.type.replace(/_/g, ' ')}`,
+      creditNote: `Finding #${finding.id} written off`,
+    });
+  }
+
+  /**
+   * Reverses the order's delivered fee entry when the order leaves `delivered`, like the revenue reversal (D7):
+   * the original is linked to its reversal through `reversingEntryId`, so the order has no active delivered fee
+   * afterwards and a later delivery posts a fresh one. Returns null when the order has none (fee 0, or booked before M5).
+   */
+  static async reverseDeliveredFee(
+    tx: Prisma.TransactionClient,
+    order: { id: number; tenantId?: string | null },
+    userId: number,
+    entryDate: Date = new Date()
+  ): Promise<JournalEntryWithTransactions | null> {
+    const original = await tx.journalEntry.findFirst({
+      where: {
+        sourceType: JournalSourceType.delivery_fee, sourceId: order.id, externalRef: { startsWith: 'delivered:' },
+        isVoided: false, reversingEntryId: null,
+      },
+      include: { transactions: true },
+      orderBy: { createdAt: 'desc' },
+    });
+    if (!original) return null;
+
+    const reversal = await this.createJournalEntryWithRetry(tx, {
+      entryDate,
+      description: `Delivery fee reversal - Order #${order.id} (Original JE: ${original.entryNumber})`,
+      sourceType: JournalSourceType.delivery_fee,
+      sourceId: order.id,
+      externalRef: `reversal:${original.id}`,
+      createdBy: userId,
+      tenantId: order.tenantId ?? undefined,
+      transactions: {
+        create: this.flippedLines(original.transactions, 'Reversal'),
+      },
+    });
+    await tx.journalEntry.update({ where: { id: original.id }, data: { reversingEntryId: reversal.id } });
+    return reversal;
   }
 
   /**
@@ -488,71 +648,51 @@ export class GLAutomationService {
     order: OrderWithItems,
     originalEntry: JournalEntryWithTransactions,
     userId: number,
-    returnProcessingFee?: number
+    returnProcessingFee?: Money.MoneyInput,
+    entryDate?: Date
   ): Promise<JournalEntryWithTransactions> {
-    // Idempotency guard — prevent duplicate return reversal GL entries for the same order
-    const existingEntry = await tx.journalEntry.findFirst({
-      where: {
-        sourceType: JournalSourceType.order_return,
-        sourceId: order.id,
-        isVoided: false
-      },
-      include: { transactions: { include: { account: true } } }
-    });
-    if (existingEntry) {
-      logger.warn(`Skipping duplicate return reversal GL entry for order ${order.id}: ${existingEntry.entryNumber} already exists`);
-      return existingEntry as JournalEntryWithTransactions;
-    }
+    const orderAmount = Money.parse(order.totalAmount);
 
-    const orderAmount = new Decimal(order.totalAmount.toString());
-
-    const deliveryAgent = order.deliveryAgent;
     const salesRep = order.customerRep;
+    const salesRepCommission = Money.orZero(salesRep?.commissionAmount);
 
-    // Uses profile flat rate — must match draft collection creation in deliveryService
-    const deliveryCommission: Decimal = deliveryAgent?.commissionAmount
-      ? new Decimal(deliveryAgent.commissionAmount.toString())
-      : new Decimal(0);
-    const salesRepCommission: Decimal = salesRep?.commissionAmount
-      ? new Decimal(salesRep.commissionAmount.toString())
-      : new Decimal(0);
+    // COGS to reverse: the amount the original entry booked (F-611), so a later cost change never makes the ledger uneven.
+    const totalCOGS = this.cogsBooked(originalEntry) ?? this.calculateTotalCOGS(order.orderItems);
 
-    // Calculate total COGS to determine if we need to reverse COGS/inventory
-    const totalCOGS = this.calculateTotalCOGS(order.orderItems);
-
-    // Build reversal transactions (flip debits/credits from original entry)
-    const agentComm = deliveryCommission;
+    // An entry booked before M5 netted the agent commission against cash in transit and booked it to the retired
+    // commission expense account. Reverse exactly that amount, and credit it to 5070 (delivery fees): nothing posts to a retired account.
+    const agentComm = this.legacyAgentCommission(originalEntry);
     const repComm = salesRepCommission;
     const netCashInTransit = orderAmount.minus(agentComm);
 
     const transactions: TransactionCreateData[] = [
       {
         accountId: await GLAccountService.getAccountIdByCode(GL_ACCOUNTS.CASH_IN_TRANSIT),
-        debitAmount: new Decimal(0),
+        debitAmount: Money.ZERO,
         creditAmount: netCashInTransit,
-        description: 'Cash in transit reversal (Net)',
+        description: 'Cash in transit reversal',
       },
       {
         accountId: await GLAccountService.getAccountIdByCode(GL_ACCOUNTS.PRODUCT_REVENUE),
         debitAmount: orderAmount,
-        creditAmount: new Decimal(0),
+        creditAmount: Money.ZERO,
         description: 'Product revenue reversal',
       },
     ];
 
     if (agentComm.greaterThan(0)) {
       transactions.push({
-        accountId: await GLAccountService.getAccountIdByCode(GL_ACCOUNTS.DELIVERY_AGENT_COMMISSION),
-        debitAmount: new Decimal(0),
+        accountId: await GLAccountService.getAccountIdByCode(GL_ACCOUNTS.DELIVERY_FEES),
+        debitAmount: Money.ZERO,
         creditAmount: agentComm,
-        description: 'Delivery agent commission reversal',
+        description: 'Delivery fee reversal (booked as agent commission before M5)',
       });
     }
 
     if (repComm.greaterThan(0)) {
       transactions.push({
         accountId: await GLAccountService.getAccountIdByCode(GL_ACCOUNTS.SALES_REP_COMMISSION),
-        debitAmount: new Decimal(0),
+        debitAmount: Money.ZERO,
         creditAmount: repComm,
         description: 'Sales representative commission reversal',
       });
@@ -560,7 +700,7 @@ export class GLAutomationService {
       transactions.push({
         accountId: await GLAccountService.getAccountIdByCode(GL_ACCOUNTS.COMMISSIONS_PAYABLE),
         debitAmount: repComm,
-        creditAmount: new Decimal(0),
+        creditAmount: Money.ZERO,
         description: 'Accrued commissions payable reversal',
       });
     }
@@ -570,38 +710,38 @@ export class GLAutomationService {
         {
           accountId: await GLAccountService.getAccountIdByCode(GL_ACCOUNTS.INVENTORY),
           debitAmount: totalCOGS,
-          creditAmount: new Decimal(0),
+          creditAmount: Money.ZERO,
           description: 'Inventory restoration',
         },
         {
           accountId: await GLAccountService.getAccountIdByCode(GL_ACCOUNTS.COGS),
-          debitAmount: new Decimal(0),
+          debitAmount: Money.ZERO,
           creditAmount: totalCOGS,
           description: 'COGS reversal',
         }
       );
     }
 
-    if (returnProcessingFee && returnProcessingFee > 0) {
-      const processingFee = new Decimal(returnProcessingFee);
+    const processingFee = Money.tryParse(returnProcessingFee);
+    if (processingFee && processingFee.gt(0)) {
       transactions.push(
         {
           accountId: await GLAccountService.getAccountIdByCode(GL_ACCOUNTS.RETURN_PROCESSING_EXPENSE),
           debitAmount: processingFee,
-          creditAmount: new Decimal(0),
+          creditAmount: Money.ZERO,
           description: 'Return processing cost',
         },
         {
           accountId: await GLAccountService.getAccountIdByCode(GL_ACCOUNTS.REFUND_LIABILITY),
-          debitAmount: new Decimal(0),
+          debitAmount: Money.ZERO,
           creditAmount: processingFee,
           description: 'Customer refund pending',
         }
       );
     }
 
-    return await this.createJournalEntryWithRetry(tx, {
-      entryDate: order.updatedAt || new Date(),
+    const reversal = await this.createJournalEntryWithRetry(tx, {
+      entryDate: entryDate ?? order.returnedAt ?? new Date(),
       description: `Return reversal - Order #${order.id} (Original JE: ${originalEntry?.entryNumber || 'N/A'})`,
       sourceType: JournalSourceType.order_return,
       sourceId: order.id,
@@ -611,43 +751,14 @@ export class GLAutomationService {
         create: transactions,
       },
     });
-  }
 
-  /**
-   * Restore inventory quantities when order is returned
-   *
-   * Increases product stock quantities by the amounts in the order
-   *
-   * @param tx - Prisma transaction client
-   * @param orderItems - Array of order items with product information
-   */
-  static async restoreInventory(
-    tx: Prisma.TransactionClient,
-    orderItems: OrderItemWithProduct[]
-  ): Promise<void> {
-    for (const item of orderItems) {
-      await tx.product.update({
-        where: { id: item.productId },
-        data: {
-          stockQuantity: {
-            increment: item.quantity,
-          },
-        },
+    if (originalEntry?.id) {
+      await tx.journalEntry.update({
+        where: { id: originalEntry.id },
+        data: { reversingEntryId: reversal.id },
       });
-
-      logger.info(`Restored inventory for product ${item.product.name}: +${item.quantity} units`);
     }
-  }
-
-  /**
-   * Check if order revenue has already been recognized
-   * Prevents duplicate GL entries
-   *
-   * @param order - Order to check
-   * @returns True if revenue already recognized
-   */
-  static isRevenueAlreadyRecognized(order: Order): boolean {
-    return (order as any).revenueRecognized === true;
+    return reversal;
   }
 
   /**
@@ -664,66 +775,6 @@ export class GLAutomationService {
   }
 
   /**
-   * Create GL entry for collection verification (Reconciliation)
-   *
-   * Moves funds from Cash in Transit to Cash in Hand:
-   * - Debit: Cash in Hand
-   * - Credit: Cash in Transit
-   *
-   * @param tx - Prisma transaction client
-   * @param collection - Agent collection record
-   * @param userId - ID of user verifying the collection
-   * @returns Created journal entry
-   */
-  static async createCollectionVerificationEntry(
-    tx: Prisma.TransactionClient,
-    collection: any,
-    userId: number
-  ): Promise<JournalEntryWithTransactions> {
-    // Idempotency guard — prevent duplicate GL entries for the same collection
-    const existingEntry = await tx.journalEntry.findFirst({
-      where: {
-        sourceType: JournalSourceType.agent_collection,
-        sourceId: collection.id,
-        isVoided: false
-      },
-      include: { transactions: { include: { account: true } } }
-    });
-    if (existingEntry) {
-      logger.warn(`Skipping duplicate GL entry for collection ${collection.id}: ${existingEntry.entryNumber} already exists`);
-      return existingEntry as JournalEntryWithTransactions;
-    }
-
-    const amount = new Decimal(collection.amount.toString());
-
-    const transactions: TransactionCreateData[] = [
-      {
-        accountId: await GLAccountService.getAccountIdByCode(GL_ACCOUNTS.CASH_IN_HAND),
-        debitAmount: amount,
-        creditAmount: new Decimal(0),
-        description: `Collection reconciled - Order #${collection.orderId}`,
-      },
-      {
-        accountId: await GLAccountService.getAccountIdByCode(GL_ACCOUNTS.CASH_IN_TRANSIT),
-        debitAmount: new Decimal(0),
-        creditAmount: amount,
-        description: `Movement from transit to hand - Order #${collection.orderId}`,
-      },
-    ];
-
-    return await this.createJournalEntryWithRetry(tx, {
-      entryDate: new Date(),
-      description: `Collection reconciliation - Order #${collection.orderId}`,
-      sourceType: JournalSourceType.agent_collection,
-      sourceId: collection.id,
-      createdBy: userId,
-      transactions: {
-        create: transactions,
-      },
-    });
-  }
-
-  /**
    * Create GL journal entry for a recorded expense
    *
    * DR: Operating Expense (5100) = amount
@@ -734,14 +785,16 @@ export class GLAutomationService {
    * @param amount - Expense amount
    * @param description - Expense description
    * @param userId - ID of user recording the expense
+   * @param entryDate - Date of the entry (the expense date); defaults to now
    * @returns Created journal entry
    */
   static async createExpenseGLEntry(
     tx: Prisma.TransactionClient,
     expenseId: number,
-    amount: number,
+    amount: Money.MoneyInput,
     description: string,
-    userId: number
+    userId: number,
+    entryDate: Date = new Date()
   ): Promise<JournalEntryWithTransactions> {
     // Idempotency guard — prevent duplicate GL entries for the same expense
     const existingEntry = await tx.journalEntry.findFirst({
@@ -757,25 +810,25 @@ export class GLAutomationService {
       return existingEntry as JournalEntryWithTransactions;
     }
 
-    const expenseAmount = new Decimal(amount.toString());
+    const expenseAmount = Money.parse(amount);
 
     const transactions: TransactionCreateData[] = [
       {
         accountId: await GLAccountService.getAccountIdByCode(GL_ACCOUNTS.OPERATING_EXPENSE, tx),
         debitAmount: expenseAmount,
-        creditAmount: new Decimal(0),
+        creditAmount: Money.ZERO,
         description: `Expense recorded: ${description}`,
       },
       {
         accountId: await GLAccountService.getAccountIdByCode(GL_ACCOUNTS.CASH_IN_HAND, tx),
-        debitAmount: new Decimal(0),
+        debitAmount: Money.ZERO,
         creditAmount: expenseAmount,
         description: `Cash reduction for expense: ${description}`,
       },
     ];
 
     return await this.createJournalEntryWithRetry(tx, {
-      entryDate: new Date(),
+      entryDate,
       description: `Expense - ${description}`,
       sourceType: JournalSourceType.expense,
       sourceId: expenseId,
@@ -800,7 +853,7 @@ export class GLAutomationService {
    */
   static async createDepositGLEntry(
     tx: Prisma.TransactionClient,
-    amount: number,
+    amount: Money.MoneyInput,
     sourceId: number,
     userId: number
   ): Promise<JournalEntryWithTransactions> {
@@ -818,18 +871,18 @@ export class GLAutomationService {
       return existingEntry as JournalEntryWithTransactions;
     }
 
-    const depositAmount = new Decimal(amount.toString());
+    const depositAmount = Money.parse(amount);
 
     const transactions: TransactionCreateData[] = [
       {
         accountId: await GLAccountService.getAccountIdByCode(GL_ACCOUNTS.CASH_IN_HAND, tx),
         debitAmount: depositAmount,
-        creditAmount: new Decimal(0),
+        creditAmount: Money.ZERO,
         description: 'Cash in hand from COD deposit',
       },
       {
         accountId: await GLAccountService.getAccountIdByCode(GL_ACCOUNTS.CASH_IN_TRANSIT, tx),
-        debitAmount: new Decimal(0),
+        debitAmount: Money.ZERO,
         creditAmount: depositAmount,
         description: 'Cash in transit cleared on deposit',
       },
@@ -848,22 +901,26 @@ export class GLAutomationService {
   }
 
   /**
-   * Create GL entry for agent deposit verification
-   *
-   * Records receipt of cash from agent and reduction of their receivable:
-   * - Debit: Cash in Hand (usually bank or actual cash vault)
-   * - Credit: Accounts Receivable - Agents
+   * GL entry for a verified agent deposit (F-904). The only place cash moves from the partner to the bank:
+   * - Debit: Cash at bank and MoMo 1010 (the amount received, which is cash collected minus the fees the partner kept)
+   * - Credit: Cash in Transit 1015 (`cover.matched`: the part that matched the partner's open collections, FIFO)
+   * - Credit: Unapplied Partner Receipts 2040 (`cover.remaining`: any excess), with an `excess_deposit` Finding
+   * The caller matches the collections first and passes the result in.
+   * Verifying a single collection posts nothing; 1015 already holds the net amount from the delivery.
+   * Idempotent per deposit.
    *
    * @param tx - Prisma transaction client
    * @param deposit - Agent deposit record
    * @param userId - ID of user verifying the deposit
-   * @returns Created journal entry
+   * @param cover - What the FIFO match covered (`matched`) and what is left over (`remaining`)
+   * @returns The entry, and the id of the excess_deposit Finding it opened (null when there is no excess)
    */
   static async createAgentDepositEntry(
     tx: Prisma.TransactionClient,
     deposit: AgentDeposit,
-    userId: number
-  ): Promise<JournalEntryWithTransactions> {
+    userId: number,
+    cover: { matched: Money.MoneyInput; remaining: Money.MoneyInput }
+  ): Promise<{ entry: JournalEntryWithTransactions; excessFindingId: number | null }> {
     // Idempotency guard — prevent duplicate GL entries for the same agent deposit
     const existingEntry = await tx.journalEntry.findFirst({
       where: {
@@ -875,36 +932,135 @@ export class GLAutomationService {
     });
     if (existingEntry) {
       logger.warn(`Skipping duplicate GL entry for agent deposit ${deposit.id}: ${existingEntry.entryNumber} already exists`);
-      return existingEntry as JournalEntryWithTransactions;
+      return { entry: existingEntry as JournalEntryWithTransactions, excessFindingId: null };
     }
 
-    const depositAmount = new Decimal(deposit.amount.toString());
+    const depositAmount = Money.parse(deposit.amount);
+    const matched = Money.parse(cover.matched);
+    const excess = Money.parse(cover.remaining);
 
     const transactions: TransactionCreateData[] = [
       {
         accountId: await GLAccountService.getAccountIdByCode(GL_ACCOUNTS.CASH_IN_HAND, tx),
         debitAmount: depositAmount,
-        creditAmount: new Decimal(0),
+        creditAmount: Money.ZERO,
         description: `Deposit verification - Agent #${deposit.agentId} (Ref: ${deposit.referenceNumber})`,
       },
-      {
-        accountId: await GLAccountService.getAccountIdByCode(GL_ACCOUNTS.AR_AGENTS, tx),
-        debitAmount: new Decimal(0),
-        creditAmount: depositAmount,
-        description: `Deposit matching - Agent #${deposit.agentId}`,
-      },
     ];
+    if (matched.greaterThan(0)) {
+      transactions.push({
+        accountId: await GLAccountService.getAccountIdByCode(GL_ACCOUNTS.CASH_IN_TRANSIT, tx),
+        debitAmount: Money.ZERO,
+        creditAmount: matched,
+        description: `Deposit matching - Agent #${deposit.agentId}`,
+      });
+    }
+    if (excess.greaterThan(0)) {
+      transactions.push({
+        accountId: await GLAccountService.getAccountIdByCode(GL_ACCOUNTS.UNAPPLIED_PARTNER_RECEIPTS, tx),
+        debitAmount: Money.ZERO,
+        creditAmount: excess,
+        description: `Deposit above open collections - Agent #${deposit.agentId} (Ref: ${deposit.referenceNumber})`,
+      });
+    }
 
-    return await this.createJournalEntryWithRetry(tx, {
-      entryDate: new Date(),
+    const entry = await this.createJournalEntryWithRetry(tx, {
+      entryDate: deposit.depositDate ?? new Date(),
       description: `Agent deposit verification - Ref #${deposit.referenceNumber}`,
       sourceType: JournalSourceType.agent_deposit,
       sourceId: deposit.id,
       createdBy: userId,
+      tenantId: deposit.tenantId ?? undefined,
       transactions: {
         create: transactions,
       },
     });
+
+    let excessFindingId: number | null = null;
+    if (excess.greaterThan(0)) {
+      excessFindingId = await openFindingOnce({
+        tenantId: resolveTenantId(deposit.tenantId),
+        type: 'excess_deposit',
+        subjectType: 'agent_deposit',
+        subjectId: String(deposit.id),
+        amount: excess,
+        note: `Deposit ${deposit.referenceNumber} is ${Money.toApi(excess)} more than the partner's open collections. The excess is held in 2040.`,
+      }, { includeClosed: true }, tx as any);
+    }
+    return { entry, excessFindingId };
+  }
+
+  /**
+   * The two legs of a commission entry: earned = DR 5050 / CR 2020, reversed = DR 2020 / CR 5050.
+   * Takes the app's extended transaction client, the one the services hold; the single cast to the base
+   * client is here, so callers need none.
+   */
+  private static async postCommissionLegs(
+    tx: TransactionClient,
+    entry: { id: number; tenantId: string; orderId: number | null; amount: Decimal },
+    userId: number,
+    entryDate: Date,
+    kind: 'earned' | 'reversed',
+  ): Promise<JournalEntryWithTransactions> {
+    const base = tx as unknown as Prisma.TransactionClient;
+    const earned = kind === 'earned';
+    const amount = Money.parse(entry.amount);
+    const label = entry.orderId ? `Order #${entry.orderId}` : `Entry #${entry.id}`;
+    const expense = { accountId: await GLAccountService.getAccountIdByCode(GL_ACCOUNTS.SALES_REP_COMMISSION, base) };
+    const payable = { accountId: await GLAccountService.getAccountIdByCode(GL_ACCOUNTS.COMMISSIONS_PAYABLE, base) };
+    return await this.createJournalEntryWithRetry(base, {
+      entryDate,
+      description: `${earned ? 'Commission earned' : 'Commission reversal'} - ${label}`,
+      sourceType: JournalSourceType.commission_accrual,
+      sourceId: entry.id,
+      externalRef: earned ? `commission-entry:${entry.id}` : `commission-entry-void:${entry.id}`,
+      createdBy: userId,
+      tenantId: entry.tenantId,
+      transactions: {
+        create: earned
+          ? [
+              { ...expense, debitAmount: amount, creditAmount: Money.ZERO, description: 'Sales representative commission expense' },
+              { ...payable, debitAmount: Money.ZERO, creditAmount: amount, description: 'Accrued commissions payable to sales rep' },
+            ]
+          : [
+              { ...payable, debitAmount: amount, creditAmount: Money.ZERO, description: 'Accrued commissions payable reversal' },
+              { ...expense, debitAmount: Money.ZERO, creditAmount: amount, description: 'Sales representative commission reversal' },
+            ],
+      },
+    });
+  }
+
+  /**
+   * Commission earned (F-914, M5-T18): DR 5050 Sales rep commission, CR 2020 Commissions payable for one
+   * `CommissionEntry`. Source is the entry (`commission_accrual` + entry id), and the external ref `commission-entry:<id>`
+   * is unique per tenant, so a repeat can never post twice (the caller also locks the entry row).
+   */
+  static async recordCommissionAccrual(
+    tx: TransactionClient,
+    entry: { id: number; tenantId: string; orderId: number | null; amount: Decimal },
+    userId: number,
+    entryDate: Date = new Date()
+  ): Promise<JournalEntryWithTransactions> {
+    return this.postCommissionLegs(tx, entry, userId, entryDate, 'earned');
+  }
+
+  /**
+   * Reversal of `recordCommissionAccrual` when a returned order voids its entry: DR 2020, CR 5050 for the
+   * entry's amount (a split remainder reverses only what it still holds). External ref
+   * `commission-entry-void:<id>` makes a repeat a no-op.
+   */
+  static async reverseCommissionAccrual(
+    tx: TransactionClient,
+    entry: { id: number; tenantId: string; orderId: number | null; amount: Decimal },
+    userId: number,
+    entryDate: Date = new Date()
+  ): Promise<JournalEntryWithTransactions> {
+    const existing = await tx.journalEntry.findFirst({
+      where: { tenantId: entry.tenantId, sourceType: JournalSourceType.commission_accrual, externalRef: `commission-entry-void:${entry.id}` },
+      include: { transactions: { include: { account: true } } },
+    });
+    if (existing) return existing as JournalEntryWithTransactions;
+    return this.postCommissionLegs(tx, entry, userId, entryDate, 'reversed');
   }
 
   /**
@@ -926,7 +1082,8 @@ export class GLAutomationService {
     payoutId: number,
     repId: number,
     amount: Decimal,
-    userId: number
+    userId: number,
+    opts: { entryDate?: Date; tenantId?: string } = {}
   ): Promise<JournalEntryWithTransactions> {
     // Idempotency guard — prevent duplicate GL entries for the same payout
     const existingEntry = await tx.journalEntry.findFirst({
@@ -946,27 +1103,41 @@ export class GLAutomationService {
       {
         accountId: await GLAccountService.getAccountIdByCode(GL_ACCOUNTS.COMMISSIONS_PAYABLE, tx),
         debitAmount: amount,
-        creditAmount: new Decimal(0),
+        creditAmount: Money.ZERO,
         description: `Commission payout to Rep #${repId}`,
       },
       {
         accountId: await GLAccountService.getAccountIdByCode(GL_ACCOUNTS.CASH_IN_HAND, tx),
-        debitAmount: new Decimal(0),
+        debitAmount: Money.ZERO,
         creditAmount: amount,
         description: `Cash disbursed for commission payout to Rep #${repId}`,
       },
     ];
 
     return await this.createJournalEntryWithRetry(tx, {
-      entryDate: new Date(),
+      entryDate: opts.entryDate ?? new Date(),
       description: `Commission payout - Rep #${repId} (Payout #${payoutId})`,
       sourceType: JournalSourceType.payout,
       sourceId: payoutId,
       createdBy: userId,
+      tenantId: opts.tenantId,
       transactions: {
         create: transactions,
       },
     });
+  }
+
+  /** The lines of an entry with debit and credit swapped, each description prefixed. */
+  private static flippedLines(
+    transactions: Array<{ accountId: number; debitAmount: Decimal | Prisma.Decimal; creditAmount: Decimal | Prisma.Decimal; description: string | null }>,
+    prefix: string
+  ): TransactionCreateData[] {
+    return transactions.map((t) => ({
+      accountId: t.accountId,
+      debitAmount: t.creditAmount as unknown as Decimal,
+      creditAmount: t.debitAmount as unknown as Decimal,
+      description: `${prefix}: ${t.description ?? ''}`,
+    }));
   }
 
   /**
@@ -1007,12 +1178,7 @@ export class GLAutomationService {
     }
 
     // Create reversing transactions (flip debits and credits)
-    const reversingTransactions: TransactionCreateData[] = originalEntry.transactions.map(txn => ({
-      accountId: txn.accountId,
-      debitAmount: txn.creditAmount as unknown as Decimal,
-      creditAmount: txn.debitAmount as unknown as Decimal,
-      description: `Void: ${txn.description}`,
-    }));
+    const reversingTransactions = this.flippedLines(originalEntry.transactions, 'Void');
 
     // Create the reversing journal entry (marked as voided so idempotency guards
     // and future void calls don't pick it up as an active entry)
@@ -1030,7 +1196,7 @@ export class GLAutomationService {
     // Mark both original and reversing entries as voided
     await tx.journalEntry.updateMany({
       where: { id: { in: [originalEntry.id, reversingEntry.id] } },
-      data: { isVoided: true }
+      data: { isVoided: true, externalRef: null }
     });
 
     logger.info(`Voided journal entry ${originalEntry.entryNumber} for ${sourceType} #${sourceId}`);
@@ -1039,98 +1205,19 @@ export class GLAutomationService {
   }
 
   /**
-   * Verify that all required GL accounts exist in the database.
-   * If missing, attempts to create them (auto-seeding).
-   * Used at system startup.
+   * One two-line inventory entry for a shipment: DR `debitCode` / CR `creditCode` for `amount`. The shipment is the source
+   * (`sourceType` + `sourceId`), so a repeat returns the entry already posted (idempotent).
    */
-  static async asyncVerifyGLAccounts(): Promise<boolean> {
-    try {
-      const requiredAccountCodes = Object.values(GL_ACCOUNTS);
-      const accounts = await prisma.account.findMany({
-        where: {
-          code: { in: [...requiredAccountCodes] }
-        },
-        select: { code: true }
-      });
-
-      const foundAccountCodes = new Set(accounts.map(a => a.code));
-      const missingAccounts = [...requiredAccountCodes].filter(code => !foundAccountCodes.has(code));
-
-      if (missingAccounts.length > 0) {
-        logger.warn('Some required GL accounts are missing. Attempting to auto-seed:', missingAccounts);
-
-        // Map codes back to keys to get names/types for creation
-        const defaultNames: Record<string, { name: string; type: 'asset' | 'liability' | 'equity' | 'revenue' | 'expense'; balance: 'debit' | 'credit' }> = {
-          [GL_ACCOUNTS.CASH_IN_HAND]: { name: 'Cash in Hand', type: 'asset', balance: 'debit' },
-          [GL_ACCOUNTS.CASH_IN_TRANSIT]: { name: 'Cash in Transit', type: 'asset', balance: 'debit' },
-          [GL_ACCOUNTS.AR_AGENTS]: { name: 'Accounts Receivable - Agents', type: 'asset', balance: 'debit' },
-          [GL_ACCOUNTS.INVENTORY]: { name: 'Inventory', type: 'asset', balance: 'debit' },
-          [GL_ACCOUNTS.PAYSTACK_RECEIVABLE]: { name: 'Paystack Receivable', type: 'asset', balance: 'debit' },
-          [GL_ACCOUNTS.PRODUCT_REVENUE]: { name: 'Product Sales Revenue', type: 'revenue', balance: 'credit' },
-          [GL_ACCOUNTS.DIGITAL_REVENUE]: { name: 'Digital Product Revenue', type: 'revenue', balance: 'credit' },
-          [GL_ACCOUNTS.COGS]: { name: 'Cost of Goods Sold', type: 'expense', balance: 'debit' },
-          [GL_ACCOUNTS.PAYSTACK_FEES]: { name: 'Paystack Transaction Fees', type: 'expense', balance: 'debit' },
-          [GL_ACCOUNTS.FAILED_DELIVERY_EXPENSE]: { name: 'Failed Delivery Expense', type: 'expense', balance: 'debit' },
-          [GL_ACCOUNTS.RETURN_PROCESSING_EXPENSE]: { name: 'Return Processing Expense', type: 'expense', balance: 'debit' },
-          [GL_ACCOUNTS.DELIVERY_AGENT_COMMISSION]: { name: 'Delivery Agent Commission', type: 'expense', balance: 'debit' },
-          [GL_ACCOUNTS.SALES_REP_COMMISSION]: { name: 'Sales Rep Commission', type: 'expense', balance: 'debit' },
-          [GL_ACCOUNTS.COMMISSIONS_PAYABLE]: { name: 'Commissions Payable', type: 'liability', balance: 'credit' },
-          [GL_ACCOUNTS.REFUND_LIABILITY]: { name: 'Refund Liability', type: 'liability', balance: 'credit' },
-          [GL_ACCOUNTS.OPERATING_EXPENSE]: { name: 'Operating Expenses', type: 'expense', balance: 'debit' },
-        };
-
-        for (const code of missingAccounts) {
-          const info = defaultNames[code];
-          if (info) {
-            await prisma.account.create({
-              data: {
-                code,
-                name: info.name,
-                accountType: info.type,
-                normalBalance: info.balance,
-                description: `Automatically created during system startup: ${info.name}`,
-                isActive: true,
-              },
-            });
-            logger.info(`Successfully auto-seeded missing account: ${code} (${info.name})`);
-          } else {
-            logger.error(`Critical error: No metadata found for missing GL account code: ${code}`);
-            return false;
-          }
-        }
-      }
-
-      logger.info('GL accounts validated and ready.');
-      return true;
-    } catch (error) {
-      logger.error('Failed to verify/seed GL accounts:', error);
-      return false;
-    }
-  }
-
-  /**
-   * Create GL entry for inventory purchase (when a shipment arrives at warehouse)
-   *
-   * DR: Inventory (1200)       = totalCost
-   * CR: Cash in Hand (1010)    = totalCost
-   *
-   * @param tx - Prisma transaction client
-   * @param shipment - The inventory shipment record
-   * @param userId - ID of user marking arrival
-   * @returns Created journal entry
-   */
-  static async createInventoryPurchaseEntry(
+  private static async postInventoryEntry(
     tx: Prisma.TransactionClient,
-    shipment: InventoryShipment & { product: Product },
-    userId: number
+    shipment: Pick<InventoryShipment, 'id' | 'tenantId'>,
+    o: {
+      sourceType: JournalSourceType; debitCode: string; creditCode: string; amount: Money.MoneyInput; entryDate: Date; userId: number;
+      description: string; debitDescription: string; creditDescription: string;
+    }
   ): Promise<JournalEntryWithTransactions> {
-    // Idempotency guard — prevent duplicate GL entries for the same shipment
     const existingEntry = await tx.journalEntry.findFirst({
-      where: {
-        sourceType: JournalSourceType.inventory_purchase,
-        sourceId: shipment.id,
-        isVoided: false
-      },
+      where: { sourceType: o.sourceType, sourceId: shipment.id, isVoided: false },
       include: { transactions: { include: { account: true } } }
     });
     if (existingEntry) {
@@ -1138,32 +1225,67 @@ export class GLAutomationService {
       return existingEntry as JournalEntryWithTransactions;
     }
 
-    const totalCost = new Decimal(shipment.totalCost.toString());
-
-    const transactions: TransactionCreateData[] = [
-      {
-        accountId: await GLAccountService.getAccountIdByCode(GL_ACCOUNTS.INVENTORY, tx),
-        debitAmount: totalCost,
-        creditAmount: new Decimal(0),
-        description: `Inventory purchase - ${shipment.product.name} (${shipment.quantity} units)`,
-      },
-      {
-        accountId: await GLAccountService.getAccountIdByCode(GL_ACCOUNTS.CASH_IN_HAND, tx),
-        debitAmount: new Decimal(0),
-        creditAmount: totalCost,
-        description: `Payment for inventory - ${shipment.supplier || 'Unknown supplier'}`,
-      },
-    ];
-
+    const amount = Money.parse(o.amount);
     return await this.createJournalEntryWithRetry(tx, {
-      entryDate: new Date(),
-      description: `Inventory purchase - ${shipment.product.name} x${shipment.quantity} from ${shipment.supplier || 'Unknown'}`,
-      sourceType: JournalSourceType.inventory_purchase,
+      entryDate: o.entryDate,
+      description: o.description,
+      sourceType: o.sourceType,
       sourceId: shipment.id,
-      createdBy: userId,
+      createdBy: o.userId,
+      tenantId: shipment.tenantId ?? undefined,
       transactions: {
-        create: transactions,
+        create: [
+          { accountId: await GLAccountService.getAccountIdByCode(o.debitCode, tx), debitAmount: amount, creditAmount: Money.ZERO, description: o.debitDescription },
+          { accountId: await GLAccountService.getAccountIdByCode(o.creditCode, tx), debitAmount: Money.ZERO, creditAmount: amount, description: o.creditDescription },
+        ],
       },
+    });
+  }
+
+  /**
+   * Inventory purchase entry, posted once when a shipment is received (M4-T12, F-606).
+   *
+   * DR: Inventory (1200)       = total in store currency (the full shipment total, not only the counted units)
+   * CR: Cash in Hand (1010)    = the same
+   *
+   * Dated the received date.
+   */
+  static async createInventoryPurchaseEntry(
+    tx: Prisma.TransactionClient,
+    shipment: Pick<InventoryShipment, 'id' | 'tenantId' | 'supplier' | 'quantity'>,
+    productName: string,
+    totalStore: Money.MoneyInput,
+    entryDate: Date,
+    userId: number
+  ): Promise<JournalEntryWithTransactions> {
+    return this.postInventoryEntry(tx, shipment, {
+      sourceType: JournalSourceType.inventory_purchase, debitCode: GL_ACCOUNTS.INVENTORY, creditCode: GL_ACCOUNTS.CASH_IN_HAND,
+      amount: totalStore, entryDate, userId,
+      description: `Inventory purchase - ${productName} x${shipment.quantity} from ${shipment.supplier || 'Unknown'}`,
+      debitDescription: `Inventory purchase - ${productName} (${shipment.quantity} units shipped)`,
+      creditDescription: `Payment for inventory - ${shipment.supplier || 'Unknown supplier'}`,
+    });
+  }
+
+  /**
+   * Supplier claim settled with money recovered (M4-T12, F-608): the cash comes back and the inventory value goes down.
+   *
+   * DR: Cash in Hand (1010)    = amount recovered
+   * CR: Inventory (1200)       = amount recovered
+   */
+  static async createInventoryClaimEntry(
+    tx: Prisma.TransactionClient,
+    shipment: Pick<InventoryShipment, 'id' | 'tenantId' | 'supplier'>,
+    productName: string,
+    amountRecovered: Money.MoneyInput,
+    userId: number
+  ): Promise<JournalEntryWithTransactions> {
+    return this.postInventoryEntry(tx, shipment, {
+      sourceType: JournalSourceType.inventory_claim, debitCode: GL_ACCOUNTS.CASH_IN_HAND, creditCode: GL_ACCOUNTS.INVENTORY,
+      amount: amountRecovered, entryDate: new Date(), userId,
+      description: `Supplier claim recovered - ${productName} shipment #${shipment.id}`,
+      debitDescription: `Supplier claim recovered - ${shipment.supplier || 'Unknown supplier'}`,
+      creditDescription: `Short shipment recovered - ${productName}`,
     });
   }
 
@@ -1181,9 +1303,10 @@ export class GLAutomationService {
   async createDigitalSaleEntry(
     tx: Prisma.TransactionClient,
     orderId: number,
-    totalAmount: number,
-    paystackFee: number,
+    totalAmount: Money.MoneyInput,
+    paystackFee: Money.MoneyInput,
     userId: number,
+    entryDate: Date = new Date(),
   ): Promise<JournalEntry> {
     const paystackReceivableId = await GLAccountService.getAccountIdByCode(GL_ACCOUNTS.PAYSTACK_RECEIVABLE);
     const digitalRevenueId = await GLAccountService.getAccountIdByCode(GL_ACCOUNTS.DIGITAL_REVENUE);
@@ -1193,31 +1316,31 @@ export class GLAutomationService {
       {
         accountId: paystackReceivableId,
         debitAmount: totalAmountDec,
-        creditAmount: new Decimal(0),
+        creditAmount: Money.ZERO,
         description: `Paystack payment received for digital order #${orderId}`,
       },
       {
         accountId: digitalRevenueId,
-        debitAmount: new Decimal(0),
+        debitAmount: Money.ZERO,
         creditAmount: totalAmountDec,
         description: `Digital product revenue - order #${orderId}`,
       },
     ];
 
     // Add Paystack fee entries if fee > 0
-    if (paystackFee > 0) {
+    const feeDec = new Decimal(paystackFee);
+    if (feeDec.gt(0)) {
       const paystackFeesId = await GLAccountService.getAccountIdByCode(GL_ACCOUNTS.PAYSTACK_FEES);
-      const feeDec = new Decimal(paystackFee);
       transactions.push(
         {
           accountId: paystackFeesId,
           debitAmount: feeDec,
-          creditAmount: new Decimal(0),
+          creditAmount: Money.ZERO,
           description: `Paystack fee for order #${orderId}`,
         },
         {
           accountId: paystackReceivableId,
-          debitAmount: new Decimal(0),
+          debitAmount: Money.ZERO,
           creditAmount: feeDec,
           description: `Paystack fee deduction - order #${orderId}`,
         },
@@ -1225,13 +1348,45 @@ export class GLAutomationService {
     }
 
     return await GLAutomationService.createJournalEntryWithRetry(tx, {
-      entryDate: new Date(),
+      entryDate,
       description: `Digital product sale - order #${orderId}`,
       sourceType: JournalSourceType.digital_sale,
       sourceId: orderId,
       createdBy: userId,
       transactions: {
         create: transactions,
+      },
+    });
+  }
+
+  /**
+   * Paystack pays out to the bank (F-934). Clears the Paystack receivable:
+   *   DR  Cash in Hand (1010)           amount
+   *   CR  Paystack Receivable (1030)    amount
+   */
+  async createPaystackPayoutEntry(
+    tx: Prisma.TransactionClient,
+    amount: Money.MoneyInput,
+    entryDate: Date,
+    description: string,
+    userId: number,
+    externalRef: string,
+  ): Promise<JournalEntry> {
+    const cashId = await GLAccountService.getAccountIdByCode(GL_ACCOUNTS.CASH_IN_HAND);
+    const paystackReceivableId = await GLAccountService.getAccountIdByCode(GL_ACCOUNTS.PAYSTACK_RECEIVABLE);
+    const amountDec = new Decimal(amount);
+
+    return await GLAutomationService.createJournalEntryWithRetry(tx, {
+      entryDate,
+      description,
+      sourceType: JournalSourceType.paystack_payout,
+      externalRef,
+      createdBy: userId,
+      transactions: {
+        create: [
+          { accountId: cashId, debitAmount: amountDec, creditAmount: Money.ZERO, description: 'Paystack payout received in bank' },
+          { accountId: paystackReceivableId, debitAmount: Money.ZERO, creditAmount: amountDec, description: 'Paystack payout clears receivable' },
+        ],
       },
     });
   }

@@ -13,6 +13,11 @@ Each file documents one feature area. Related Linear issues are appended as work
 | Financial Module | [financial-module-prd.md](financial-module-prd.md) | PRD |
 | Paystack Checkout & Webhook Infrastructure | [paystack-checkout.md](paystack-checkout.md) | In Progress |
 | Email Channel | [email-channel.md](email-channel.md) | In Progress |
+| M0 Correctness Base | [m0-correctness-base.md](m0-correctness-base.md) | Done |
+| M1 KPI Definitions | [m1-kpi-definitions.md](m1-kpi-definitions.md) | In Progress |
+| M4 Stock and Fulfilment | [m4-stock-fulfilment.md](m4-stock-fulfilment.md) | Done |
+| M5 Settlement and Finance | [m5-settlement-and-finance.md](m5-settlement-and-finance.md) | In Progress |
+| M6 Roles, Targets and Rewards | [m6-roles-targets-rewards.md](m6-roles-targets-rewards.md) | In Progress |
 
 ## Adding a new feature doc
 

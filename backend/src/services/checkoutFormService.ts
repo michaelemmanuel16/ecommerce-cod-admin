@@ -3,12 +3,22 @@ import { withSoftDeleted } from '../utils/prismaExtensions';
 import { AppError } from '../middleware/errorHandler';
 import { Prisma } from '@prisma/client';
 import logger from '../utils/logger';
+import * as Money from '../utils/money';
+import { townsForForm } from './locationService';
+import { isUpsellAvailable, productInStock } from '../utils/checkoutFormRules';
+import { isStorageUrl } from '../config/r2';
+import { getTenantId } from '../utils/tenantContext';
+import { supportWhatsappForTenant } from './tenantLookupService';
+import { getAvailableMany } from './stockService';
+import { trackingEnabled } from '../utils/trackingEnabled';
 
 // Shared PUBLIC render payload — the fields safe to expose on the public
 // checkout page and the embed widget config endpoint. Reused so the page and
 // the widget never drift in what they receive.
 const PUBLIC_FORM_SELECT = {
   id: true,
+  // Read to look up available stock; removed again before the response.
+  productId: true,
   name: true,
   slug: true,
   description: true,
@@ -31,6 +41,7 @@ const PUBLIC_FORM_SELECT = {
       price: true,
       imageUrl: true,
       stockQuantity: true,
+      stopAtZeroStock: true,
       productType: true,
     },
   },
@@ -64,14 +75,46 @@ const PUBLIC_FORM_SELECT = {
       originalPrice: true,
       discountType: true,
       discountValue: true,
+      isPopular: true,
+      // Read to hide an upsell whose product is inactive or out of stock; removed again before the response.
+      isActive: true,
+      productId: true,
+      product: { select: { isActive: true, productType: true, stopAtZeroStock: true } },
     },
   },
 } satisfies Prisma.CheckoutFormSelect;
 
 // Replace the raw stock quantity with a boolean in-stock flag.
-function sanitizePublicForm<T extends { product: { stockQuantity: number } }>(form: T) {
-  const { stockQuantity, ...productData } = form.product;
-  return { ...form, product: { ...productData, inStock: stockQuantity > 0 } };
+// `towns` (state -> towns) is added so the public form can fill its City/Town dropdown (COD-138).
+// Upsells whose linked product is inactive or out of stock are dropped (F-415).
+/** The design without a product banner that is not on our image storage (F-418). */
+function withStorageBanner<D>(design: D): D {
+  const banner = (design as { page?: { productBanner?: unknown } } | null)?.page?.productBanner;
+  if (banner === undefined || isStorageUrl(banner)) return design;
+  const { productBanner: _banner, ...page } = (design as { page: Record<string, unknown> }).page;
+  return { ...design, page } as D;
+}
+
+type StockFlags = { isActive: boolean; productType: string; stopAtZeroStock: boolean };
+type PublicFormBase = {
+  productId: number;
+  product: { stockQuantity: number; productType: string; stopAtZeroStock: boolean };
+  country: string | null;
+  regions: unknown;
+  upsells: Array<{ productId: number | null; isActive: boolean; product: StockFlags | null }>;
+};
+
+async function sanitizePublicForm<T extends PublicFormBase>(form: T) {
+  const { productId, ...rest } = form;
+  const { stockQuantity: _cached, stopAtZeroStock: _stop, ...productData } = form.product;
+  const available = await getAvailableMany([productId, ...form.upsells.map((u) => u.productId).filter((id): id is number => id != null)]);
+  const upsells = form.upsells.filter((u) => isUpsellAvailable(u, available)).map(({ productId: _productId, product: _product, isActive: _isActive, ...visible }) => visible);
+  return {
+    // Strip pixel ids when tracking is off (staging, development), so the page loads no pixel and sends no InitiateCheckout.
+    ...rest, pixelConfig: trackingEnabled() ? (form as { pixelConfig?: unknown }).pixelConfig : null, upsells, design: withStorageBanner((form as { design?: unknown }).design),
+    product: { ...productData, inStock: productInStock(productId, form.product, available) },
+    towns: townsForForm(form.country, form.regions),
+  };
 }
 
 // ---------- Public embed config cache ----------
@@ -102,7 +145,7 @@ interface CreateCheckoutFormData {
   packages: Array<{
     name: string;
     description?: string;
-    price: number;
+    price: Money.MoneyInput;
     quantity: number;
     isPopular?: boolean;
     sortOrder?: number;
@@ -111,7 +154,7 @@ interface CreateCheckoutFormData {
     name: string;
     description?: string;
     imageUrl?: string;
-    price: number;
+    price: Money.MoneyInput;
     items: any;
     sortOrder?: number;
     productId?: number;
@@ -132,7 +175,7 @@ interface UpdateCheckoutFormData {
     id?: number;
     name: string;
     description?: string;
-    price: number;
+    price: Money.MoneyInput;
     quantity: number;
     isPopular?: boolean;
     sortOrder?: number;
@@ -142,7 +185,7 @@ interface UpdateCheckoutFormData {
     name: string;
     description?: string;
     imageUrl?: string;
-    price: number;
+    price: Money.MoneyInput;
     items: any;
     sortOrder?: number;
     productId?: number;
@@ -166,7 +209,7 @@ export class CheckoutFormService {
 
     if (existingForm) {
       throw new AppError(
-        existingForm.isActive === false
+        existingForm.archivedAt
           ? 'An archived checkout form already uses this slug. Restore it or pick another slug.'
           : 'Checkout form with this slug already exists',
         400
@@ -337,30 +380,20 @@ export class CheckoutFormService {
 
   /**
    * Get PUBLIC checkout form by slug (for public form page)
-   * Only returns active forms with minimal data
+   * Only returns active forms with minimal data. Reads through the embed config cache (same 5 minutes, same invalidation
+   * on save) and drops the server-only fields, so the page and the widget never disagree about what a form looks like.
    */
   async getCheckoutFormBySlug(slug: string) {
-    const form = await prisma.checkoutForm.findUnique({
-      where: {
-        slug,
-        isActive: true
-      },
-      select: PUBLIC_FORM_SELECT
-    });
-
-    if (!form) {
-      throw new AppError('Checkout form not found or inactive', 404);
-    }
-
-    // Sanitize product data: hide exact stock quantity, return status
-    return sanitizePublicForm(form);
+    const { tenantId: _tenantId, allowedOrigins: _allowedOrigins, paymentProvider: _paymentProvider, ...publicForm } =
+      await this.getCheckoutFormConfigBySlug(slug);
+    return publicForm;
   }
 
   /**
    * PUBLIC embed config by slug (for the embed widget's
    * GET /api/public/forms/:slug/config). Same render payload as
    * getCheckoutFormBySlug, plus `tenantId` and the per-form `allowedOrigins`
-   * allowlist — both consumed by the controller (tenant → Paystack public key,
+   * allowlist, and the form's `paymentProvider` — all consumed by the controller (tenant + provider → public key,
    * allowlist → Origin 403 gate) and stripped before the response reaches the
    * host page. The DB read is cached 5 min, invalidated on form save.
    */
@@ -371,16 +404,20 @@ export class CheckoutFormService {
       return cached.data;
     }
 
-    const form = await prisma.checkoutForm.findUnique({
-      where: { slug, isActive: true },
-      select: { ...PUBLIC_FORM_SELECT, tenantId: true, allowedOrigins: true }
-    });
+    const tenantId = getTenantId();
+    const [form, supportWhatsapp] = await Promise.all([
+      prisma.checkoutForm.findUnique({
+        where: { slug, isActive: true },
+        select: { ...PUBLIC_FORM_SELECT, tenantId: true, allowedOrigins: true, paymentProvider: true }
+      }),
+      tenantId ? supportWhatsappForTenant(tenantId) : null,
+    ]);
 
     if (!form) {
       throw new AppError('Checkout form not found or inactive', 404);
     }
 
-    const sanitized = sanitizePublicForm(form);
+    const sanitized = { ...(await sanitizePublicForm(form)), supportWhatsapp };
     configCache.set(slug, { data: sanitized, fetchedAt: now });
     return sanitized;
   }
@@ -395,10 +432,13 @@ export class CheckoutFormService {
     // Guard explicitly: empty-string tenantId from a misconfigured token must
     // not skip the scope filter and leak cross-tenant data.
     if (tenantId != null && tenantId !== '') where.tenantId = tenantId;
-    const form = await prisma.checkoutForm.findFirst({
+    // Drafts and inactive forms preview too, so opt out of the isActive filter.
+    const form = await withSoftDeleted(() => prisma.checkoutForm.findFirst({
       where,
       select: {
         id: true,
+        // Read to look up available stock; removed again before the response.
+        productId: true,
         name: true,
         slug: true,
         description: true,
@@ -416,6 +456,7 @@ export class CheckoutFormService {
             price: true,
             imageUrl: true,
             stockQuantity: true,
+            stopAtZeroStock: true,
             productType: true,
           },
         },
@@ -449,19 +490,28 @@ export class CheckoutFormService {
             originalPrice: true,
             discountType: true,
             discountValue: true,
+            isActive: true,
+            isPopular: true,
           },
         },
       },
-    });
+    }));
 
     if (!form) {
       throw new AppError('Checkout form not found', 404);
     }
 
-    const { stockQuantity, ...productData } = form.product;
+    const { productId, ...rest } = form;
+    const { stockQuantity: _cached, stopAtZeroStock: _stop, ...productData } = form.product;
+    const available = await getAvailableMany([productId]);
     return {
-      ...form,
-      product: { ...productData, inStock: stockQuantity > 0 },
+      ...rest,
+      pixelConfig: trackingEnabled() ? (form as { pixelConfig?: unknown }).pixelConfig : null,
+      // An upsell switched off in the editor is hidden here as on the public form.
+      upsells: form.upsells.filter((u) => isUpsellAvailable(u, available)),
+      design: withStorageBanner(form.design),
+      product: { ...productData, inStock: productInStock(productId, form.product, available) },
+      towns: townsForForm(form.country, form.regions),
     };
   }
 
@@ -493,7 +543,7 @@ export class CheckoutFormService {
 
       if (slugExists) {
         throw new AppError(
-          slugExists.isActive === false
+          slugExists.archivedAt
             ? 'An archived checkout form already uses this slug. Restore it or pick another slug.'
             : 'Slug already in use',
           400
@@ -532,8 +582,9 @@ export class CheckoutFormService {
         for (const pkg of data.packages) {
           if (pkg.id) {
             // Update existing package
+            // formId ties the child to existingForm, which the tenant-scoped lookup above verified
             await tx.formPackage.update({
-              where: { id: pkg.id },
+              where: { id: pkg.id, formId: formIdNum },
               data: {
                 name: pkg.name,
                 description: pkg.description,
@@ -579,7 +630,7 @@ export class CheckoutFormService {
           if (upsell.id) {
             // Update existing upsell
             await tx.formUpsell.update({
-              where: { id: upsell.id },
+              where: { id: upsell.id, formId: formIdNum },
               data: {
                 name: upsell.name,
                 description: upsell.description,
@@ -708,10 +759,11 @@ export class CheckoutFormService {
       })
     ]);
 
+    const revenue = totalRevenue._sum?.totalAmount ?? Money.ZERO;
     const stats = {
       totalSubmissions: submissions,
-      totalRevenue: totalRevenue._sum?.totalAmount || 0,
-      averageOrderValue: submissions > 0 ? (totalRevenue._sum?.totalAmount || 0) / submissions : 0,
+      totalRevenue: Money.toApi(revenue),
+      averageOrderValue: submissions > 0 ? Money.toApi(Money.div(revenue, submissions)) : Money.toApi(0),
       packageBreakdown: packageStats
     };
 

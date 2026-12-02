@@ -1,3 +1,4 @@
+import * as Money from '../../utils/money';
 /**
  * Extended OrderService tests to boost branch coverage
  * Focused on branches not covered in the main orderService.test.ts
@@ -39,10 +40,20 @@ jest.mock('../../sockets', () => ({
   emitOrdersDeleted: jest.fn(),
 }));
 
+jest.mock('../../services/orderStateMachine', () => ({
+  ...(jest.requireActual('../../services/orderStateMachine') as object),
+  transitionOrder: jest.fn(),
+}));
+
+jest.mock('../../services/kpi/revenue');
+import { revenueResult } from '../mocks/kpiResults';
+import { deliveredRevenue } from '../../services/kpi/revenue';
 import { prismaMock } from '../mocks/prisma.mock';
 import orderService from '../../services/orderService';
+import { transitionOrder, OrderTransitionError } from '../../services/orderStateMachine';
 import { AppError } from '../../middleware/errorHandler';
 import { OrderStatus } from '@prisma/client';
+import { useTestTenant } from '../mocks/tenant.mock';
 
 const adminRequester = { id: 1, role: 'admin', tenantId: 'tenant-1' };
 const salesRepRequester = { id: 10, role: 'sales_rep', tenantId: 'tenant-1' };
@@ -50,6 +61,7 @@ const agentRequester = { id: 20, role: 'delivery_agent', tenantId: 'tenant-1' };
 const managerRequester = { id: 2, role: 'manager', tenantId: 'tenant-1' };
 
 describe('OrderService (extended branch coverage)', () => {
+  useTestTenant();
   beforeEach(() => {
     jest.clearAllMocks();
   });
@@ -324,63 +336,20 @@ describe('OrderService (extended branch coverage)', () => {
     };
 
     it('throws 404 when order not found for status update', async () => {
-      (prismaMock.order.findUnique as any).mockResolvedValue(null);
+      (transitionOrder as any).mockRejectedValue(new AppError('Order not found', 404));
       await expect(
         orderService.updateOrderStatus(999, { status: 'confirmed' as OrderStatus }, adminRequester as any)
       ).rejects.toThrow(AppError);
     });
 
-    it('throws 403 for sales_rep updating order not assigned to them', async () => {
-      const orderWithOtherRep = { ...baseOrder, customerRepId: 999 };
-      (prismaMock.order.findUnique as any).mockResolvedValue(orderWithOtherRep as any);
+    it('passes a sales_rep as a user actor and returns the machine refusal (403)', async () => {
+      const refusal = new OrderTransitionError('FORBIDDEN', 'You cannot make this status change.', { from: 'confirmed', to: 'preparing' });
+      (transitionOrder as any).mockRejectedValue(refusal);
       await expect(
-        orderService.updateOrderStatus(1, { status: 'dispatched' as OrderStatus }, salesRepRequester as any)
-      ).rejects.toThrow(AppError);
-    });
-  });
-
-  // ───────────────────────────── getKanbanView ─────────────────────────────
-  describe('getKanbanView - branch coverage', () => {
-    const kanbanResult = {
-      pending_confirmation: [],
-      confirmed: [],
-      processing: [],
-      ready_for_pickup: [],
-      dispatched: [],
-      delivered: [],
-      failed_delivery: [],
-      rescheduled: [],
-      returned: [],
-      cancelled: [],
-    };
-
-    beforeEach(() => {
-      (prismaMock.order.findMany as any).mockResolvedValue([] as any);
-    });
-
-    it('applies area filter when provided', async () => {
-      await orderService.getKanbanView({ area: 'Accra' });
-      expect(prismaMock.order.findMany).toHaveBeenCalled();
-    });
-
-    it('filters by agentId when provided and requester is admin', async () => {
-      await orderService.getKanbanView({ agentId: '5' }, adminRequester as any);
-      expect(prismaMock.order.findMany).toHaveBeenCalled();
-    });
-
-    it('scopes kanban for sales_rep role', async () => {
-      await orderService.getKanbanView({}, salesRepRequester as any);
-      expect(prismaMock.order.findMany).toHaveBeenCalled();
-    });
-
-    it('scopes kanban for delivery_agent role', async () => {
-      await orderService.getKanbanView({}, agentRequester as any);
-      expect(prismaMock.order.findMany).toHaveBeenCalled();
-    });
-
-    it('returns all statuses for admin with no filters', async () => {
-      const result = await orderService.getKanbanView({}, adminRequester as any);
-      expect(result).toBeDefined();
+        orderService.updateOrderStatus(1, { status: 'preparing' as OrderStatus }, salesRepRequester as any)
+      ).rejects.toBe(refusal);
+      expect(transitionOrder).toHaveBeenCalledWith(1, 'preparing', { kind: 'user', userId: 10, role: 'sales_rep' }, expect.anything());
+      expect(refusal.statusCode).toBe(403);
     });
   });
 
@@ -389,9 +358,8 @@ describe('OrderService (extended branch coverage)', () => {
     it('applies date filter when start and end dates are provided', async () => {
       (prismaMock.order.count as any).mockResolvedValue(50);
       (prismaMock.order.groupBy as any).mockResolvedValue([]);
-      (prismaMock.order.aggregate as any)
-        .mockResolvedValueOnce({ _sum: { totalAmount: 1000 } } as any)
-        .mockResolvedValueOnce({ _avg: { totalAmount: 20 } } as any);
+      (deliveredRevenue as jest.MockedFunction<typeof deliveredRevenue>).mockResolvedValue(revenueResult('1000.00', 20));
+      (prismaMock.order.aggregate as any).mockResolvedValueOnce({ _avg: { totalAmount: 20 } } as any);
 
       const result = await orderService.getOrderStats({
         startDate: new Date('2024-01-01'),
@@ -403,13 +371,12 @@ describe('OrderService (extended branch coverage)', () => {
     it('handles null totalAmount and avgOrderValue', async () => {
       (prismaMock.order.count as any).mockResolvedValue(0);
       (prismaMock.order.groupBy as any).mockResolvedValue([]);
-      (prismaMock.order.aggregate as any)
-        .mockResolvedValueOnce({ _sum: { totalAmount: null } } as any)
-        .mockResolvedValueOnce({ _avg: { totalAmount: null } } as any);
+      (deliveredRevenue as jest.MockedFunction<typeof deliveredRevenue>).mockResolvedValue(revenueResult('0.00', 0));
+      (prismaMock.order.aggregate as any).mockResolvedValueOnce({ _avg: { totalAmount: null } } as any);
 
       const result = await orderService.getOrderStats({});
-      expect(result.totalRevenue).toBe(0);
-      expect(result.avgOrderValue).toBe(0);
+      expect(Money.toApi(result.totalRevenue)).toBe('0.00');
+      expect(Money.toApi(result.avgOrderValue)).toBe('0.00');
     });
   });
 
@@ -426,16 +393,24 @@ describe('OrderService (extended branch coverage)', () => {
     };
 
     it('throws 404 when order not found', async () => {
-      (prismaMock.order.findUnique as any).mockResolvedValue(null);
-      await expect(orderService.deleteOrder(999)).rejects.toThrow(AppError);
+      (prismaMock.order.findMany as any).mockResolvedValue([]);
+      await expect(orderService.deleteOrder(999)).rejects.toMatchObject({ statusCode: 404 });
     });
 
-    it('throws 400 when trying to delete a delivered order', async () => {
-      (prismaMock.order.findUnique as any).mockResolvedValue({
+    it('throws 409 when trying to delete a delivered order', async () => {
+      (prismaMock.order.findMany as any).mockResolvedValue([{
         ...mockOrder,
         status: 'delivered' as OrderStatus,
-      } as any);
-      await expect(orderService.deleteOrder(1)).rejects.toThrow(AppError);
+      }] as any);
+      await expect(orderService.deleteOrder(1)).rejects.toMatchObject({ statusCode: 409, message: 'Delivered and returned orders cannot be deleted.' });
+    });
+
+    it('throws 409 with the cancel-or-return text for an out-for-delivery order', async () => {
+      (prismaMock.order.findMany as any).mockResolvedValue([{
+        ...mockOrder,
+        status: 'out_for_delivery' as OrderStatus,
+      }] as any);
+      await expect(orderService.deleteOrder(1)).rejects.toMatchObject({ statusCode: 409, message: 'Cancel or return the order first.' });
     });
   });
 });

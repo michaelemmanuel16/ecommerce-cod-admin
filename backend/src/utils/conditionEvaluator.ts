@@ -1,4 +1,6 @@
+import { Prisma } from '@prisma/client';
 import logger from './logger';
+import * as Money from './money';
 
 /**
  * Supported comparison operators for condition evaluation
@@ -17,7 +19,10 @@ export type ConditionOperator =
   | 'in'
   | 'not_in'
   | 'is_empty'
-  | 'is_not_empty';
+  | 'is_not_empty'
+  // Region rules only (M9-T23): the field `region` compares to the order's delivery state
+  | 'is'
+  | 'is_not';
 
 /**
  * Logic operators for combining multiple rules
@@ -52,6 +57,19 @@ export type Conditions = ConditionGroup;
  */
 
 /**
+ * Compare two numeric values. Money fields from Prisma are Decimal, not number
+ * (a Decimal fails `typeof x === 'number'`), so both kinds are accepted.
+ * Returns null when either side is not a number or a Decimal.
+ */
+function compareNumeric(actual: any, expected: any): number | null {
+  const isNumeric = (v: any) => typeof v === 'number' || Prisma.Decimal.isDecimal(v);
+  if (!isNumeric(actual) || !isNumeric(expected)) return null;
+  // NaN is never greater, less or equal (Money.parse throws on it)
+  if (Number.isNaN(Number(actual)) || Number.isNaN(Number(expected))) return null;
+  return Money.compare(actual, expected);
+}
+
+/**
  * Evaluate a single rule against actual value
  *
  * @param actual - Actual value from context
@@ -62,35 +80,35 @@ export type Conditions = ConditionGroup;
 export function evaluateRule(actual: any, operator: ConditionOperator, expected?: any): boolean {
   try {
     switch (operator) {
-      case 'equals':
+      case 'equals': {
+        if (Prisma.Decimal.isDecimal(actual)) return compareNumeric(actual, expected) === 0;
         return actual === expected;
+      }
 
-      case 'not_equals':
+      case 'not_equals': {
+        if (Prisma.Decimal.isDecimal(actual)) return compareNumeric(actual, expected) !== 0;
         return actual !== expected;
+      }
 
-      case 'greater_than':
-        if (typeof actual !== 'number' || typeof expected !== 'number') {
-          return false;
-        }
-        return actual > expected;
+      case 'greater_than': {
+        const cmp = compareNumeric(actual, expected);
+        return cmp !== null && cmp > 0;
+      }
 
-      case 'less_than':
-        if (typeof actual !== 'number' || typeof expected !== 'number') {
-          return false;
-        }
-        return actual < expected;
+      case 'less_than': {
+        const cmp = compareNumeric(actual, expected);
+        return cmp !== null && cmp < 0;
+      }
 
-      case 'greater_than_or_equal':
-        if (typeof actual !== 'number' || typeof expected !== 'number') {
-          return false;
-        }
-        return actual >= expected;
+      case 'greater_than_or_equal': {
+        const cmp = compareNumeric(actual, expected);
+        return cmp !== null && cmp >= 0;
+      }
 
-      case 'less_than_or_equal':
-        if (typeof actual !== 'number' || typeof expected !== 'number') {
-          return false;
-        }
-        return actual <= expected;
+      case 'less_than_or_equal': {
+        const cmp = compareNumeric(actual, expected);
+        return cmp !== null && cmp <= 0;
+      }
 
       case 'contains':
         if (typeof actual === 'string' && typeof expected === 'string') {
@@ -199,7 +217,34 @@ function getNestedValue(obj: any, path: string): any {
  * @param context - Context object containing data to evaluate against
  * @returns True if rule is satisfied, false otherwise
  */
+const normRegion = (value: unknown): string => (typeof value === 'string' ? value.trim().toLowerCase() : '');
+
+/**
+ * "Region is X" (M9-T23): the rule field `region` is compared with the order's delivery state, trimmed and without case.
+ * `is` and `is_not` take one region; `in` takes a list. An order with no region is in no region.
+ */
+export function evaluateRegionRule(operator: ConditionOperator, expected: unknown, deliveryState: unknown): boolean {
+  const actual = normRegion(deliveryState);
+  switch (operator) {
+    case 'is':
+    case 'equals':
+      return actual !== '' && actual === normRegion(expected);
+    case 'is_not':
+    case 'not_equals':
+      return actual !== normRegion(expected);
+    case 'in':
+      return actual !== '' && Array.isArray(expected) && expected.some((r) => normRegion(r) === actual);
+    case 'not_in':
+      return !Array.isArray(expected) || !expected.some((r) => normRegion(r) === actual);
+    default:
+      return false;
+  }
+}
+
 function evaluateSingleRule(rule: ConditionRule, context: any): boolean {
+  if (rule.field === 'region') {
+    return evaluateRegionRule(rule.operator, rule.value, getNestedValue(context, 'region') ?? getNestedValue(context, 'deliveryState'));
+  }
   const actual = getNestedValue(context, rule.field);
 
   const result = evaluateRule(actual, rule.operator, rule.value);
@@ -352,7 +397,9 @@ export function validateConditions(conditions: any): { valid: boolean; errors: s
           'in',
           'not_in',
           'is_empty',
-          'is_not_empty'
+          'is_not_empty',
+          'is',
+          'is_not'
         ];
 
         if (!rule.operator || !validOperators.includes(rule.operator)) {

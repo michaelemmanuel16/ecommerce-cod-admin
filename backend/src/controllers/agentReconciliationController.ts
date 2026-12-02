@@ -1,10 +1,11 @@
 import { Request, Response } from 'express';
 import agentReconciliationService from '../services/agentReconciliationService';
-import agingService from '../services/agingService';
 import { AppError } from '../middleware/errorHandler';
 import prisma from '../utils/prisma';
+import { readDateBound } from '../utils/kpiRequest';
 import { getSocketInstance } from '../utils/socketInstance';
-import { emitCollectionVerified, emitCollectionApproved } from '../sockets/index';
+import * as Money from '../utils/money';
+import { emitToTenant, emitToUser } from '../sockets/index';
 
 export class AgentReconciliationController {
     /**
@@ -26,8 +27,8 @@ export class AgentReconciliationController {
         if (status) where.status = status;
         if (startDate || endDate) {
             where.collectionDate = {};
-            if (startDate) where.collectionDate.gte = new Date(startDate as string);
-            if (endDate) where.collectionDate.lte = new Date(endDate as string);
+            if (startDate) where.collectionDate.gte = readDateBound(startDate, 'from');
+            if (endDate) where.collectionDate.lte = readDateBound(endDate, 'to');
         }
 
         const collections = await (prisma as any).agentCollection.findMany({
@@ -65,12 +66,11 @@ export class AgentReconciliationController {
         if (status) where.status = status;
         if (startDate || endDate) {
             where.depositDate = {};
-            if (startDate) where.depositDate.gte = new Date(startDate as string);
-            if (endDate) where.depositDate.lte = new Date(endDate as string);
+            if (startDate) where.depositDate.gte = readDateBound(startDate, 'from');
+            if (endDate) where.depositDate.lte = readDateBound(endDate, 'to');
         }
 
-        const deposits = await (prisma as any).agentDeposit.findMany({
-            where,
+        const query = {
             include: {
                 agent: {
                     select: { id: true, firstName: true, lastName: true, email: true }
@@ -80,7 +80,21 @@ export class AgentReconciliationController {
                 }
             },
             orderBy: { depositDate: 'desc' }
-        });
+        };
+        const db = (prisma as any).agentDeposit;
+        // recentDecided=N: every pending row plus the N newest decided rows, so the Finance screens stay bounded (read only)
+        const recentDecided = req.query.recentDecided === undefined ? null : Number(req.query.recentDecided);
+        let deposits;
+        if (recentDecided === null) {
+            deposits = await db.findMany({ where, ...query });
+        } else {
+            const { status: _ignored, ...scope } = where;
+            const [pending, decided] = await Promise.all([
+                db.findMany({ where: { ...scope, status: 'pending' }, ...query }),
+                db.findMany({ where: { ...scope, status: { not: 'pending' } }, ...query, take: recentDecided }),
+            ]);
+            deposits = [...pending, ...decided].sort((a, b) => +new Date(b.depositDate) - +new Date(a.depositDate));
+        }
 
         res.json(deposits);
     }
@@ -102,76 +116,6 @@ export class AgentReconciliationController {
         });
 
         res.json(stats);
-    }
-
-    /**
-     * Verify a collection (Accountant)
-     */
-    async verifyCollection(req: Request, res: Response) {
-        const { id } = req.params;
-        const userId = (req as any).user.id;
-
-        const parsedId = parseInt(id);
-        if (isNaN(parsedId)) throw new AppError('Invalid collection ID', 400);
-
-        const result = await agentReconciliationService.verifyCollection(parsedId, userId);
-
-        // Emit socket event
-        const io = getSocketInstance();
-        if (io) {
-            emitCollectionVerified(io, result);
-            // Also emit balance update
-            const balance = await agentReconciliationService.getAgentBalance(result.agentId);
-            io.emit(`agent:balance-updated`, { agentId: result.agentId, balance });
-        }
-
-        res.json(result);
-    }
-
-    /**
-     * Bulk verify collections (Accountant)
-     */
-    async bulkVerify(req: Request, res: Response) {
-        const { ids } = req.body;
-        const userId = (req as any).user.id;
-
-        if (!Array.isArray(ids)) {
-            throw new AppError('IDs must be an array', 400);
-        }
-
-        const results = await agentReconciliationService.bulkVerifyCollections(ids, userId);
-
-        // Emit socket event for the whole batch
-        const io = getSocketInstance();
-        if (io) {
-            io.emit('collections:bulkVerified', { count: results.length });
-        }
-
-        res.json(results);
-    }
-
-    /**
-     * Approve a collection (Manager/Admin)
-     */
-    async approveCollection(req: Request, res: Response) {
-        const { id } = req.params;
-        const userId = (req as any).user.id;
-
-        const parsedId = parseInt(id);
-        if (isNaN(parsedId)) throw new AppError('Invalid collection ID', 400);
-
-        const result = await agentReconciliationService.approveCollection(parsedId, userId);
-
-        // Emit socket event
-        const io = getSocketInstance();
-        if (io) {
-            emitCollectionApproved(io, result);
-            // Also emit balance update
-            const balance = await agentReconciliationService.getAgentBalance(result.agentId);
-            io.emit(`agent:balance-updated`, { agentId: result.agentId, balance });
-        }
-
-        res.json(result);
     }
 
     /**
@@ -226,7 +170,7 @@ export class AgentReconciliationController {
         try {
             const result = await agentReconciliationService.createDeposit(
                 targetAgentId,
-                parseFloat(amount),
+                amount,
                 depositMethod,
                 referenceNumber,
                 notes,
@@ -236,7 +180,7 @@ export class AgentReconciliationController {
             // Emit socket event for accountants to see the new pending deposit
             const io = getSocketInstance();
             if (io) {
-                io.emit('agent:deposit-submitted', result);
+                emitToTenant(io, 'agent:deposit-submitted', result);
             }
 
             res.status(201).json(result);
@@ -261,14 +205,6 @@ export class AgentReconciliationController {
 
         const result = await agentReconciliationService.verifyDeposit(parsedId, userId);
 
-        // Emit socket event
-        const io = getSocketInstance();
-        if (io) {
-            const balance = await agentReconciliationService.getAgentBalance(result.agentId);
-            io.emit(`agent:balance-updated`, { agentId: result.agentId, balance });
-            io.emit('agent:deposit-verified', result);
-        }
-
         res.json(result);
     }
 
@@ -277,18 +213,18 @@ export class AgentReconciliationController {
      */
     async rejectDeposit(req: Request, res: Response) {
         const { id } = req.params;
-        const { notes } = req.body;
+        const { reason } = req.body;
         const userId = (req as any).user.id;
 
         const parsedId = parseInt(id);
         if (isNaN(parsedId)) throw new AppError('Invalid deposit ID', 400);
 
-        const result = await agentReconciliationService.rejectDeposit(parsedId, userId, notes);
+        const result = await agentReconciliationService.rejectDeposit(parsedId, userId, reason);
 
         // Emit socket event (optional for rejection, but good for real-time status)
         const io = getSocketInstance();
         if (io) {
-            io.emit('agent:deposit-rejected', result);
+            emitToTenant(io, 'agent:deposit-rejected', result);
         }
 
         res.json(result);
@@ -330,36 +266,13 @@ export class AgentReconciliationController {
         // Emit socket event for the whole batch
         const io = getSocketInstance();
         if (io) {
-            io.emit('agent:deposits-bulk-verified', {
+            emitToTenant(io, 'agent:deposits-bulk-verified', {
                 count: result.verified,
-                totalAmount: result.totalAmount
+                totalAmount: Money.toApi(result.totalAmount)
             });
         }
 
         res.json(result);
-    }
-
-    /**
-     * Get agent aging report (Manager/Admin/Accountant)
-     */
-    async getAgingReport(_req: Request, res: Response) {
-        const report = await agingService.getAgingReport();
-        res.json(report);
-    }
-
-    /**
-     * Export aging report to CSV (Manager/Admin/Accountant)
-     */
-    async exportAgingReport(_req: Request, res: Response) {
-        try {
-            const csv = await agingService.generateAgingCSV();
-
-            res.setHeader('Content-Type', 'text/csv');
-            res.setHeader('Content-Disposition', `attachment; filename=agent-aging-report-${new Date().toISOString().split('T')[0]}.csv`);
-            res.status(200).send(csv);
-        } catch (error) {
-            res.status(500).json({ error: 'Failed to export aging report' });
-        }
     }
 
     /**
@@ -379,14 +292,14 @@ export class AgentReconciliationController {
         // Emit socket event
         const io = getSocketInstance();
         if (io) {
-            io.emit('agent:blocked', {
+            emitToTenant(io, 'agent:blocked', {
                 agentId: parsedId,
                 reason,
                 blockedAt: result.blockedAt,
                 blockedBy: userId
             });
             // Also notify the specific agent
-            io.to(`user:${parsedId}`).emit('notification', {
+            emitToUser(io, parsedId, 'notification', {
                 type: 'agent_blocked',
                 title: 'Account Blocked',
                 message: `Your account has been blocked: ${reason}`,
@@ -412,9 +325,9 @@ export class AgentReconciliationController {
         // Emit socket event
         const io = getSocketInstance();
         if (io) {
-            io.emit('agent:unblocked', { agentId: parsedId, unblockedBy: userId });
+            emitToTenant(io, 'agent:unblocked', { agentId: parsedId, unblockedBy: userId });
             // Also notify the specific agent
-            io.to(`user:${parsedId}`).emit('notification', {
+            emitToUser(io, parsedId, 'notification', {
                 type: 'agent_unblocked',
                 title: 'Account Unblocked',
                 message: 'Your account has been unblocked. You can now receive new deliveries.',

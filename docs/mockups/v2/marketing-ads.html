@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Campaigns drill-down · CodAdmin</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://unpkg.com/lucide@0.344.0/dist/umd/lucide.min.js"></script>
+<link rel="stylesheet" href="app.css">
+<style>
+body{background:var(--bg);padding:24px}
+.wrap{max-width:1500px;margin:0 auto}
+.explain{background:var(--card);border:1px dashed var(--line);border-radius:14px;padding:14px 18px;margin-bottom:16px;font-size:13.5px;color:var(--ink-2);line-height:1.55}
+.explain b{color:var(--ink)}
+.explain ol{margin:6px 0 0 18px;padding:0}
+.ct{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.ctr{display:flex;align-items:center;gap:14px;flex-wrap:wrap;color:var(--ink-3);font-size:13px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{font:600 13px "Plus Jakarta Sans",system-ui,sans-serif;background:var(--card);color:var(--ink-2);border:0;padding:7px 12px;cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--pine);color:#fff}
+.cov{display:inline-flex;align-items:center;gap:6px}
+.tablewrap{overflow-x:auto}
+.dt{font-size:13px;width:100%;border-collapse:collapse}
+.dt th,.dt td{padding:12px 10px;white-space:nowrap;border-bottom:1px solid var(--line)}
+.dt th{color:var(--ink-3);font-weight:600;text-align:left}
+.dt .r{text-align:right}
+.dt th:first-child,.dt td:first-child{padding-left:20px}
+.chevbtn{background:none;border:0;cursor:pointer;color:var(--ink-3);padding:2px;display:inline-grid;place-items:center;vertical-align:middle;margin-right:4px}
+.chevbtn svg{width:16px;height:16px;transition:transform .15s}
+.chevbtn[aria-expanded="true"] svg{transform:rotate(90deg)}
+.spacer{display:inline-block;width:24px}
+tr.l1 td:first-child{padding-left:44px}
+tr.l2 td:first-child{padding-left:72px}
+tr.l1 td{background:var(--hover)}
+tr.l2 td{background:color-mix(in srgb,var(--hover) 55%,transparent)}
+tr.l2 small,tr.l1 small{color:var(--ink-3)}
+tr.unat td{color:var(--ink-2);font-style:italic}
+tr.tot td{font-weight:700;border-top:2px solid var(--line)}
+.new{background:color-mix(in srgb,var(--mint) 18%,transparent)}
+.note{padding:12px 20px;color:var(--ink-3);font-size:12.5px}
+.bad{color:var(--coral);font-weight:700}
+.legend{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:4px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<div class="explain">
+  <b>Mockup for M8b-T11 (COD-206). Sample numbers.</b> This is the Campaigns card that is on the Marketing page today, with 3 changes:
+  <ol>
+    <li>Click the arrow on a campaign to open its ad sets. Click an ad set to open its ads. Each ad set and each ad has its own Status.</li>
+    <li>3 new columns after Meta purchases: <b>Orders</b>, <b>Delivered</b> and <b>Cost per delivered</b>. These are real CodAdmin orders. All other columns stay as they are today.</li>
+    <li>Orders without an ad ID, and spend we cannot match to an ad, show in an <b>Unattributed</b> row. The total row still adds up.</li>
+  </ol>
+  <span class="legend new"></span>Green columns are new.
+</div>
+
+<div class="card">
+  <div class="ct">
+    <h3>Campaigns</h3>
+    <div class="ctr">
+      <span>1–20 Nov 2026</span>
+    </div>
+  </div>
+  <div class="tablewrap"><table class="dt" id="t"><thead id="th"></thead><tbody id="tb"></tbody></table></div>
+  <p class="note" id="note"></p>
+</div>
+</div>
+
+<script>
+const N = n => n == null ? '-' : '₦' + Math.round(n).toLocaleString('en-US');
+const C = n => n == null ? '-' : Number(n).toLocaleString('en-US');
+const MAX = 7450;
+// name, status, spend, imp, clicks, lpv, checkouts, metaPurchases, orders, confirmed, delivered, children
+const DATA = [
+ { id:'c1', name:'MG_Copybook_CBO', st:['ok','Winning'], spend:1080184, imp:333539, clk:6151, lpv:4254, co:670, pur:262, ord:261, conf:142, del:61, kids:[
+   { id:'s1', name:'Education_Nov05', st:['ok','Winning'], spend:612400, imp:221004, clk:3410, lpv:2280, co:388, pur:171, ord:160, conf:71, del:22, kids:[
+     { name:'StartsSchoolSoon_ReadinessChecklist_Static_BeforeClass1_IMG', st:['ok','Winning'], spend:401200, imp:168220, clk:2010, lpv:1240, co:241, pur:118, ord:109, conf:38, del:6 },
+     { name:'TeacherUGC_V2_Nursery', st:['ok','Winning'], spend:211200, imp:52784, clk:1400, lpv:1040, co:147, pur:53, ord:51, conf:33, del:16 } ]},
+   { id:'s2', name:'MomPOV_Nov12', st:['ok','Winning'], spend:467784, imp:112535, clk:2741, lpv:1974, co:282, pur:91, ord:101, conf:71, del:39, kids:[
+     { name:'MomPOV_Kitchen_Hook3', st:['ok','Winning'], spend:298100, imp:70100, clk:1720, lpv:1260, co:180, pur:66, ord:64, conf:46, del:26 },
+     { name:'MomPOV_Car_Hook1', st:['warn','On track'], spend:169684, imp:42435, clk:1021, lpv:714, co:102, pur:25, ord:37, conf:25, del:13 } ]} ]},
+ { id:'c2', name:'MG_Retarget_Nov', st:['bad','Over max CPA'], spend:1531000, imp:332750, clk:3322, lpv:2200, co:330, pur:187, ord:170, conf:88, del:27, kids:[
+   { id:'s3', name:'Retarget_7d', st:['bad','Over max CPA'], spend:1531000, imp:332750, clk:3322, lpv:2200, co:330, pur:187, ord:170, conf:88, del:27, kids:[
+     { name:'Checklist_Carousel', st:['bad','Over max CPA'], spend:1531000, imp:332750, clk:3322, lpv:2200, co:330, pur:187, ord:170, conf:88, del:27 } ]} ]},
+];
+const UNAT = { name:'Unattributed', spend:0, ord:59, conf:30, del:12, note:'Orders from Meta with no ad ID' };
+const TOT = ['spend','imp','clk','lpv','co','pur','ord','conf','del'].reduce((o,k)=>(o[k]=DATA.reduce((s,c)=>s+c[k],0)+(UNAT[k]||0),o),{});
+TOT.name='Total';
+const PROFIT = 24032; // profit per delivered order (sample); Max CPA = PROFIT x 31% yield
+// Status from real orders. Sample assumes every order is finished, so expected delivered = delivered.
+const stOf = r => { const c = r.del ? r.spend/r.del : Infinity; return c<=PROFIT*.85?['ok','Winning']:c<=PROFIT?['warn','On track']:['bad','Over max CPA']; };
+const walk = r => { r.st = stOf(r); (r.kids||[]).forEach(walk); }; DATA.forEach(walk);
+
+const COLS = {
+  all: [
+    ['Spend', r=>N(r.spend)], ['Impressions', r=>C(r.imp)], ['Link clicks', r=>C(r.clk)], ['Landing page views', r=>C(r.lpv)],
+    ['Checkouts started', r=>C(r.co)], ['Meta purchases', r=>C(r.pur)],
+    ['Orders', r=>C(r.ord), 1], ['Delivered', r=>C(r.del), 1],
+    ['Cost per delivered', r=>(!r.del||!r.spend)?'-':N(r.spend/r.del), 1],
+    ['CPA', r=>r.pur?N(r.spend/r.pur):'-'], ['Max CPA', r=>N(MAX)],
+    ['Projected delivered', r=>r.pur?(r.pur*0.31).toFixed(1):'-'] ]
+};
+let view='all'; const open=new Set();
+
+function cells(r, cls){ return COLS[view].map(c=>`<td class="r num${c[2]?' new':''}">${r.spend===0&&c[0]!=='Orders'&&c[0]!=='Confirmed'&&c[0]!=='Delivered'&&c[0]!=='Delivery rate'?'-':c[1](r)}</td>`).join(''); }
+function draw(){
+  document.getElementById('th').innerHTML = `<tr><th>Campaign / ad set / ad</th><th>Status</th>${COLS[view].map(c=>`<th class="r${c[2]?' new':''}">${c[0]}</th>`).join('')}</tr>`;
+  let h='';
+  for(const c of DATA){
+    h+=`<tr><td><button class="chevbtn" aria-expanded="${open.has(c.id)}" data-id="${c.id}" aria-label="Show ad sets in ${c.name}"><i data-lucide="chevron-right"></i></button><b>${c.name}</b></td><td><span class="tag ${c.st[0]}">${c.st[1]}</span></td>${cells(c)}</tr>`;
+    if(!open.has(c.id)) continue;
+    for(const s of c.kids){
+      h+=`<tr class="l1"><td><button class="chevbtn" aria-expanded="${open.has(s.id)}" data-id="${s.id}" aria-label="Show ads in ${s.name}"><i data-lucide="chevron-right"></i></button>${s.name} <small>ad set</small></td><td><span class="tag ${s.st[0]}">${s.st[1]}</span></td>${cells(s)}</tr>`;
+      if(!open.has(s.id)) continue;
+      for(const a of s.kids) h+=`<tr class="l2"><td><span class="spacer"></span>${a.name} <small>ad</small></td><td><span class="tag ${a.st[0]}">${a.st[1]}</span></td>${cells(a)}</tr>`;
+    }
+  }
+  h+=`<tr class="unat"><td><span class="spacer"></span>Unattributed <small>· ${UNAT.note}</small></td><td></td>${cells(UNAT)}</tr>`;
+  h+=`<tr class="tot"><td>Total</td><td></td>${cells(TOT)}</tr>`;
+  document.getElementById('tb').innerHTML=h;
+  document.getElementById('note').textContent = 'Orders and Delivered are real CodAdmin orders, matched to the ad by the ad ID saved on the order. Cost per delivered = spend ÷ expected delivered (delivered + open orders × this row\'s delivery rate). Status compares cost per delivered with profit per delivered order: 85% or less is Winning, up to 100% is On track, above is Over max CPA. Max CPA (profit × product yield) stays for comparing with Meta\'s CPA.';
+  document.querySelectorAll('.chevbtn').forEach(b=>b.onclick=()=>{const id=b.dataset.id; open.has(id)?open.delete(id):open.add(id); draw();});
+  lucide.createIcons();
+}
+open.add('c1'); open.add('s1');
+draw();
+</script>
+</body>
+</html>

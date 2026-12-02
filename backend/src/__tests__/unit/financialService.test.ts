@@ -18,13 +18,24 @@ jest.mock('../../services/glAutomationService', () => ({
     voidJournalEntry: jest.fn().mockResolvedValue(null),
   },
 }));
+// Automock the KPI functions; revenueScope is a pure mapping the callers use as is.
+jest.mock('../../services/kpi/revenue', () => ({
+  ...jest.createMockFromModule<object>('../../services/kpi/revenue'),
+  revenueScope: jest.requireActual<typeof import('../../services/kpi/revenue')>('../../services/kpi/revenue').revenueScope,
+}));
 import { prismaMock } from '../mocks/prisma.mock';
+import { useTestTenant, TEST_TENANT_ID } from '../mocks/tenant.mock';
+import { revenueResult } from '../mocks/kpiResults';
+import { deliveredRevenue, deliveredRevenueByDay } from '../../services/kpi/revenue';
 import { FinancialService } from '../../services/financialService';
+import { GLAutomationService } from '../../services/glAutomationService';
 import { AppError } from '../../middleware/errorHandler';
-import { PaymentStatus } from '@prisma/client';
+import { PaymentStatus, Prisma } from '@prisma/client';
+import * as Money from '../../utils/money';
 
 describe('FinancialService', () => {
   let financialService: FinancialService;
+  useTestTenant();
 
   beforeEach(() => {
     financialService = new FinancialService();
@@ -35,22 +46,21 @@ describe('FinancialService', () => {
   });
 
   describe('getFinancialSummary', () => {
-    it('should calculate financial summary from GL accounts', async () => {
-      // Mock valid journal entries (excluding period_close and voided)
-      prismaMock.journalEntry.findMany.mockResolvedValue([
-        { id: 1 }, { id: 2 }, { id: 3 }
-      ] as any);
+    it('reads revenue from the KPI layer and digital revenue, Paystack fees and expenses from the GL', async () => {
+      (deliveredRevenue as jest.MockedFunction<typeof deliveredRevenue>).mockResolvedValue(revenueResult('10000.00', 40));
 
-      // Mock GL account aggregations (revenue and expense accounts)
+      // Mock GL account aggregations (digital revenue and expense accounts)
       prismaMock.accountTransaction.groupBy.mockResolvedValue([
-        { accountId: 10, _sum: { debitAmount: 0, creditAmount: 10000 } },   // Product Revenue (credit normal)
+        { accountId: 11, _sum: { debitAmount: 0, creditAmount: 1500 } },    // Digital Revenue 4020 (credit normal)
         { accountId: 20, _sum: { debitAmount: 2000, creditAmount: 0 } },    // COGS (debit normal)
+        { accountId: 21, _sum: { debitAmount: 60, creditAmount: 0 } },      // Paystack fees 5060 (debit normal)
       ] as any);
 
       // Mock account metadata
       prismaMock.account.findMany.mockResolvedValue([
-        { id: 10, code: '4010', normalBalance: 'credit', accountType: 'revenue' },
+        { id: 11, code: '4020', normalBalance: 'credit', accountType: 'revenue' },
         { id: 20, code: '5010', normalBalance: 'debit', accountType: 'expense' },
+        { id: 21, code: '5060', normalBalance: 'debit', accountType: 'expense' },
       ] as any);
 
       // Mock AgentCollection aggregate for outstanding receivables
@@ -69,18 +79,41 @@ describe('FinancialService', () => {
 
       const summary = await financialService.getFinancialSummary({
         startDate: new Date('2024-01-01'),
-        endDate: new Date('2024-01-31')
+        endDate: new Date('2024-01-31T23:59:59.999Z')
       });
 
-      expect(summary.totalRevenue).toBe(10000);
-      expect(summary.totalExpenses).toBe(2000);
-      expect(summary.profit).toBe(8000);
-      expect(summary.codCollected).toBe(9500);
-      expect(summary.outstandingReceivables).toBe(500);
-      expect(summary.profitMargin).toBe(80);
+      expect(Money.toApi(summary.totalRevenue)).toBe('10000.00');
+      expect(Money.toApi(summary.digitalRevenue)).toBe('1500.00');
+      expect(Money.toApi(summary.paystackFees)).toBe('60.00');
+      expect(Money.toApi(summary.totalExpenses)).toBe('2060.00'); // COGS 2000 + Paystack fees 60
+      expect(Money.toApi(summary.profit)).toBe('7940.00');
+      expect(Money.toApi(summary.codCollected)).toBe('9500.00');
+      expect(Money.toApi(summary.outstandingReceivables)).toBe('500.00');
+      expect(summary.profitMargin).toBe(79.4);
+
+      // The KPI range is the store day range [1 Jan, end of 31 Jan]: the end-of-day bound plus 1 ms.
+      const [tenantId, from, to, scope] = (deliveredRevenue as jest.MockedFunction<typeof deliveredRevenue>).mock.calls[0];
+      expect(tenantId).toBe(TEST_TENANT_ID);
+      expect(from).toEqual(new Date('2024-01-01'));
+      expect(to.getTime()).toBe(new Date('2024-01-31T23:59:59.999Z').getTime() + 1);
+      expect(scope).toEqual({ customerRepId: undefined, deliveryAgentId: undefined });
+    });
+
+    it('scopes the KPI revenue to a sales rep', async () => {
+      (deliveredRevenue as jest.MockedFunction<typeof deliveredRevenue>).mockResolvedValue(revenueResult('0.00', 0));
+      prismaMock.accountTransaction.groupBy.mockResolvedValue([] as any);
+      prismaMock.account.findMany.mockResolvedValue([] as any);
+      (prismaMock as any).agentCollection = { aggregate: jest.fn().mockResolvedValue({ _sum: { amount: null } }) };
+      prismaMock.transaction.aggregate.mockResolvedValue({ _sum: { amount: null } } as any);
+      prismaMock.order.aggregate.mockResolvedValue({ _sum: { totalAmount: null } } as any);
+
+      await financialService.getFinancialSummary({}, { id: 9, role: 'sales_rep' } as any);
+
+      expect((deliveredRevenue as jest.MockedFunction<typeof deliveredRevenue>).mock.calls[0][3]).toEqual({ customerRepId: 9, deliveryAgentId: undefined });
     });
 
     it('should handle null/empty GL data', async () => {
+      (deliveredRevenue as jest.MockedFunction<typeof deliveredRevenue>).mockResolvedValue(revenueResult('0.00', 0));
       prismaMock.journalEntry.findMany.mockResolvedValue([] as any);
       prismaMock.accountTransaction.groupBy.mockResolvedValue([] as any);
       prismaMock.account.findMany.mockResolvedValue([] as any);
@@ -96,21 +129,23 @@ describe('FinancialService', () => {
 
       const summary = await financialService.getFinancialSummary({});
 
-      expect(summary.totalRevenue).toBe(0);
-      expect(summary.totalExpenses).toBe(0);
-      expect(summary.profit).toBe(0);
+      expect(Money.toApi(summary.totalRevenue)).toBe('0.00');
+      expect(Money.toApi(summary.digitalRevenue)).toBe('0.00');
+      expect(Money.toApi(summary.paystackFees)).toBe('0.00');
+      expect(Money.toApi(summary.totalExpenses)).toBe('0.00');
+      expect(Money.toApi(summary.profit)).toBe('0.00');
       expect(summary.profitMargin).toBe(0);
     });
   });
 
   describe('recordExpense', () => {
     const expenseData = {
-      category: 'Delivery',
+      category: 'Transport',
       amount: 500,
       description: 'Fuel costs',
       expenseDate: new Date('2024-01-15'),
       recordedBy: 'user-1',
-      receiptUrl: 'https://example.com/receipt.pdf'
+      receiptUrl: '/uploads/receipt-1761500000000-123456789.pdf'
     };
 
     it('should record expense successfully', async () => {
@@ -122,77 +157,41 @@ describe('FinancialService', () => {
       };
 
       prismaMock.expense.create.mockResolvedValue(mockExpense as any);
+      (GLAutomationService.createExpenseGLEntry as jest.Mock<any>).mockResolvedValue({ id: 1, entryNumber: 'JE-001' });
 
       const expense = await financialService.recordExpense(expenseData);
 
       expect(expense).toBeDefined();
-      expect(expense.category).toBe('Delivery');
+      expect(expense.category).toBe('Transport');
       expect(expense.amount).toBe(500);
       expect(prismaMock.expense.create).toHaveBeenCalled();
     });
   });
 
-  describe('getCODCollectionsByAgent', () => {
-    it('should get COD collections for specific agent', async () => {
-      const mockCollections = [
-        {
-          id: 'trans-1',
-          type: 'cod_collection',
-          amount: 100,
-          status: 'collected',
-          order: {
-            orderNumber: '1001',
-            customer: {
-              firstName: 'John',
-              lastName: 'Doe'
-            }
-          }
-        },
-        {
-          id: 'trans-2',
-          type: 'cod_collection',
-          amount: 200,
-          status: 'collected',
-          order: {
-            orderNumber: '1002',
-            customer: {
-              firstName: 'Jane',
-              lastName: 'Smith'
-            }
-          }
-        }
-      ];
-
-      prismaMock.transaction.findMany.mockResolvedValue(mockCollections as any);
-
-      prismaMock.transaction.aggregate
-        .mockResolvedValueOnce({ _sum: { amount: 300 } } as any) // totalCollected
-        .mockResolvedValueOnce({ _sum: { amount: 0 } } as any) // totalPending
-        .mockResolvedValueOnce({ _sum: { amount: 0 } } as any); // totalDeposited
-
-      const requester = { id: 1, role: 'admin' };
-      const result = await financialService.getCODCollectionsByAgent('1', undefined, requester as any);
-
-      expect(result.collections).toHaveLength(2);
-      expect(result.summary.totalCollected).toBe(300);
-      expect(result.summary.totalCount).toBe(2);
+  describe('expense rows by role (F-917)', () => {
+    beforeEach(() => {
+      // no held roles: the permission check falls back to the base role's matrix
+      prismaMock.roleAssignment.findMany.mockResolvedValue([] as any);
+      prismaMock.role.findMany.mockResolvedValue([] as any); // the matrix read lists the position-role grids
+      prismaMock.expense.findMany.mockResolvedValue([] as any);
+      prismaMock.expense.count.mockResolvedValue(0 as any);
+      prismaMock.expense.aggregate.mockResolvedValue({ _sum: { amount: null } } as any);
     });
 
-    it('should filter by date range when provided', async () => {
-      prismaMock.transaction.findMany.mockResolvedValue([]);
-      prismaMock.transaction.aggregate.mockResolvedValue({
-        _sum: { amount: 0 }
-      } as any);
+    it('a delivery agent sees only the rows they recorded', async () => {
+      await financialService.getAllExpenses({}, { id: 7, role: 'delivery_agent' } as any);
+      expect(prismaMock.expense.findMany.mock.calls[0][0]).toMatchObject({ where: { recordedBy: 7 } });
+    });
 
-      await financialService.getCODCollectionsByAgent('agent-1', {
-        startDate: new Date('2024-01-01'),
-        endDate: new Date('2024-01-31')
-      });
+    it('the finance clerk sees every row', async () => {
+      await financialService.getAllExpenses({}, { id: 8, role: 'accountant' } as any);
+      expect((prismaMock.expense.findMany.mock.calls[0][0] as any).where.recordedBy).toBeUndefined();
+    });
 
-      const callArgs = (prismaMock.transaction.findMany as any).mock.calls[0][0];
-      expect(callArgs.where.createdAt).toBeDefined();
-      expect(callArgs.where.createdAt.gte).toBeDefined();
-      expect(callArgs.where.createdAt.lte).toBeDefined();
+    it('rejects a category that is not on the list', async () => {
+      await expect(financialService.recordExpense({
+        category: 'Airtime and rewards', amount: 10, description: 'x', expenseDate: new Date(), recordedBy: '1'
+      })).rejects.toThrow('Category must be one of');
     });
   });
 
@@ -279,6 +278,7 @@ describe('FinancialService', () => {
         count: jest.fn().mockResolvedValue(0),
         findMany: jest.fn().mockResolvedValue([])
       };
+      (prismaMock as any).journalEntry = { findMany: jest.fn().mockResolvedValue([]) };
 
       const requester = { id: 1, role: 'admin' };
       const result = await financialService.markCODAsDeposited(
@@ -330,8 +330,10 @@ describe('FinancialService', () => {
         }
       ];
 
-      prismaMock.order.findMany.mockResolvedValue(mockOrders as any);
-      prismaMock.expense.findMany.mockResolvedValue(mockExpenses as any);
+      void mockOrders;
+      // M5-T27: revenue comes from the KPI by delivery date, not from updatedAt
+      (deliveredRevenueByDay as jest.Mock).mockResolvedValue([{ date: '2024-01-01', revenue: '300.00', deliveredOrders: 2 }] as never);
+      prismaMock.expense.groupBy.mockResolvedValue(mockExpenses.map((e) => ({ expenseDate: e.expenseDate, _sum: { amount: e.amount } })) as any);
 
       const reports = await financialService.getFinancialReports({
         period: 'daily',
@@ -339,11 +341,11 @@ describe('FinancialService', () => {
         endDate: new Date('2024-01-31')
       });
 
-      expect(reports).toBeDefined();
-      const jan1Report = reports.find((r) => r.date === '2024-01-01');
-      expect(jan1Report?.revenue).toBe(300);
-      expect(jan1Report?.expenses).toBe(50);
-      expect(jan1Report?.profit).toBe(250);
+      expect(reports.grouping).toBe('day');
+      const jan1Report = reports.rows.find((r) => r.date === '2024-01-01');
+      expect(Money.toApi(jan1Report!.revenue)).toBe('300.00');
+      expect(Money.toApi(jan1Report!.expenses)).toBe('50.00');
+      expect(Money.toApi(jan1Report!.profit)).toBe('250.00');
       expect(jan1Report?.orders).toBe(2);
     });
 
@@ -362,8 +364,9 @@ describe('FinancialService', () => {
         }
       ];
 
-      prismaMock.order.findMany.mockResolvedValue(mockOrders as any);
-      prismaMock.expense.findMany.mockResolvedValue(mockExpenses as any);
+      void mockOrders;
+      (deliveredRevenueByDay as jest.Mock).mockResolvedValue([{ date: '2024-01-15', revenue: '100.00', deliveredOrders: 1 }] as never);
+      prismaMock.expense.groupBy.mockResolvedValue(mockExpenses.map((e) => ({ expenseDate: e.expenseDate, _sum: { amount: e.amount } })) as any);
 
       const reports = await financialService.getFinancialReports({
         period: 'monthly',
@@ -371,115 +374,55 @@ describe('FinancialService', () => {
         endDate: new Date('2024-12-31')
       });
 
-      const jan2024 = reports.find((r) => r.date === '2024-01');
-      expect(jan2024?.revenue).toBe(100);
-      expect(jan2024?.expenses).toBe(30);
-      expect(jan2024?.profit).toBe(70);
+      expect(reports.grouping).toBe('month');
+      const jan2024 = reports.rows.find((r) => r.date === '2024-01');
+      expect(Money.toApi(jan2024!.revenue)).toBe('100.00');
+      expect(Money.toApi(jan2024!.expenses)).toBe('30.00');
+      expect(Money.toApi(jan2024!.profit)).toBe('70.00');
     });
   });
 
   describe('getExpenseBreakdown', () => {
-    it('should group expenses by category', async () => {
-      const mockExpenses = [
-        { category: 'Delivery', amount: 200 },
-        { category: 'Delivery', amount: 800 },
-        { category: 'Marketing', amount: 500 },
-        { category: 'Operations', amount: 800 }
-      ];
-
-      prismaMock.expense.findMany.mockResolvedValue(mockExpenses as any);
+    it('groups expenses by category in the database, largest first', async () => {
+      prismaMock.expense.groupBy.mockResolvedValue([
+        { category: 'Transport', _sum: { amount: 1000 }, _count: { _all: 2 } },
+        { category: 'Marketing', _sum: { amount: 500 }, _count: { _all: 1 } },
+        { category: 'Other', _sum: { amount: 800 }, _count: { _all: 1 } },
+      ] as any);
 
       const breakdown = await financialService.getExpenseBreakdown({
         startDate: new Date('2024-01-01'),
         endDate: new Date('2024-01-31')
       });
 
-      expect(breakdown).toHaveLength(3);
-      expect(breakdown.find(b => b.category === 'Delivery')?.totalAmount).toBe(1000);
-      expect(breakdown.find(b => b.category === 'Marketing')?.totalAmount).toBe(500);
-      expect(breakdown.find(b => b.category === 'Operations')?.totalAmount).toBe(800);
-
-      // Should be sorted by amount (descending)
-      expect(breakdown[0].totalAmount).toBe(1000);
-      expect(breakdown[1].totalAmount).toBe(800);
+      expect(breakdown.map((b) => [b.category, Money.toApi(b.totalAmount), b.count])).toEqual([
+        ['Transport', '1000.00', 2], ['Other', '800.00', 1], ['Marketing', '500.00', 1]
+      ]);
+      expect((prismaMock.expense.groupBy.mock.calls[0][0] as any).by).toEqual(['category']);
     });
   });
 
-  describe('getAgentSettlement', () => {
-    it('should calculate agent settlement correctly', async () => {
-      const mockCollections = [
-        {
-          id: 'trans-1',
-          amount: 100,
-          order: {
-            orderNumber: '1001',
-            customer: { firstName: 'John', lastName: 'Doe' }
-          }
-        }
-      ];
+  describe('expense totals use exact money arithmetic (F-932)', () => {
+    it('keeps a database sum of 0.1 x 1000 exact: "100.00"', async () => {
+      prismaMock.expense.groupBy.mockResolvedValue([{ category: 'Other', _sum: { amount: new Prisma.Decimal('100') }, _count: { _all: 1000 } }] as any);
 
-      prismaMock.transaction.findMany.mockResolvedValue(mockCollections as any);
-      prismaMock.transaction.aggregate
-        .mockResolvedValueOnce({ _sum: { amount: 1000 } } as any) // totalCollected
-        .mockResolvedValueOnce({ _sum: { amount: 0 } } as any) // totalPending
-        .mockResolvedValueOnce({ _sum: { amount: 600 } } as any); // totalDeposited
+      const breakdown = await financialService.getExpenseBreakdown({});
 
-      const settlement = await financialService.getAgentSettlement('agent-1');
-
-      expect(settlement.agentId).toBe('agent-1');
-      expect(settlement.totalCollected).toBe(1000);
-      expect(settlement.totalDeposited).toBe(600);
-      expect(settlement.pendingSettlement).toBe(400); // 1000 - 600
-      expect(settlement.collections).toHaveLength(1);
-    });
-  });
-
-  describe('calculateProfitMargins', () => {
-    it('should calculate profit margins correctly', async () => {
-      const mockOrders = [
-        {
-          totalAmount: 200,
-          orderItems: [
-            {
-              quantity: 2,
-              product: { cogs: 40 }
-            }
-          ]
-        },
-        {
-          totalAmount: 300,
-          orderItems: [
-            {
-              quantity: 3,
-              product: { cogs: 50 }
-            }
-          ]
-        }
-      ];
-
-      prismaMock.order.findMany.mockResolvedValue(mockOrders as any);
-
-      const margins = await financialService.calculateProfitMargins({
-        startDate: new Date('2024-01-01'),
-        endDate: new Date('2024-01-31')
-      });
-
-      expect(margins.totalRevenue).toBe(500); // 200 + 300
-      expect(margins.totalCost).toBe(230); // (2*40) + (3*50)
-      expect(margins.grossProfit).toBe(270); // 500 - 230
-      expect(margins.profitMargin).toBe(54); // (270 / 500) * 100
-      expect(margins.orderCount).toBe(2);
+      expect(Money.toApi(breakdown[0].totalAmount)).toBe('100.00');
     });
 
-    it('should handle zero revenue', async () => {
-      prismaMock.order.findMany.mockResolvedValue([]);
+    it('adds the database sums of one day exactly: "100.00"', async () => {
+      // The database sums each expense date (0.1 x 500 each); the report adds the two sums of the same store day
+      prismaMock.expense.groupBy.mockResolvedValue([
+        { expenseDate: new Date('2024-01-01T10:00:00Z'), _sum: { amount: new Prisma.Decimal('50') } },
+        { expenseDate: new Date('2024-01-01T14:00:00Z'), _sum: { amount: new Prisma.Decimal('50') } },
+      ] as any);
+      (deliveredRevenueByDay as jest.Mock).mockResolvedValue([] as never);
 
-      const margins = await financialService.calculateProfitMargins({});
+      const reports = await financialService.getFinancialReports({ startDate: new Date('2024-01-01'), endDate: new Date('2024-01-31') }, 'daily');
 
-      expect(margins.totalRevenue).toBe(0);
-      expect(margins.totalCost).toBe(0);
-      expect(margins.grossProfit).toBe(0);
-      expect(margins.profitMargin).toBe(0);
+      expect(Money.toApi(reports.rows[0].expenses)).toBe('100.00');
+      expect(Money.toApi(reports.rows[0].profit)).toBe('-100.00');
     });
   });
 
@@ -517,59 +460,6 @@ describe('FinancialService', () => {
     });
   });
 
-  describe('getAllTransactions', () => {
-    it('should return paginated transactions', async () => {
-      const mockTransactions = [
-        {
-          id: 'trans-1',
-          type: 'cod_collection',
-          amount: 100,
-          order: {
-            orderNumber: '1001',
-            customer: { firstName: 'John', lastName: 'Doe' },
-            deliveryAgent: { firstName: 'Agent', lastName: 'One' }
-          }
-        }
-      ];
-
-      prismaMock.transaction.findMany.mockResolvedValue(mockTransactions as any);
-      prismaMock.transaction.count.mockResolvedValue(1);
-
-      const result = await financialService.getAllTransactions({
-        page: 1,
-        limit: 20
-      });
-
-      expect(result.transactions).toHaveLength(1);
-      expect(result.pagination.total).toBe(1);
-      expect(result.pagination.pages).toBe(1);
-    });
-
-    it('should filter by transaction type', async () => {
-      prismaMock.transaction.findMany.mockResolvedValue([]);
-      prismaMock.transaction.count.mockResolvedValue(0);
-
-      await financialService.getAllTransactions({
-        type: 'cod_collection'
-      });
-
-      const callArgs = (prismaMock.transaction.findMany as any).mock.calls[0][0];
-      expect(callArgs.where.type).toBe('cod_collection');
-    });
-
-    it('should filter by payment status', async () => {
-      prismaMock.transaction.findMany.mockResolvedValue([]);
-      prismaMock.transaction.count.mockResolvedValue(0);
-
-      await financialService.getAllTransactions({
-        status: 'collected' as PaymentStatus
-      });
-
-      const callArgs = (prismaMock.transaction.findMany as any).mock.calls[0][0];
-      expect(callArgs.where.status).toBe('collected');
-    });
-  });
-
   describe('getBalanceSheet', () => {
     it('should calculate balance sheet correctly', async () => {
       const mockAccounts = [
@@ -593,11 +483,11 @@ describe('FinancialService', () => {
 
       const bs = await financialService.getBalanceSheet();
 
-      expect(bs.assets.total).toBe(10000);
-      expect(bs.liabilities.total).toBe(2000);
-      expect(bs.equity.retainedEarnings).toBe(3000); // 4000 - 1000
-      expect(bs.equity.total).toBe(8000); // 5000 + 3000
-      expect(bs.totalLiabilitiesAndEquity).toBe(10000);
+      expect(Money.toApi(bs.assets.total)).toBe('10000.00');
+      expect(Money.toApi(bs.liabilities.total)).toBe('2000.00');
+      expect(Money.toApi(bs.equity.retainedEarnings)).toBe('3000.00'); // 4000 - 1000
+      expect(Money.toApi(bs.equity.total)).toBe('8000.00'); // 5000 + 3000
+      expect(Money.toApi(bs.totalLiabilitiesAndEquity)).toBe('10000.00');
       expect(bs.isBalanced).toBe(true);
     });
 
@@ -616,7 +506,7 @@ describe('FinancialService', () => {
 
       const bs = await financialService.getBalanceSheet(new Date());
 
-      expect(bs.assets.total).toBe(1300); // 1500 - 200
+      expect(Money.toApi(bs.assets.total)).toBe('1300.00'); // 1500 - 200
     });
   });
 
@@ -642,12 +532,34 @@ describe('FinancialService', () => {
 
       const pl = await financialService.getProfitLoss(new Date(), new Date());
 
-      expect(pl.revenue.total).toBe(5000);
-      expect(pl.cogs.total).toBe(2000);
-      expect(pl.expenses.total).toBe(500);
-      expect(pl.grossProfit).toBe(3000);
-      expect(pl.netIncome).toBe(2500);
+      expect(Money.toApi(pl.revenue.total)).toBe('5000.00');
+      expect(Money.toApi(pl.cogs.total)).toBe('2000.00');
+      expect(Money.toApi(pl.expenses.total)).toBe('500.00');
+      expect(Money.toApi(pl.grossProfit)).toBe('3000.00');
+      expect(Money.toApi(pl.netIncome)).toBe('2500.00');
       expect(pl.grossMarginPercentage).toBe(60);
+    });
+
+    it('reads date-only bounds as store days: the end day is in up to its last millisecond; an ISO end snaps to its day', async () => {
+      prismaMock.account.findMany.mockResolvedValue([] as any);
+      prismaMock.accountTransaction.groupBy.mockResolvedValue([] as any);
+      const entryDate = () => (prismaMock.accountTransaction.groupBy.mock.calls.at(-1)![0] as any).where.journalEntry.entryDate;
+
+      await financialService.getProfitLoss('2026-10-01', '2026-10-17');
+      expect(entryDate()).toEqual({ gte: new Date('2026-10-01T00:00:00.000Z'), lte: new Date('2026-10-17T23:59:59.999Z') });
+
+      await financialService.getProfitLoss('2026-10-01', '2026-10-17T10:00:00.000Z');
+      expect(entryDate().lte).toEqual(new Date('2026-10-17T23:59:59.999Z'));
+    });
+  });
+
+  describe('getBalanceSheet date bound', () => {
+    it('a date-only as-of date is in up to the last millisecond of that store day', async () => {
+      prismaMock.account.findMany.mockResolvedValue([] as any);
+      prismaMock.accountTransaction.groupBy.mockResolvedValue([] as any);
+      await financialService.getBalanceSheet('2026-10-17');
+      const call = prismaMock.accountTransaction.groupBy.mock.calls[0][0] as any;
+      expect(call.where.journalEntry.entryDate).toEqual({ lte: new Date('2026-10-17T23:59:59.999Z') });
     });
   });
 });

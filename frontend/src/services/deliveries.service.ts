@@ -100,19 +100,14 @@ export const deliveriesService = {
   },
 
   async getDeliveryByOrderId(orderId: string | number): Promise<DeliveryListItem> {
-    const response = await apiClient.get(`/api/deliveries/by-order/${orderId}`);
+    // Never from the 5 second request cache: the screen reloads right after complete or fail
+    const response = await apiClient.get(`/api/deliveries/by-order/${orderId}`, { skipCache: true });
     return response.data.delivery || response.data;
   },
 
   async getDeliveryById(id: string | number): Promise<DeliveryListItem> {
-    const response = await apiClient.get(`/api/deliveries/${id}`);
+    const response = await apiClient.get(`/api/deliveries/${id}`, { skipCache: true });
     return response.data.delivery || response.data;
-  },
-
-  async getAgentRoute(agentId: string | number, date?: string): Promise<{ route: DeliveryListItem[] }> {
-    const params = date ? `?date=${date}` : '';
-    const response = await apiClient.get(`/api/deliveries/routes/${agentId}${params}`);
-    return response.data;
   },
 
   async uploadProof(id: string | number, payload: { proofType: string; proofData: string; recipientName: string; recipientPhone?: string }): Promise<DeliveryListItem> {
@@ -125,8 +120,10 @@ export const deliveriesService = {
     return response.data;
   },
 
-  async uploadImage(file: File): Promise<{ imageUrl: string }> {
+  /** `kind` picks the storage folder (delivery proof, deposit slip); none is a product image folder. */
+  async uploadImage(file: File, kind?: 'proofs' | 'deposits' | 'receipts'): Promise<{ imageUrl: string }> {
     const formData = new FormData();
+    if (kind) formData.append('kind', kind);
     formData.append('image', file);
     const response = await apiClient.post('/api/upload', formData, {
       headers: { 'Content-Type': 'multipart/form-data' },

@@ -14,7 +14,6 @@ model Tenant {
   logo                      String?
   region                    String?
   currency                  String    @default("GHS")
-  defaultDeliveryFee        Float?    @map("default_delivery_fee")
   currentPlanId             String?   @map("current_plan_id")
   subscriptionStatus        String    @default("active") @map("subscription_status")
   trialEndsAt               DateTime? @map("trial_ends_at")
@@ -34,31 +33,82 @@ model Tenant {
   currentPlan Plan? @relation(fields: [currentPlanId], references: [id])
 
   // Reverse relations for tenant-scoped models
-  users               User[]
-  customers           Customer[]
-  products            Product[]
-  orders              Order[]
-  deliveries          Delivery[]
-  transactions        Transaction[]
-  expenses            Expense[]
-  accounts            Account[]
-  journalEntries      JournalEntry[]
-  accountTransactions AccountTransaction[]
-  workflows           Workflow[]
-  workflowExecutions  WorkflowExecution[]
-  webhookConfigs      WebhookConfig[]
-  notifications       Notification[]
-  checkoutForms       CheckoutForm[]
-  inventoryShipments  InventoryShipment[]
-  agentBalances       AgentBalance[]
-  inventoryTransfers  InventoryTransfer[]
-  agentStocks         AgentStock[]
-  messageLogs         MessageLog[]
-  systemConfigs       SystemConfig[]
-  mcpApiKeys          McpApiKey[]
-  webhookEvents       WebhookEvent[]
-  emailTemplates      EmailTemplate[]
-  emailCampaigns      EmailCampaign[]
+  users                    User[]
+  customers                Customer[]
+  products                 Product[]
+  orders                   Order[]
+  deliveries               Delivery[]
+  transactions             Transaction[]
+  expenses                 Expense[]
+  accounts                 Account[]
+  journalEntries           JournalEntry[]
+  accountTransactions      AccountTransaction[]
+  workflows                Workflow[]
+  workflowExecutions       WorkflowExecution[]
+  webhookConfigs           WebhookConfig[]
+  notifications            Notification[]
+  checkoutForms            CheckoutForm[]
+  inventoryShipments       InventoryShipment[]
+  agentBalances            AgentBalance[]
+  inventoryTransfers       InventoryTransfer[]
+  agentStocks              AgentStock[]
+  stockLocations           StockLocation[]
+  stockLevels              StockLevel[]
+  stockCounts              StockCount[]
+  stockCountLines          StockCountLine[]
+  deliveryPartnerProfiles  DeliveryPartnerProfile[]
+  deliveryAttempts         DeliveryAttempt[]
+  messageLogs              MessageLog[]
+  systemConfigs            SystemConfig[]
+  mcpApiKeys               McpApiKey[]
+  roles                    Role[]
+  roleAssignments          RoleAssignment[]
+  userSessions             UserSession[]
+  paymentConnections       PaymentConnection[]
+  webhookEvents            WebhookEvent[]
+  emailTemplates           EmailTemplate[]
+  emailCampaigns           EmailCampaign[]
+  agentCollections         AgentCollection[]
+  agentDeposits            AgentDeposit[]
+  payouts                  Payout[]
+  calls                    Call[]
+  orderHistories           OrderHistory[]
+  auditLogs                AuditLog[]
+  aiActions                AiAction[]
+  webhookLogs              WebhookLog[]
+  smsTemplates             SmsTemplate[]
+  downloadTokens           DownloadToken[]
+  formSubmissions          FormSubmission[]
+  productCostEntries       product_cost_entries[]
+  targets                  Target[]
+  findings                 Finding[]
+  feeRules                 FeeRule[]
+  fxRates                  FxRate[]
+  partnerSettlements       PartnerSettlement[]
+  partnerSettlementLines   PartnerSettlementLine[]
+  commissionEntries        CommissionEntry[]
+  rewardTiers              RewardTier[]
+  badgeAwards              BadgeAward[]
+  assignmentCursors        AssignmentCursor[]
+  upsellLines              UpsellLine[]
+  confirmTokens            ConfirmToken[]
+  metaAdAccounts           MetaAdAccount[]
+  metaSpendDays            MetaSpendDay[]
+  metaAdSpendDays          MetaAdSpendDay[]
+  metaCapiEvents           MetaCapiEvent[]
+  metaCampaignMappings     MetaCampaignMapping[]
+  messageEvents            MessageEvent[]
+  conversations            Conversation[]
+  messageTemplates         MessageTemplate[]
+  optOutEvents             OptOutEvent[]
+  reminders                Reminder[]
+  threads                  Thread[]
+  comments                 Comment[]
+  threadReads              ThreadRead[]
+  notificationPreferences  NotificationPreference[]
+  roleNotificationDefaults RoleNotificationDefault[]
+  workflowTriggerOutbox    WorkflowTriggerOutbox[]
+  connectionEvents         ConnectionEvent[]
 
   @@index([paystackCustomerCode])
   @@index([paystackSubscriptionCode])
@@ -74,7 +124,7 @@ model Plan {
   priceGHS         Decimal  @map("price_ghs") @db.Decimal(10, 2)
   priceNGN         Decimal? @map("price_ngn") @db.Decimal(10, 2)
   paystackPlanCode String?  @map("paystack_plan_code")
-  features         Json
+  features         Json     @default("{}")
   isActive         Boolean  @default(true) @map("is_active")
   createdAt        DateTime @default(now()) @map("created_at")
 
@@ -98,57 +148,98 @@ model PlatformAnnouncement {
 }
 
 model User {
-  id                    Int                 @id @default(autoincrement())
-  email                 String              @unique
-  password              String
-  phoneNumber           String?             @map("phone_number")
-  role                  UserRole
-  isActive              Boolean             @default(true) @map("is_active")
-  isPlatformAdmin       Boolean             @default(false) @map("is_platform_admin")
-  isAvailable           Boolean             @default(true) @map("is_available")
-  lastLogin             DateTime?           @map("last_login")
-  refreshToken          String?             @map("refresh_token")
-  passwordResetToken    String?             @unique @map("password_reset_token")
-  passwordResetExpires  DateTime?           @map("password_reset_expires")
-  commissionAmount      Float?              @default(0) @map("commission_amount") /// Fixed commission amount per delivery (GHS)
-  country               String?
-  preferences           Json?
-  vehicleType           String?             @map("vehicle_type")
-  vehicleId             String?             @map("vehicle_id")
-  deliveryRate          Float?              @default(0) @map("delivery_rate")
-  totalEarnings         Float?              @default(0) @map("total_earnings")
-  totalCollected        Decimal             @default(0) @map("total_collected") @db.Decimal(19, 4)
-  location              String?
-  createdAt             DateTime            @default(now()) @map("created_at")
-  updatedAt             DateTime            @updatedAt @map("updated_at")
-  firstName             String              @map("first_name")
-  lastName              String              @map("last_name")
-  calls                 Call[]              @relation("CallSalesRep")
-  deliveries            Delivery[]
-  expenses              Expense[]
-  notifications         Notification[]
-  createdOrders         Order[]             @relation("OrderCreatedBy")
-  assignedOrdersAsRep   Order[]             @relation("OrderCustomerRep")
-  assignedOrdersAsAgent Order[]             @relation("OrderDeliveryAgent")
-  payouts               Payout[]
-  auditLogs             AuditLog[]
-  journalEntriesCreated JournalEntry[]      @relation("JournalEntryCreator")
-  journalEntriesVoided  JournalEntry[]      @relation("VoidedByUser")
-  collections           AgentCollection[]   @relation("AgentCollections")
-  verifiedCollections   AgentCollection[]   @relation("VerifiedCollections")
-  approvedCollections   AgentCollection[]   @relation("ApprovedCollections")
-  balance               AgentBalance?
-  deposits              AgentDeposit[]      @relation("AgentDeposits")
-  verifiedDeposits      AgentDeposit[]      @relation("VerifiedDeposits")
-  agingBucket           AgentAgingBucket?
-  blockedBalances       AgentBalance[]      @relation("BlockedBy")
-  agentStock            AgentStock[]        @relation("AgentStockHoldings")
-  transfersFrom         InventoryTransfer[] @relation("TransferFrom")
-  transfersTo           InventoryTransfer[] @relation("TransferTo")
-  transfersCreated      InventoryTransfer[] @relation("TransferCreator")
-  shipmentsCreated      InventoryShipment[] @relation("ShipmentCreator")
-  tenantId              String?             @map("tenant_id")
-  tenant                Tenant?             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  id                      Int                      @id @default(autoincrement())
+  email                   String                   @unique
+  password                String
+  phoneNumber             String?                  @map("phone_number")
+  role                    UserRole
+  isActive                Boolean                  @default(true) @map("is_active")
+  isPlatformAdmin         Boolean                  @default(false) @map("is_platform_admin")
+  isAvailable             Boolean                  @default(true) @map("is_available")
+  lastLogin               DateTime?                @map("last_login")
+  refreshToken            String?                  @map("refresh_token")
+  passwordResetToken      String?                  @unique @map("password_reset_token")
+  passwordResetExpires    DateTime?                @map("password_reset_expires")
+  commissionAmount        Decimal?                 @default(0) @map("commission_amount") @db.Decimal(19, 4) /// Fixed commission amount per delivery (GHS)
+  /// M6 (F-1158): invite state; only the token hash is stored.
+  invitedAt               DateTime?                @map("invited_at")
+  inviteTokenHash         String?                  @unique @map("invite_token_hash")
+  inviteExpiresAt         DateTime?                @map("invite_expires_at")
+  /// M6 (F-1160): set when staff soft-delete a person (also isActive=false); cleared on restore. Not set by a plain deactivate.
+  deletedAt               DateTime?                @map("deleted_at")
+  country                 String?
+  preferences             Json?
+  vehicleType             String?                  @map("vehicle_type")
+  vehicleId               String?                  @map("vehicle_id")
+  deliveryRate            Float?                   @default(0) @map("delivery_rate")
+  totalEarnings           Decimal?                 @default(0) @map("total_earnings") @db.Decimal(19, 4)
+  totalCollected          Decimal                  @default(0) @map("total_collected") @db.Decimal(19, 4)
+  location                String?
+  createdAt               DateTime                 @default(now()) @map("created_at")
+  updatedAt               DateTime                 @updatedAt @map("updated_at")
+  firstName               String                   @map("first_name")
+  lastName                String                   @map("last_name")
+  displayName             String?                  @map("display_name")
+  photoUrl                String?                  @map("photo_url")
+  calls                   Call[]                   @relation("CallSalesRep")
+  deliveries              Delivery[]
+  expenses                Expense[]
+  notifications           Notification[]           @relation("NotificationUser")
+  createdOrders           Order[]                  @relation("OrderCreatedBy")
+  assignedOrdersAsRep     Order[]                  @relation("OrderCustomerRep")
+  assignedOrdersAsAgent   Order[]                  @relation("OrderDeliveryAgent")
+  payouts                 Payout[]
+  auditLogs               AuditLog[]
+  journalEntriesCreated   JournalEntry[]           @relation("JournalEntryCreator")
+  journalEntriesVoided    JournalEntry[]           @relation("VoidedByUser")
+  collections             AgentCollection[]        @relation("AgentCollections")
+  verifiedCollections     AgentCollection[]        @relation("VerifiedCollections")
+  approvedCollections     AgentCollection[]        @relation("ApprovedCollections")
+  balance                 AgentBalance?
+  deposits                AgentDeposit[]           @relation("AgentDeposits")
+  verifiedDeposits        AgentDeposit[]           @relation("VerifiedDeposits")
+  blockedBalances         AgentBalance[]           @relation("BlockedBy")
+  agentStock              AgentStock[]             @relation("AgentStockHoldings")
+  transfersFrom           InventoryTransfer[]      @relation("TransferFrom")
+  transfersTo             InventoryTransfer[]      @relation("TransferTo")
+  transfersCreated        InventoryTransfer[]      @relation("TransferCreator")
+  shipmentsCreated        InventoryShipment[]      @relation("ShipmentCreator")
+  shipmentsReceived       InventoryShipment[]      @relation("ShipmentReceiver")
+  transfersReceived       InventoryTransfer[]      @relation("TransferReceiver")
+  stockLocations          StockLocation[]          @relation("StockLocationHolder")
+  stockCountsMade         StockCount[]             @relation("StockCountCounter")
+  partnerProfile          DeliveryPartnerProfile?  @relation("PartnerProfileUser")
+  deliveryAttempts        DeliveryAttempt[]        @relation("DeliveryAttemptPartner")
+  confirmedOrders         Order[]                  @relation("OrderConfirmedBy")
+  targetsAsOwner          Target[]                 @relation("TargetUser")
+  feeRules                FeeRule[]                @relation("FeeRulePartner")
+  fxRatesCreated          FxRate[]                 @relation("FxRateCreator")
+  metaAdAccountsConnected MetaAdAccount[]          @relation("MetaAdAccountConnector")
+  metaMappingsCreated     MetaCampaignMapping[]    @relation("MetaMappingCreator")
+  feeRulesCreated         FeeRule[]                @relation("FeeRuleCreator")
+  findingsAssigned        Finding[]                @relation("FindingAssignee")
+  findingsResolved        Finding[]                @relation("FindingResolver")
+  partnerSettlements      PartnerSettlement[]      @relation("SettlementPartner")
+  commissionEntries       CommissionEntry[]        @relation("CommissionEntryUser")
+  payoutsRecorded         Payout[]                 @relation("PayoutRecorder")
+  kind                    UserKind                 @default(person)
+  roleAssignments         RoleAssignment[]         @relation("RoleAssignmentHolder")
+  badgeAwards             BadgeAward[]             @relation("BadgeAwardUser")
+  sessions                UserSession[]
+  customersCreated        Customer[]               @relation("CustomerCreatedBy")
+  customerCodOverrides    Customer[]               @relation("CustomerCodOverrideBy")
+  upsellLines             UpsellLine[]             @relation("UpsellLineRep")
+  mcpApiKeys              McpApiKey[]              @relation("McpApiKeyUser")
+  notificationsActed      Notification[]           @relation("NotificationActor")
+  conversationsAssigned   Conversation[]           @relation("ConversationAssignee")
+  optOutEventsActed       OptOutEvent[]            @relation("OptOutEventActor")
+  remindersCreated        Reminder[]               @relation("ReminderCreator")
+  remindersAssigned       Reminder[]               @relation("ReminderAssignee")
+  comments                Comment[]                @relation("CommentAuthor")
+  threadReads             ThreadRead[]             @relation("ThreadReadUser")
+  notificationPreferences NotificationPreference[] @relation("NotificationPreferenceUser")
+  tenantId                String?                  @map("tenant_id")
+  tenant                  Tenant?                  @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@index([role, isActive])
   @@index([role, isActive, isAvailable])
@@ -157,64 +248,88 @@ model User {
 }
 
 model Customer {
-  id             Int          @id @default(autoincrement())
-  email          String?
-  phoneNumber    String       @map("phone_number")
-  alternatePhone String?      @map("alternate_phone")
-  address        String
-  state          String
-  area           String
-  landmark       String?
-  tags           String[]     @default([])
-  notes          String?
-  totalOrders    Int          @default(0) @map("total_orders")
-  totalSpent     Float        @default(0) @map("total_spent")
-  isActive       Boolean      @default(true) @map("is_active")
-  smsOptOut      Boolean      @default(false) @map("sms_opt_out")
-  whatsappOptOut Boolean      @default(false) @map("whatsapp_opt_out")
-  emailOptOut    Boolean      @default(false) @map("email_opt_out")
+  id               Int               @id @default(autoincrement())
+  email            String?
+  phoneNumber      String            @map("phone_number")
+  alternatePhone   String?           @map("alternate_phone")
+  address          String
+  state            String
+  area             String
+  landmark         String?
+  tags             String[]          @default([])
+  notes            String?
+  totalOrders      Int               @default(0) @map("total_orders")
+  totalSpent       Decimal           @default(0) @map("total_spent") @db.Decimal(19, 4)
+  // Stored stats (F-357). customerStatsService.recompute rebuilds them from orders.
+  deliveredOrders  Int               @default(0) @map("delivered_orders")
+  refusedOrders    Int               @default(0) @map("refused_orders")
+  deliveredValue   Decimal           @default(0) @map("delivered_value") @db.Decimal(19, 4)
+  lastOrderAt      DateTime?         @map("last_order_at")
+  createdById      Int?              @map("created_by_id")
+  isActive         Boolean           @default(true) @map("is_active")
+  smsOptOut        Boolean           @default(false) @map("sms_opt_out")
+  whatsappOptOut   Boolean           @default(false) @map("whatsapp_opt_out")
+  emailOptOut      Boolean           @default(false) @map("email_opt_out")
   // Stored 32-byte random hex (not signed, not derived from id); generated lazily before marketing sends.
-  unsubscribeToken String?    @unique @map("unsubscribe_token")
-  createdAt      DateTime     @default(now()) @map("created_at")
-  updatedAt      DateTime     @updatedAt @map("updated_at")
-  firstName      String       @map("first_name")
-  lastName       String       @map("last_name")
-  calls          Call[]
-  orders         Order[]
-  messageLogs    MessageLog[]
-  tenantId       String?      @map("tenant_id")
-  tenant         Tenant?      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  unsubscribeToken String?           @unique @map("unsubscribe_token")
+  codBlocked       Boolean           @default(false) @map("cod_blocked")
+  codOverride      Boolean           @default(false) @map("cod_override")
+  codOverrideNote  String?           @map("cod_override_note")
+  codOverrideById  Int?              @map("cod_override_by_id")
+  codOverrideAt    DateTime?         @map("cod_override_at")
+  riskLevel        CustomerRiskLevel @default(normal) @map("risk_level")
+  wrongNumber      Boolean           @default(false) @map("wrong_number")
+  createdAt        DateTime          @default(now()) @map("created_at")
+  updatedAt        DateTime          @updatedAt @map("updated_at")
+  firstName        String            @map("first_name")
+  lastName         String            @map("last_name")
+  calls            Call[]
+  orders           Order[]
+  messageLogs      MessageLog[]
+  tenantId         String?           @map("tenant_id")
+  tenant           Tenant?           @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  createdBy        User?             @relation("CustomerCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  codOverrideBy    User?             @relation("CustomerCodOverrideBy", fields: [codOverrideById], references: [id], onDelete: SetNull)
+  conversations    Conversation[]
+  optOutEvents     OptOutEvent[]
 
-  @@unique([phoneNumber, tenantId])
+  @@unique([phoneNumber, tenantId], map: "customers_phone_number_tenant_key")
   @@index([isActive])
   @@index([email])
   @@index([area])
   @@index([totalSpent])
   @@index([tenantId])
+  @@index([tenantId, area])
+  @@index([tenantId, refusedOrders])
   @@map("customers")
 }
 
 model Product {
   id                      Int                    @id @default(autoincrement())
-  sku                     String                 @unique
+  sku                     String
   name                    String
   description             String?
   category                String
-  price                   Float
+  price                   Decimal                @db.Decimal(19, 4)
   stockQuantity           Int                    @map("stock_quantity")
   lowStockThreshold       Int                    @default(10) @map("low_stock_threshold")
+  // Days of cover that count as low stock (F-601). Null reads as the default.
+  lowStockDays            Int?                   @map("low_stock_days")
   imageUrl                String?                @map("image_url")
   weight                  Float?
   dimensions              Json?
   isActive                Boolean                @default(true) @map("is_active")
+  // Off by default: checkout takes orders at 0 or negative stock. On: the public form refuses once available stock hits 0.
+  stopAtZeroStock         Boolean                @default(false) @map("stop_at_zero_stock")
   createdAt               DateTime               @default(now()) @map("created_at")
   updatedAt               DateTime               @updatedAt @map("updated_at")
   batch_quantity          Int                    @default(1)
-  cogs                    Decimal?               @default(0) @db.Decimal(10, 2)
+  cogs                    Decimal?               @default(0) @db.Decimal(19, 4)
   productType             String                 @default("physical") @map("product_type")
   digitalFileUrl          String?                @map("digital_file_url")
   digitalFileType         String?                @map("digital_file_type")
   downloadLinkExpiryHours Int?                   @default(72) @map("download_link_expiry_hours")
+  maxDownloads            Int?                   @map("max_downloads")
   checkoutForms           CheckoutForm[]
   formUpsells             FormUpsell[]
   orderItems              OrderItem[]
@@ -223,9 +338,13 @@ model Product {
   agentStock              AgentStock[]
   inventoryTransfers      InventoryTransfer[]
   inventoryShipments      InventoryShipment[]
+  stockLevels             StockLevel[]
+  stockCountLines         StockCountLine[]
+  metaCampaignMappings    MetaCampaignMapping[]
   tenantId                String?                @map("tenant_id")
-  tenant                  Tenant?                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tenant                  Tenant?                @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
+  @@unique([tenantId, sku])
   @@index([isActive])
   @@index([category, isActive])
   @@index([stockQuantity])
@@ -235,68 +354,118 @@ model Product {
 }
 
 model Order {
-  id                 Int                 @id @default(autoincrement())
-  customerId         Int                 @map("customer_id")
-  customerRepId      Int?                @map("customer_rep_id")
-  deliveryAgentId    Int?                @map("delivery_agent_id")
-  status             OrderStatus         @default(pending_confirmation)
-  paymentStatus      PaymentStatus       @default(pending) @map("payment_status")
-  subtotal           Float
-  shippingCost       Float               @default(0) @map("shipping_cost")
-  discount           Float               @default(0)
-  totalAmount        Float               @map("total_amount")
-  codAmount          Float?              @map("cod_amount")
+  id                 Int                     @id @default(autoincrement())
+  customerId         Int                     @map("customer_id")
+  customerRepId      Int?                    @map("customer_rep_id")
+  deliveryAgentId    Int?                    @map("delivery_agent_id")
+  status             OrderStatus             @default(pending_confirmation)
+  paymentStatus      PaymentStatus           @default(pending) @map("payment_status")
+  subtotal           Decimal                 @db.Decimal(19, 4)
+  shippingCost       Decimal                 @default(0) @map("shipping_cost") @db.Decimal(19, 4)
+  discount           Decimal                 @default(0) @db.Decimal(19, 4)
+  totalAmount        Decimal                 @map("total_amount") @db.Decimal(19, 4)
+  // Currency the amounts above were entered in (M1-T31). The DB trigger orders_set_currency fills it from
+  // Tenant.currency on insert; null on an old row reads as the store currency. Never rewritten on a store currency change.
+  currency           String?                 @db.VarChar(3)
+  codAmount          Decimal?                @map("cod_amount") @db.Decimal(19, 4)
   notes              String?
-  internalNotes      String?             @map("internal_notes")
-  orderType          String              @default("physical") @map("order_type")
-  paymentMethod      String              @default("cod") @map("payment_method")
-  paymentReference   String?             @map("payment_reference")
-  depositPaid        Int                 @default(0) @map("deposit_paid")
-  balanceDue         Int                 @default(0) @map("balance_due")
-  capiEventFired     Boolean             @default(false) @map("capi_event_fired")
+  internalNotes      String?                 @map("internal_notes")
+  orderType          String                  @default("physical") @map("order_type")
+  paymentMethod      String                  @default("cod") @map("payment_method")
+  paymentReference   String?                 @map("payment_reference")
+  paymentProvider    String?                 @map("payment_provider")
+  depositPaid        Decimal                 @default(0) @map("deposit_paid") @db.Decimal(19, 4)
+  balanceDue         Decimal                 @default(0) @map("balance_due") @db.Decimal(19, 4)
+  capiEventFired     Boolean                 @default(false) @map("capi_event_fired")
   // Meta click identifiers captured from the buyer's browser at checkout, forwarded
   // to the CAPI Purchase event as un-hashed match keys (fbp = browser id cookie,
   // fbc = click id from the _fbc cookie / fbclid). Nullable: only set for orders
   // placed through the hosted checkout with a Facebook Pixel configured.
-  fbp                String?             @map("fbp")
-  fbc                String?             @map("fbc")
-  deliveryAddress    String?             @map("delivery_address")
-  deliveryState      String?             @map("delivery_state")
-  deliveryArea       String?             @map("delivery_area")
-  estimatedDelivery  DateTime?           @map("estimated_delivery")
-  priority           Int                 @default(0)
-  tags               String[]            @default([])
-  source             String              @default("manual")
-  externalOrderId    String?             @map("external_order_id")
-  webhookData        Json?               @map("webhook_data")
-  webhookFingerprint String?             @unique @map("webhook_fingerprint")
-  createdById        Int?                @map("created_by_id")
-  createdAt          DateTime            @default(now()) @map("created_at")
-  updatedAt          DateTime            @updatedAt @map("updated_at")
-  deletedAt          DateTime?           @map("deleted_at")
-  commissionPaid     Boolean             @default(false) @map("commission_paid")
-  payoutId           Int?                @map("payout_id")
-  revenueRecognized  Boolean             @default(false) @map("revenue_recognized")
-  glJournalEntryId   Int?                @map("gl_journal_entry_id")
-  deliveryDate       DateTime?           @map("delivery_date")
+  fbp                String?                 @map("fbp")
+  fbc                String?                 @map("fbc")
+  // M8b attribution: captured at intake, never backfilled (existing rows stay NULL).
+  clientIp           String?                 @map("client_ip")
+  clientUserAgent    String?                 @map("client_user_agent")
+  eventSourceUrl     String?                 @map("event_source_url")
+  utmSource          String?                 @map("utm_source")
+  utmMedium          String?                 @map("utm_medium")
+  utmCampaign        String?                 @map("utm_campaign")
+  utmTerm            String?                 @map("utm_term")
+  utmContent         String?                 @map("utm_content")
+  metaCampaignId     String?                 @map("meta_campaign_id")
+  metaAdsetId        String?                 @map("meta_adset_id")
+  metaAdId           String?                 @map("meta_ad_id")
+  attributionQuality AttributionQuality?     @map("attribution_quality")
+  webhookConfigId    Int?                    @map("webhook_config_id")
+  webhookConfig      WebhookConfig?          @relation("OrderWebhookConfig", fields: [webhookConfigId], references: [id], onDelete: SetNull)
+  metaCapiEvents     MetaCapiEvent[]
+  deliveryAddress    String?                 @map("delivery_address")
+  deliveryState      String?                 @map("delivery_state")
+  deliveryArea       String?                 @map("delivery_area")
+  estimatedDelivery  DateTime?               @map("estimated_delivery")
+  priority           Int                     @default(0)
+  tags               String[]                @default([])
+  source             String                  @default("manual")
+  externalOrderId    String?                 @map("external_order_id")
+  webhookData        Json?                   @map("webhook_data")
+  webhookFingerprint String?                 @unique @map("webhook_fingerprint")
+  createdById        Int?                    @map("created_by_id")
+  // True when COD is off for the customer and the order needs a manual call first (F-317, F-357).
+  requiresManualCall Boolean                 @default(false) @map("requires_manual_call")
+  autoConfirmSentAt  DateTime?               @map("auto_confirm_sent_at")
+  customerResponse   CustomerResponse?       @map("customer_response")
+  saidNo             Boolean                 @default(false) @map("said_no")
+  createdAt          DateTime                @default(now()) @map("created_at")
+  updatedAt          DateTime                @updatedAt @map("updated_at")
+  deletedAt          DateTime?               @map("deleted_at")
+  commissionPaid     Boolean                 @default(false) @map("commission_paid")
+  payoutId           Int?                    @map("payout_id")
+  revenueRecognized  Boolean                 @default(false) @map("revenue_recognized")
+  glJournalEntryId   Int?                    @map("gl_journal_entry_id")
+  deliveryDate       DateTime?               @map("delivery_date")
+  // M5: delivery fee stamped once by the order state machine; null = not stamped yet, 0 = stamped as zero.
+  deliveryFee        Decimal?                @map("delivery_fee") @db.Decimal(19, 4)
+  deliveryFeeSource  DeliveryFeeSource?      @map("delivery_fee_source")
+  // M1: lifecycle timestamps, set only if empty by the order state machine.
+  confirmedAt        DateTime?               @map("confirmed_at")
+  confirmedById      Int?                    @map("confirmed_by_id")
+  dispatchedAt       DateTime?               @map("dispatched_at")
+  firstContactAt     DateTime?               @map("first_contact_at")
+  returnedAt         DateTime?               @map("returned_at")
+  // Optimistic lock. The DB trigger orders_status_version_bump raises it on every status change.
+  statusVersion      Int                     @default(0) @map("status_version")
+  declineReason      DeclineReason?          @map("decline_reason")
+  failureReason      FailureReason?          @map("failure_reason")
+  nextAttemptDate    DateTime?               @map("next_attempt_date")
+  // Cost of the units at delivery time, set once (F-611). Null until delivered.
+  landedCostTotal    Decimal?                @map("landed_cost_total") @db.Decimal(19, 4)
   calls              Call[]
   delivery           Delivery?
   formSubmissions    FormSubmission[]
   orderHistory       OrderHistory[]
   orderItems         OrderItem[]
-  createdBy          User?               @relation("OrderCreatedBy", fields: [createdById], references: [id])
-  customer           Customer            @relation(fields: [customerId], references: [id])
-  customerRep        User?               @relation("OrderCustomerRep", fields: [customerRepId], references: [id])
-  deliveryAgent      User?               @relation("OrderDeliveryAgent", fields: [deliveryAgentId], references: [id])
+  createdBy          User?                   @relation("OrderCreatedBy", fields: [createdById], references: [id])
+  customer           Customer                @relation(fields: [customerId], references: [id])
+  customerRep        User?                   @relation("OrderCustomerRep", fields: [customerRepId], references: [id])
+  deliveryAgent      User?                   @relation("OrderDeliveryAgent", fields: [deliveryAgentId], references: [id])
+  confirmedBy        User?                   @relation("OrderConfirmedBy", fields: [confirmedById], references: [id], onDelete: SetNull)
   transaction        Transaction?
-  payout             Payout?             @relation(fields: [payoutId], references: [id])
-  glJournalEntry     JournalEntry?       @relation(fields: [glJournalEntryId], references: [id])
+  payout             Payout?                 @relation(fields: [payoutId], references: [id])
+  glJournalEntry     JournalEntry?           @relation(fields: [glJournalEntryId], references: [id])
   agentCollection    AgentCollection?
   inventoryTransfers InventoryTransfer[]
+  deliveryAttempts   DeliveryAttempt[]
+  settlementLines    PartnerSettlementLine[]
+  commissionEntries  CommissionEntry[]
+  upsellLines        UpsellLine[]
+  confirmTokens      ConfirmToken[]
   messageLogs        MessageLog[]
   downloadTokens     DownloadToken[]
-  tenantId           String?             @map("tenant_id")
-  tenant             Tenant?             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  workflowExecutions WorkflowExecution[]
+  webhookLogs        WebhookLog[]
+  isTest             Boolean                 @default(false) @map("is_test")
+  tenantId           String?                 @map("tenant_id")
+  tenant             Tenant?                 @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   // Settlement resolves an order by its Paystack reference; scope uniqueness to the
   // tenant so a cross-account reference collision can never map to another tenant's
@@ -320,11 +489,19 @@ model Order {
   @@index([deletedAt])
   @@index([deletedAt, status])
   @@index([deletedAt, customerId])
+  @@index([tenantId, metaAdId])
+  @@index([webhookConfigId])
   @@index([revenueRecognized])
   @@index([glJournalEntryId])
   @@index([status, deliveryDate])
   @@index([orderType])
   @@index([tenantId])
+  @@index([tenantId, deliveryAgentId, externalOrderId])
+  @@index([tenantId, createdAt, id])
+  @@index([tenantId, confirmedAt])
+  @@index([tenantId, dispatchedAt])
+  @@index([tenantId, status, deliveryDate])
+  @@index([tenantId, deliveryDate])
   @@map("orders")
 }
 
@@ -333,8 +510,8 @@ model OrderItem {
   orderId    Int      @map("order_id")
   productId  Int      @map("product_id")
   quantity   Int
-  unitPrice  Float    @map("unit_price")
-  totalPrice Float    @map("total_price")
+  unitPrice  Decimal  @map("unit_price") @db.Decimal(19, 4)
+  totalPrice Decimal  @map("total_price") @db.Decimal(19, 4)
   createdAt  DateTime @default(now()) @map("created_at")
   itemType   String   @default("package") @map("item_type")
   metadata   Json?
@@ -347,15 +524,21 @@ model OrderItem {
 }
 
 model OrderHistory {
-  id        Int         @id @default(autoincrement())
-  orderId   Int         @map("order_id")
-  status    OrderStatus
-  notes     String?
-  metadata  Json?
-  createdAt DateTime    @default(now()) @map("created_at")
-  changedBy Int?        @map("changed_by")
-  order     Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  id         Int          @id @default(autoincrement())
+  orderId    Int          @map("order_id")
+  status     OrderStatus
+  notes      String?
+  metadata   Json?
+  createdAt  DateTime     @default(now()) @map("created_at")
+  changedBy  Int?         @map("changed_by")
+  fromStatus OrderStatus? @map("from_status")
+  actorKind  ActorKind?   @map("actor_kind")
+  forced     Boolean      @default(false)
+  order      Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  tenantId   String       @map("tenant_id")
+  tenant     Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
+  @@index([tenantId])
   @@index([orderId])
   @@index([createdAt])
   @@map("order_history")
@@ -380,7 +563,7 @@ model Delivery {
   agent              User?              @relation(fields: [agentId], references: [id])
   order              Order              @relation(fields: [orderId], references: [id])
   tenantId           String?            @map("tenant_id")
-  tenant             Tenant?            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tenant             Tenant?            @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@index([agentId])
   @@index([scheduledTime])
@@ -392,20 +575,28 @@ model Delivery {
 }
 
 model Transaction {
-  id            Int           @id @default(autoincrement())
-  orderId       Int?          @unique @map("order_id")
-  type          String
-  amount        Float
-  paymentMethod String        @map("payment_method")
-  status        PaymentStatus @default(pending)
-  reference     String?
-  description   String?
-  metadata      Json?
-  createdAt     DateTime      @default(now()) @map("created_at")
-  updatedAt     DateTime      @updatedAt @map("updated_at")
-  tenantId      String?       @map("tenant_id")
-  tenant        Tenant?       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  order         Order?        @relation(fields: [orderId], references: [id])
+  id                Int           @id @default(autoincrement())
+  orderId           Int?          @unique @map("order_id")
+  type              String
+  amount            Decimal       @db.Decimal(19, 4)
+  paymentMethod     String        @map("payment_method")
+  status            PaymentStatus @default(pending)
+  reference         String?
+  description       String?
+  metadata          Json?
+  // Online payments (F-406): which provider took the money and what it charged.
+  provider          String?
+  channel           String?
+  currency          String?
+  feeAmount         Decimal?      @map("fee_amount") @db.Decimal(19, 4)
+  feeUnknown        Boolean       @default(false) @map("fee_unknown")
+  providerReference String?       @map("provider_reference")
+  paidAt            DateTime?     @map("paid_at")
+  createdAt         DateTime      @default(now()) @map("created_at")
+  updatedAt         DateTime      @updatedAt @map("updated_at")
+  tenantId          String?       @map("tenant_id")
+  tenant            Tenant?       @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  order             Order?        @relation(fields: [orderId], references: [id])
 
   @@index([type])
   @@index([status])
@@ -418,27 +609,40 @@ model Transaction {
 }
 
 model Expense {
-  id          Int      @id @default(autoincrement())
-  category    String
-  amount      Float
-  description String
-  receiptUrl  String?  @map("receipt_url")
-  recordedBy  Int?     @map("recorded_by")
-  expenseDate DateTime @map("expense_date")
-  createdAt   DateTime @default(now()) @map("created_at")
-  tenantId    String?  @map("tenant_id")
-  tenant      Tenant?  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  user        User?    @relation(fields: [recordedBy], references: [id])
+  id               Int              @id @default(autoincrement())
+  category         String
+  amount           Decimal          @db.Decimal(19, 4)
+  description      String
+  receiptUrl       String?          @map("receipt_url")
+  recordedBy       Int?             @map("recorded_by")
+  expenseDate      DateTime         @map("expense_date")
+  createdAt        DateTime         @default(now()) @map("created_at")
+  // M5: where the expense came from, what paid it, and the ledger entry that booked it (F-917).
+  source           ExpenseSource    @default(manual)
+  paidFrom         ExpensePaidFrom? @map("paid_from")
+  journalEntryId   Int?             @map("journal_entry_id")
+  journalEntry     JournalEntry?    @relation(fields: [journalEntryId], references: [id], onDelete: SetNull)
+  // M8: a Meta ad spend expense keeps the original currency, amount and FX rate; one per (account, day).
+  originalCurrency String?          @map("original_currency") @db.VarChar(3)
+  originalAmount   Decimal?         @map("original_amount") @db.Decimal(19, 4)
+  fxRate           Decimal?         @map("fx_rate") @db.Decimal(19, 8)
+  metaAdAccountId  Int?             @map("meta_ad_account_id")
+  metaAdAccount    MetaAdAccount?   @relation(fields: [metaAdAccountId], references: [id], onDelete: SetNull)
+  tenantId         String?          @map("tenant_id")
+  tenant           Tenant?          @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  user             User?            @relation(fields: [recordedBy], references: [id])
 
+  @@unique([metaAdAccountId, expenseDate])
   @@index([category])
   @@index([expenseDate])
   @@index([tenantId])
+  @@index([journalEntryId])
   @@map("expenses")
 }
 
 model Account {
   id             Int                  @id @default(autoincrement())
-  code           String               @unique
+  code           String
   name           String
   description    String?
   accountType    AccountType          @map("account_type")
@@ -453,8 +657,9 @@ model Account {
   children       Account[]            @relation("AccountHierarchy")
   transactions   AccountTransaction[]
   tenantId       String?              @map("tenant_id")
-  tenant         Tenant?              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tenant         Tenant?              @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
+  @@unique([tenantId, code])
   @@index([accountType])
   @@index([isActive])
   @@index([parentId])
@@ -465,7 +670,7 @@ model Account {
 
 model JournalEntry {
   id               Int               @id @default(autoincrement())
-  entryNumber      String            @unique @map("entry_number")
+  entryNumber      String            @map("entry_number")
   entryDate        DateTime          @map("entry_date")
   description      String
   sourceType       JournalSourceType @map("source_type")
@@ -474,21 +679,27 @@ model JournalEntry {
   voidedAt         DateTime?         @map("voided_at")
   voidedBy         Int?              @map("voided_by")
   voidReason       String?           @map("void_reason")
+  // Outside id of the thing that caused the entry, e.g. a Paystack payout reference (F-934). One per tenant and source type.
+  externalRef      String?           @map("external_ref")
   reversingEntryId Int?              @unique @map("reversing_entry_id")
   createdBy        Int               @map("created_by")
   createdAt        DateTime          @default(now()) @map("created_at")
   updatedAt        DateTime          @updatedAt @map("updated_at")
 
-  transactions AccountTransaction[]
-  reversedBy   JournalEntry?        @relation("ReversalRelation", fields: [reversingEntryId], references: [id])
-  reverses     JournalEntry?        @relation("ReversalRelation")
-  creator      User                 @relation("JournalEntryCreator", fields: [createdBy], references: [id])
-  voider       User?                @relation("VoidedByUser", fields: [voidedBy], references: [id])
-  orders       Order[]
-  shipments    InventoryShipment[]
-  tenantId     String?              @map("tenant_id")
-  tenant       Tenant?              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  transactions   AccountTransaction[]
+  reversedBy     JournalEntry?        @relation("ReversalRelation", fields: [reversingEntryId], references: [id])
+  reverses       JournalEntry?        @relation("ReversalRelation")
+  creator        User                 @relation("JournalEntryCreator", fields: [createdBy], references: [id])
+  voider         User?                @relation("VoidedByUser", fields: [voidedBy], references: [id])
+  orders         Order[]
+  shipments      InventoryShipment[]
+  claimShipments InventoryShipment[]  @relation("ShipmentClaimEntry")
+  expenses       Expense[]
+  tenantId       String?              @map("tenant_id")
+  tenant         Tenant?              @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
+  @@unique([tenantId, entryNumber])
+  @@unique([tenantId, sourceType, externalRef])
   @@index([sourceType, sourceId])
   @@index([entryDate])
   @@index([createdAt])
@@ -511,7 +722,7 @@ model AccountTransaction {
   // reporting (revenue silently vanishes). Backfilled from the parent journal
   // entry and locked NOT NULL by migration 20260630070000.
   tenantId       String   @map("tenant_id")
-  tenant         Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tenant         Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   journalEntry JournalEntry @relation(fields: [journalEntryId], references: [id], onDelete: Cascade)
   account      Account      @relation(fields: [accountId], references: [id])
@@ -524,19 +735,23 @@ model AccountTransaction {
 }
 
 model Workflow {
-  id          Int                 @id @default(autoincrement())
-  name        String
-  description String?
-  triggerType WorkflowTriggerType @map("trigger_type")
-  triggerData Json                @map("trigger_data")
-  actions     Json
-  conditions  Json?
-  isActive    Boolean             @default(true) @map("is_active")
-  createdAt   DateTime            @default(now()) @map("created_at")
-  updatedAt   DateTime            @updatedAt @map("updated_at")
-  executions  WorkflowExecution[]
-  tenantId    String?             @map("tenant_id")
-  tenant      Tenant?             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  id                 Int                 @id @default(autoincrement())
+  name               String
+  description        String?
+  triggerType        WorkflowTriggerType @map("trigger_type")
+  triggerData        Json                @map("trigger_data")
+  actions            Json
+  conditions         Json?
+  isActive           Boolean             @default(true) @map("is_active")
+  createdAt          DateTime            @default(now()) @map("created_at")
+  updatedAt          DateTime            @updatedAt @map("updated_at")
+  executions         WorkflowExecution[]
+  tenantId           String?             @map("tenant_id")
+  tenant             Tenant?             @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  // T22 webhook trigger: sha256 hex of the token, never the token itself
+  webhookTokenHash   String?             @unique @map("webhook_token_hash")
+  // T22 late catch-up for schedule triggers
+  lastScheduledRunAt DateTime?           @map("last_scheduled_run_at")
 
   @@index([isActive])
   @@index([triggerType])
@@ -547,46 +762,64 @@ model Workflow {
 }
 
 model WorkflowExecution {
-  id          Int       @id @default(autoincrement())
-  workflowId  Int       @map("workflow_id")
-  status      String
-  input       Json
-  output      Json?
-  error       String?
-  startedAt   DateTime  @default(now()) @map("started_at")
-  completedAt DateTime? @map("completed_at")
-  workflow    Workflow  @relation(fields: [workflowId], references: [id], onDelete: Cascade)
-  tenantId    String?   @map("tenant_id")
-  tenant      Tenant?   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  id              Int             @id @default(autoincrement())
+  workflowId      Int             @map("workflow_id")
+  status          String
+  input           Json
+  output          Json?
+  error           String?
+  startedAt       DateTime        @default(now()) @map("started_at")
+  completedAt     DateTime?       @map("completed_at")
+  workflow        Workflow        @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+  tenantId        String          @map("tenant_id")
+  tenant          Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  mode            WorkflowRunMode @default(live)
+  // One entry per step: index, type, status, startedAt, finishedAt, result, error
+  steps           Json            @default("[]")
+  orderId         Int?            @map("order_id")
+  order           Order?          @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  idempotencyKey  String?         @map("idempotency_key")
+  // screen | agent | mcp | import | payment | schedule | webhook | manual | catch_up
+  triggerSource   String?         @map("trigger_source")
+  failedStepIndex Int?            @map("failed_step_index")
+  // Set while a Wait step is pending
+  resumeAt        DateTime?       @map("resume_at")
 
+  // NULL keys are distinct in Postgres, so old rows without a key stay valid
+  @@unique([tenantId, idempotencyKey])
   @@index([workflowId])
   @@index([status])
   @@index([startedAt])
   @@index([tenantId])
+  @@index([orderId])
   @@map("workflow_executions")
 }
 
 model WebhookConfig {
-  id               Int          @id @default(autoincrement())
+  id               Int           @id @default(autoincrement())
   name             String
   url              String
   secret           String
-  requireSignature Boolean      @default(false) @map("require_signature")
-  apiKey           String?      @map("api_key")
-  isActive         Boolean      @default(true) @map("is_active")
-  fieldMapping     Json         @map("field_mapping")
+  requireSignature Boolean       @default(false) @map("require_signature")
+  apiKey           String?       @map("api_key")
+  isActive         Boolean       @default(true) @map("is_active")
+  fieldMapping     Json          @map("field_mapping")
   headers          Json?
-  createdAt        DateTime     @default(now()) @map("created_at")
-  updatedAt        DateTime     @updatedAt @map("updated_at")
-  uniqueUrl        String       @unique @default(uuid()) @map("unique_url")
-  productId        Int?         @map("product_id")
-  product          Product?     @relation(fields: [productId], references: [id])
+  createdAt        DateTime      @default(now()) @map("created_at")
+  updatedAt        DateTime      @updatedAt @map("updated_at")
+  uniqueUrl        String        @unique @default(uuid()) @map("unique_url")
+  productId        Int?          @map("product_id")
+  product          Product?      @relation(fields: [productId], references: [id])
   logs             WebhookLog[]
-  tenantId         String?      @map("tenant_id")
-  tenant           Tenant?      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  orders           Order[]       @relation("OrderWebhookConfig")
+  trackingFormId   Int?          @map("tracking_form_id")
+  trackingForm     CheckoutForm? @relation("WebhookTrackingForm", fields: [trackingFormId], references: [id], onDelete: SetNull)
+  tenantId         String?       @map("tenant_id")
+  tenant           Tenant?       @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@index([productId])
   @@index([tenantId])
+  @@index([trackingFormId])
   @@map("webhook_configs")
 }
 
@@ -603,9 +836,20 @@ model WebhookLog {
   errorMessage    String?        @map("error_message")
   processedAt     DateTime       @default(now()) @map("processed_at")
   webhookConfig   WebhookConfig? @relation(fields: [webhookConfigId], references: [id])
+  tenantId        String         @map("tenant_id")
+  tenant          Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  // A retry links to the failed row it retries and to the order it made
+  retryOfId       Int?           @map("retry_of_id")
+  retryOf         WebhookLog?    @relation("WebhookLogRetry", fields: [retryOfId], references: [id], onDelete: SetNull)
+  retries         WebhookLog[]   @relation("WebhookLogRetry")
+  orderId         Int?           @map("order_id")
+  order           Order?         @relation(fields: [orderId], references: [id], onDelete: SetNull)
 
+  @@index([tenantId])
   @@index([webhookConfigId])
   @@index([processedAt])
+  @@index([retryOfId])
+  @@index([orderId])
   @@map("webhook_logs")
 }
 
@@ -625,26 +869,38 @@ model WebhookEvent {
   // tenants can legitimately share a Paystack reference.
   @@unique([tenantId, provider, eventType, reference], name: "tenant_provider_event_reference")
   @@index([receivedAt])
+  @@index([tenantId])
   @@map("webhook_events")
 }
 
 model Notification {
-  id        Int      @id @default(autoincrement())
-  userId    Int      @map("user_id")
-  type      String
-  title     String
-  message   String
-  data      Json?
-  isRead    Boolean  @default(false) @map("is_read")
-  createdAt DateTime @default(now()) @map("created_at")
-  user      User     @relation(fields: [userId], references: [id])
-  tenantId  String?  @map("tenant_id")
-  tenant    Tenant?  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  id           Int              @id @default(autoincrement())
+  userId       Int              @map("user_id")
+  type         String
+  title        String
+  message      String
+  data         Json?
+  isRead       Boolean          @default(false) @map("is_read")
+  createdAt    DateTime         @default(now()) @map("created_at")
+  user         User             @relation("NotificationUser", fields: [userId], references: [id])
+  tenantId     String           @map("tenant_id")
+  tenant       Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  kind         NotificationKind @default(alert)
+  // order | customer | payout | product | conversation | workflow | connection
+  subjectType  String?          @map("subject_type")
+  subjectId    Int?             @map("subject_id")
+  actorId      Int?             @map("actor_id")
+  actor        User?            @relation("NotificationActor", fields: [actorId], references: [id], onDelete: SetNull)
+  readAt       DateTime?        @map("read_at")
+  snoozedUntil DateTime?        @map("snoozed_until")
+  doneAt       DateTime?        @map("done_at")
 
   @@index([userId])
   @@index([isRead])
   @@index([createdAt])
   @@index([tenantId])
+  @@index([tenantId, userId, doneAt, createdAt])
+  @@index([actorId])
   @@map("notifications")
 }
 
@@ -654,8 +910,10 @@ model SystemConfig {
   businessEmail         String?  @map("business_email")
   businessPhone         String?  @map("business_phone")
   businessAddress       String?  @map("business_address")
+  supportWhatsapp       String?  @map("support_whatsapp")
+  contactPerson         String?  @map("contact_person")
+  timeZone              String   @default("Africa/Accra") @map("time_zone")
   taxId                 String?  @map("tax_id")
-  currency              String   @default("USD")
   operatingHours        Json?    @map("operating_hours")
   smsProvider           Json?    @map("sms_provider")
   emailProvider         Json?    @map("email_provider")
@@ -663,11 +921,16 @@ model SystemConfig {
   paystackProvider      Json?    @map("paystack_provider")
   notificationTemplates Json?    @map("notification_templates")
   rolePermissions       Json?    @map("role_permissions")
+  // Tenant switches. features.prepaidPhysical (default off) lets physical forms take online payment (F-402).
+  features              Json     @default("{}")
+  // M5: notes shown on a finance period, keyed by month ("2026-08") (F-923).
+  periodNotes           Json?    @map("period_notes")
   createdAt             DateTime @default(now()) @map("created_at")
   updatedAt             DateTime @updatedAt @map("updated_at")
   tenantId              String?  @unique @map("tenant_id")
-  tenant                Tenant?  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tenant                Tenant?  @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
+  @@index([tenantId])
   @@map("system_config")
 }
 
@@ -696,12 +959,17 @@ model CheckoutForm {
   depositPercent         Int?             @map("deposit_percent")
   metaCapiAccessToken    String?          @map("meta_capi_access_token")
   metaCapiTestEventCode  String?          @map("meta_capi_test_event_code")
+  // Set when a form with submissions is removed (F-408): hidden from the list, slug stays reserved.
+  archivedAt             DateTime?        @map("archived_at")
+  // Provider that takes this form's online payments (F-400). Null means the default provider.
+  paymentProvider        String?          @map("payment_provider")
   product                Product          @relation(fields: [productId], references: [id])
   packages               FormPackage[]
   submissions            FormSubmission[]
+  trackingWebhooks       WebhookConfig[]  @relation("WebhookTrackingForm")
   upsells                FormUpsell[]
   tenantId               String?          @map("tenant_id")
-  tenant                 Tenant?          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tenant                 Tenant?          @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@index([slug])
   @@index([isActive])
@@ -714,11 +982,11 @@ model FormPackage {
   formId        Int          @map("form_id")
   name          String
   description   String?
-  price         Float
+  price         Decimal      @db.Decimal(19, 4)
   quantity      Int
   discountType  String       @default("none") @map("discount_type")
-  discountValue Float        @default(0) @map("discount_value")
-  originalPrice Float?       @map("original_price")
+  discountValue Decimal      @default(0) @map("discount_value") @db.Decimal(19, 4)
+  originalPrice Decimal?     @map("original_price") @db.Decimal(19, 4)
   isPopular     Boolean      @default(false) @map("is_popular")
   isDefault     Boolean      @default(false) @map("is_default")
   sortOrder     Int          @default(0) @map("sort_order")
@@ -738,14 +1006,16 @@ model FormUpsell {
   name          String
   description   String?
   imageUrl      String?      @map("image_url")
-  price         Float
+  price         Decimal      @db.Decimal(19, 4)
   items         Json?
   sortOrder     Int          @default(0) @map("sort_order")
   createdAt     DateTime     @default(now()) @map("created_at")
   discountType  String       @default("none") @map("discount_type")
-  discountValue Float        @default(0) @map("discount_value")
-  originalPrice Float?       @map("original_price")
+  discountValue Decimal      @default(0) @map("discount_value") @db.Decimal(19, 4)
+  originalPrice Decimal?     @map("original_price") @db.Decimal(19, 4)
   productId     Int?         @map("product_id")
+  isActive      Boolean      @default(true) @map("is_active")
+  isPopular     Boolean      @default(false) @map("is_popular")
   form          CheckoutForm @relation(fields: [formId], references: [id], onDelete: Cascade)
   product       Product?     @relation(fields: [productId], references: [id])
 
@@ -761,13 +1031,16 @@ model FormSubmission {
   formData        Json         @map("form_data")
   selectedPackage Json         @map("selected_package")
   selectedUpsells Json?        @map("selected_upsells")
-  totalAmount     Float        @map("total_amount")
+  totalAmount     Decimal      @map("total_amount") @db.Decimal(19, 4)
   ipAddress       String?      @map("ip_address")
   userAgent       String?      @map("user_agent")
   createdAt       DateTime     @default(now()) @map("created_at")
   form            CheckoutForm @relation(fields: [formId], references: [id])
   order           Order?       @relation(fields: [orderId], references: [id])
+  tenantId        String       @map("tenant_id")
+  tenant          Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
+  @@index([tenantId])
   @@index([formId])
   @@index([orderId])
   @@index([createdAt])
@@ -782,50 +1055,68 @@ model FormSubmission {
 /// pending-checkout cleanup cron. customerId/tenantId are plain scalars (no FK)
 /// since the row is transient.
 model PendingCheckout {
-  id                  Int      @id @default(autoincrement())
-  reference           String   @unique
-  tenantId            String   @map("tenant_id")
-  customerId          Int      @map("customer_id")
-  formId              Int      @map("form_id")
-  paymentMethod       String   @map("payment_method")
-  orderType           String   @map("order_type")
+  id                  Int                @id @default(autoincrement())
+  reference           String             @unique
+  tenantId            String             @map("tenant_id")
+  customerId          Int                @map("customer_id")
+  formId              Int                @map("form_id")
+  paymentMethod       String             @map("payment_method")
+  orderType           String             @map("order_type")
   currency            String
-  subtotal            Float
-  shippingCost        Float    @default(0) @map("shipping_cost")
-  discount            Float    @default(0)
-  totalAmount         Float    @map("total_amount")
-  codAmount           Float?   @map("cod_amount")
-  balanceDue          Int      @default(0) @map("balance_due")
-  paystackChargeMinor Int      @map("paystack_charge_minor")
-  orderItems          Json     @map("order_items")
-  formData            Json     @map("form_data")
-  selectedPackage     Json     @map("selected_package")
-  selectedUpsells     Json?    @map("selected_upsells")
-  ipAddress           String?  @map("ip_address")
-  userAgent           String?  @map("user_agent")
+  subtotal            Decimal            @db.Decimal(19, 4)
+  shippingCost        Decimal            @default(0) @map("shipping_cost") @db.Decimal(19, 4)
+  discount            Decimal            @default(0) @db.Decimal(19, 4)
+  totalAmount         Decimal            @map("total_amount") @db.Decimal(19, 4)
+  codAmount           Decimal?           @map("cod_amount") @db.Decimal(19, 4)
+  balanceDue          Decimal            @default(0) @map("balance_due") @db.Decimal(19, 4)
+  paystackChargeMinor Int                @map("paystack_charge_minor")
+  orderItems          Json               @map("order_items")
+  formData            Json               @map("form_data")
+  selectedPackage     Json               @map("selected_package")
+  selectedUpsells     Json?              @map("selected_upsells")
+  ipAddress           String?            @map("ip_address")
+  userAgent           String?            @map("user_agent")
   // Meta click identifiers, carried from checkout through to the Order created at
   // settlement so the Paystack Purchase CAPI event gets the same match keys as COD.
-  fbp                 String?  @map("fbp")
-  fbc                 String?  @map("fbc")
-  createdAt           DateTime @default(now()) @map("created_at")
+  fbp                 String?            @map("fbp")
+  fbc                 String?            @map("fbc")
+  // M8b: utm_* values and eventSourceUrl, carried to the Order created at settlement.
+  attribution         Json?              @map("attribution")
+  // Provider that holds the payment (F-400). Settlement picks the adapter from it.
+  provider            String             @default("paystack")
+  providerId          Int?               @map("provider_id")
+  paymentConnection   PaymentConnection? @relation(fields: [providerId], references: [id], onDelete: SetNull)
+  // initiated | pending | failed | expired | needs_review (F-404)
+  status              String             @default("initiated")
+  lastCheckedAt       DateTime?          @map("last_checked_at")
+  createdAt           DateTime           @default(now()) @map("created_at")
 
+  @@index([providerId])
   @@index([createdAt])
+  @@index([tenantId, status, createdAt])
   @@map("pending_checkouts")
 }
 
 model Call {
-  id         Int         @id @default(autoincrement())
-  orderId    Int?        @map("order_id")
-  customerId Int         @map("customer_id")
-  salesRepId Int         @map("sales_rep_id")
-  outcome    CallOutcome
-  duration   Int?
-  notes      String?
-  createdAt  DateTime    @default(now()) @map("created_at")
-  customer   Customer    @relation(fields: [customerId], references: [id])
-  order      Order?      @relation(fields: [orderId], references: [id])
-  salesRep   User        @relation("CallSalesRep", fields: [salesRepId], references: [id])
+  id            Int            @id @default(autoincrement())
+  orderId       Int?           @map("order_id")
+  customerId    Int            @map("customer_id")
+  salesRepId    Int            @map("sales_rep_id")
+  outcome       CallOutcome
+  duration      Int?
+  notes         String?
+  createdAt     DateTime       @default(now()) @map("created_at")
+  startedAt     DateTime?      @map("started_at")
+  source        CallSource     @default(manual)
+  declineReason DeclineReason? @map("decline_reason")
+  callbackAt    DateTime?      @map("callback_at")
+  customer      Customer       @relation(fields: [customerId], references: [id])
+  order         Order?         @relation(fields: [orderId], references: [id])
+  salesRep      User           @relation("CallSalesRep", fields: [salesRepId], references: [id])
+  tenantId      String         @map("tenant_id")
+  tenant        Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
+  @@index([tenantId])
   @@index([salesRepId])
   @@index([customerId])
   @@index([orderId])
@@ -835,20 +1126,30 @@ model Call {
   @@map("calls")
 }
 
+/// One payout record for money out to people (F-913). Pays a call rep (commission, upsell, reward) or a delivery agent (target reward only).
 model Payout {
-  id         Int      @id @default(autoincrement())
-  repId      Int      @map("rep_id")
-  amount     Float
-  method     String
-  status     String   @default("completed")
-  payoutDate DateTime @default(now()) @map("payout_date")
-  notes      String?
-  createdAt  DateTime @default(now()) @map("created_at")
-  updatedAt  DateTime @updatedAt @map("updated_at")
-  orders     Order[]
-  rep        User     @relation(fields: [repId], references: [id])
+  id                Int               @id @default(autoincrement())
+  payeeId           Int               @map("payee_id")
+  kind              PayoutKind        @default(rep)
+  amount            Decimal           @db.Decimal(19, 4)
+  method            String
+  reference         String?
+  status            String            @default("completed")
+  payoutDate        DateTime          @default(now()) @map("payout_date")
+  notes             String?
+  recordedById      Int?              @map("recorded_by_id")
+  createdAt         DateTime          @default(now()) @map("created_at")
+  updatedAt         DateTime          @updatedAt @map("updated_at")
+  orders            Order[]
+  commissionEntries CommissionEntry[]
+  payee             User              @relation(fields: [payeeId], references: [id])
+  recordedBy        User?             @relation("PayoutRecorder", fields: [recordedById], references: [id], onDelete: SetNull)
+  tenantId          String            @map("tenant_id")
+  tenant            Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
-  @@index([repId])
+  @@unique([tenantId, payeeId, method, reference])
+  @@index([tenantId])
+  @@index([payeeId])
   @@index([payoutDate])
   @@map("payouts")
 }
@@ -857,7 +1158,7 @@ model product_cost_entries {
   id              Int      @id @default(autoincrement())
   product_id      Int
   category        String   @default("purchase")
-  amount          Float
+  amount          Decimal  @db.Decimal(19, 4)
   description     String?
   date            DateTime @default(now())
   created_at      DateTime @default(now())
@@ -865,82 +1166,149 @@ model product_cost_entries {
   referenceNumber String?
   supplier        String?
   products        Product  @relation(fields: [product_id], references: [id], onDelete: Cascade)
+  tenantId        String   @map("tenant_id")
+  tenant          Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
+  @@index([tenantId])
   @@index([product_id])
 }
 
 model InventoryShipment {
-  id                  Int            @id @default(autoincrement())
-  productId           Int            @map("product_id")
-  supplier            String?
-  quantity            Int
-  unitCost            Decimal        @default(0) @map("unit_cost") @db.Decimal(10, 2)
-  shippingCost        Decimal        @default(0) @map("shipping_cost") @db.Decimal(10, 2)
-  customsDuties       Decimal        @default(0) @map("customs_duties") @db.Decimal(10, 2)
-  otherCosts          Decimal        @default(0) @map("other_costs") @db.Decimal(10, 2)
-  totalCost           Decimal        @default(0) @map("total_cost") @db.Decimal(10, 2)
-  status              ShipmentStatus @default(pending)
-  expectedArrivalDate DateTime?      @map("expected_arrival_date")
-  arrivedAt           DateTime?      @map("arrived_at")
-  glJournalEntryId    Int?           @map("gl_journal_entry_id")
-  notes               String?
-  createdById         Int            @map("created_by_id")
-  createdAt           DateTime       @default(now()) @map("created_at")
-  updatedAt           DateTime       @updatedAt @map("updated_at")
+  id                    Int            @id @default(autoincrement())
+  productId             Int            @map("product_id")
+  supplier              String?
+  quantity              Int
+  unitCost              Decimal        @default(0) @map("unit_cost") @db.Decimal(19, 4)
+  shippingCost          Decimal        @default(0) @map("shipping_cost") @db.Decimal(19, 4)
+  customsDuties         Decimal        @default(0) @map("customs_duties") @db.Decimal(19, 4)
+  otherCosts            Decimal        @default(0) @map("other_costs") @db.Decimal(19, 4)
+  totalCost             Decimal        @default(0) @map("total_cost") @db.Decimal(19, 4)
+  status                ShipmentStatus @default(pending)
+  expectedArrivalDate   DateTime?      @map("expected_arrival_date")
+  arrivedAt             DateTime?      @map("arrived_at")
+  glJournalEntryId      Int?           @map("gl_journal_entry_id")
+  notes                 String?
+  createdById           Int            @map("created_by_id")
+  createdAt             DateTime       @default(now()) @map("created_at")
+  updatedAt             DateTime       @updatedAt @map("updated_at")
+  // F-605: the cost columns above are in `currency`; null reads as the store currency.
+  currency              String?        @db.VarChar(3)
+  fxRate                Decimal?       @map("fx_rate") @db.Decimal(19, 8)
+  fxRateSource          FxSource?      @map("fx_rate_source")
+  // F-606 / F-611: set when the shipment is received. landedCostPerUnit = totalCostStore / quantityCounted.
+  totalCostStore        Decimal?       @map("total_cost_store") @db.Decimal(19, 4)
+  landedCostPerUnit     Decimal?       @map("landed_cost_per_unit") @db.Decimal(19, 4)
+  receivedAt            DateTime?      @map("received_at")
+  receivedById          Int?           @map("received_by_id")
+  quantityCounted       Int?           @map("quantity_counted")
+  shortQuantity         Int?           @map("short_quantity")
+  destinationLocationId Int?           @map("destination_location_id")
+  // F-608: supplier claim for the short units.
+  claimStatus           ClaimStatus    @default(none) @map("claim_status")
+  claimAmount           Decimal        @default(0) @map("claim_amount") @db.Decimal(19, 4)
+  claimRecovered        Decimal?       @map("claim_recovered") @db.Decimal(19, 4)
+  claimNote             String?        @map("claim_note")
+  // Entry posted when a claim is settled (DR 1010 / CR 1200 for the amount recovered).
+  claimJournalEntryId   Int?           @map("claim_journal_entry_id")
 
-  product        Product       @relation(fields: [productId], references: [id], onDelete: Cascade)
-  createdBy      User          @relation("ShipmentCreator", fields: [createdById], references: [id])
-  glJournalEntry JournalEntry? @relation(fields: [glJournalEntryId], references: [id])
-  tenantId       String?       @map("tenant_id")
-  tenant         Tenant?       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  product             Product             @relation(fields: [productId], references: [id], onDelete: Cascade)
+  createdBy           User                @relation("ShipmentCreator", fields: [createdById], references: [id])
+  receivedBy          User?               @relation("ShipmentReceiver", fields: [receivedById], references: [id])
+  glJournalEntry      JournalEntry?       @relation(fields: [glJournalEntryId], references: [id])
+  claimJournalEntry   JournalEntry?       @relation("ShipmentClaimEntry", fields: [claimJournalEntryId], references: [id])
+  destinationLocation StockLocation?      @relation("ShipmentDestination", fields: [destinationLocationId], references: [id])
+  inventoryTransfers  InventoryTransfer[]
+  stockCounts         StockCount[]
+  tenantId            String?             @map("tenant_id")
+  tenant              Tenant?             @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@index([productId])
   @@index([status])
   @@index([expectedArrivalDate])
   @@index([tenantId])
+  @@index([receivedById])
+  @@index([destinationLocationId])
+  @@index([claimJournalEntryId])
   @@map("inventory_shipments")
 }
 
+// `arrived` is the old name of `received`. Old rows keep it and old code still reads it until M4-T12 moves to `received`.
 enum ShipmentStatus {
   pending
   arrived
+  received
+}
+
+enum ClaimStatus {
+  none
+  open
+  settled
+  written_off
 }
 
 model AuditLog {
-  id         Int      @id @default(autoincrement())
-  userId     Int?     @map("user_id")
+  id         Int           @id @default(autoincrement())
+  userId     Int?          @map("user_id")
   action     String
   resource   String
-  resourceId String?  @map("resource_id")
+  resourceId String?       @map("resource_id")
   metadata   Json?
-  ipAddress  String?  @map("ip_address")
-  userAgent  String?  @map("user_agent")
-  createdAt  DateTime @default(now()) @map("created_at")
-  user       User?    @relation(fields: [userId], references: [id])
+  ipAddress  String?       @map("ip_address")
+  userAgent  String?       @map("user_agent")
+  createdAt  DateTime      @default(now()) @map("created_at")
+  // M2-T01: who acted (person, agent, system), through which door, in which role, and the row before and after.
+  actorKind  UserKind?     @map("actor_kind")
+  channel    AuditChannel?
+  roleId     Int?          @map("role_id")
+  before     Json?
+  after      Json?
+  // M12: the AiAction this row belongs to (the proposal and the confirmed run).
+  aiActionId String?       @map("ai_action_id")
+  aiAction   AiAction?     @relation(fields: [aiActionId], references: [id], onDelete: SetNull)
+  user       User?         @relation(fields: [userId], references: [id])
+  role       Role?         @relation(fields: [roleId], references: [id], onDelete: SetNull)
+  tenantId   String        @map("tenant_id")
+  tenant     Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
+  @@index([tenantId])
   @@index([userId])
   @@index([action])
   @@index([resource])
   @@index([createdAt])
   @@index([resource, resourceId])
   @@index([userId, createdAt])
+  @@index([tenantId, createdAt])
+  @@index([aiActionId])
   @@map("audit_logs")
 }
 
-model AgentAgingBucket {
-  id                   Int       @id @default(autoincrement())
-  agentId              Int       @unique @map("agent_id")
-  bucket_0_1           Decimal   @default(0) @map("bucket_0_1") @db.Decimal(19, 4)
-  bucket_2_3           Decimal   @default(0) @map("bucket_2_3") @db.Decimal(19, 4)
-  bucket_4_7           Decimal   @default(0) @map("bucket_4_7") @db.Decimal(19, 4)
-  bucket_8_plus        Decimal   @default(0) @map("bucket_8_plus") @db.Decimal(19, 4)
-  totalBalance         Decimal   @default(0) @map("total_balance") @db.Decimal(19, 4)
-  oldestCollectionDate DateTime? @map("oldest_collection_date")
-  updatedAt            DateTime  @updatedAt @map("updated_at")
+/// M12-T01: one AI write that waits for a yes. The stored input is what the confirm re-runs; `staleKey` holds the values the
+/// tool compared at propose time, so a change in between fails the confirm.
+model AiAction {
+  id             String         @id @default(uuid())
+  tenantId       String         @map("tenant_id")
+  tenant         Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  tool           String
+  input          Json
+  preview        Json
+  staleKey       Json           @map("stale_key")
+  status         AiActionStatus @default(proposed)
+  /// The agent user behind the key. The confirm re-runs the tool as this user, on `channel`.
+  proposerId     Int            @map("proposer_id")
+  keyId          String?        @map("key_id")
+  roleId         Int?           @map("role_id")
+  channel        AuditChannel
+  confirmerId    Int?           @map("confirmer_id")
+  confirmChannel AuditChannel?  @map("confirm_channel")
+  reason         String?
+  createdAt      DateTime       @default(now()) @map("created_at")
+  confirmedAt    DateTime?      @map("confirmed_at")
+  /// When it reached done, rejected, expired or failed.
+  finishedAt     DateTime?      @map("finished_at")
+  auditLogs      AuditLog[]
 
-  agent User @relation(fields: [agentId], references: [id], onDelete: Cascade)
-
-  @@map("agent_aging_buckets")
+  @@index([tenantId, status, createdAt])
+  @@map("ai_actions")
 }
 
 model AgentBalance {
@@ -960,38 +1328,44 @@ model AgentBalance {
 
   agent     User    @relation(fields: [agentId], references: [id])
   blockedBy User?   @relation("BlockedBy", fields: [blockedById], references: [id])
-  tenant    Tenant? @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tenant    Tenant? @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@index([tenantId])
   @@map("agent_balances")
 }
 
 model AgentCollection {
-  id              Int              @id @default(autoincrement())
-  orderId         Int              @unique @map("order_id")
-  agentId         Int              @map("agent_id")
-  amount          Decimal          @map("amount") @db.Decimal(19, 4)
-  allocatedAmount Decimal          @default(0) @map("allocated_amount") @db.Decimal(19, 4)
-  status          CollectionStatus @default(draft)
-  collectionDate  DateTime         @map("collection_date")
-  verifiedAt      DateTime?        @map("verified_at")
-  verifiedById    Int?             @map("verified_by_id")
-  approvedAt      DateTime?        @map("approved_at")
-  approvedById    Int?             @map("approved_by_id")
-  notes           String?
-  createdAt       DateTime         @default(now()) @map("created_at")
-  updatedAt       DateTime         @updatedAt @map("updated_at")
+  id               Int              @id @default(autoincrement())
+  orderId          Int              @unique @map("order_id")
+  agentId          Int              @map("agent_id")
+  amount           Decimal          @map("amount") @db.Decimal(19, 4)
+  allocatedAmount  Decimal          @default(0) @map("allocated_amount") @db.Decimal(19, 4)
+  status           CollectionStatus @default(draft)
+  collectionDate   DateTime         @map("collection_date")
+  verifiedAt       DateTime?        @map("verified_at")
+  verifiedById     Int?             @map("verified_by_id")
+  approvedAt       DateTime?        @map("approved_at")
+  approvedById     Int?             @map("approved_by_id")
+  settlementLineId Int?             @map("settlement_line_id")
+  notes            String?
+  createdAt        DateTime         @default(now()) @map("created_at")
+  updatedAt        DateTime         @updatedAt @map("updated_at")
 
-  order    Order @relation(fields: [orderId], references: [id])
-  agent    User  @relation("AgentCollections", fields: [agentId], references: [id])
-  verifier User? @relation("VerifiedCollections", fields: [verifiedById], references: [id])
-  approver User? @relation("ApprovedCollections", fields: [approvedById], references: [id])
+  settlementLine PartnerSettlementLine? @relation(fields: [settlementLineId], references: [id], onDelete: SetNull)
+  order          Order                  @relation(fields: [orderId], references: [id])
+  agent          User                   @relation("AgentCollections", fields: [agentId], references: [id])
+  verifier       User?                  @relation("VerifiedCollections", fields: [verifiedById], references: [id])
+  approver       User?                  @relation("ApprovedCollections", fields: [approvedById], references: [id])
+  tenantId       String                 @map("tenant_id")
+  tenant         Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
+  @@index([tenantId])
   @@index([agentId])
   @@index([status])
   @@index([collectionDate])
   @@index([agentId, status])
   @@index([status, collectionDate])
+  @@index([settlementLineId])
   @@map("agent_collections")
 }
 
@@ -1007,17 +1381,52 @@ model AgentDeposit {
   verifiedById    Int?          @map("verified_by_id")
   notes           String?
   receiptUrl      String?       @map("receipt_url")
+  rejectReason    String?       @map("reject_reason")
+  settlementId    Int?          @map("settlement_id")
+  /// M5-T07: what verifying this deposit matched, FIFO: [{ collectionId, amount }]. Reject reverses exactly these.
+  allocations     Json?
   createdAt       DateTime      @default(now()) @map("created_at")
   updatedAt       DateTime      @updatedAt @map("updated_at")
 
-  agent    User  @relation("AgentDeposits", fields: [agentId], references: [id])
-  verifier User? @relation("VerifiedDeposits", fields: [verifiedById], references: [id])
+  settlement       PartnerSettlement? @relation("DepositSettlement", fields: [settlementId], references: [id], onDelete: SetNull)
+  settlementPayout PartnerSettlement? @relation("SettlementDeposit")
+  agent            User               @relation("AgentDeposits", fields: [agentId], references: [id])
+  verifier         User?              @relation("VerifiedDeposits", fields: [verifiedById], references: [id])
+  tenantId         String             @map("tenant_id")
+  tenant           Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
+  @@index([tenantId])
   @@index([agentId])
   @@index([depositDate])
   @@index([agentId, depositDate])
   @@index([status])
+  @@index([settlementId])
   @@map("agent_deposits")
+}
+
+enum UserKind {
+  person
+  ai_agent
+  company
+  system
+}
+
+/// M12: where an AI change stands. proposed -> confirmed -> done | failed; proposed -> rejected | expired. failed is final.
+enum AiActionStatus {
+  proposed
+  confirmed
+  done
+  rejected
+  expired
+  failed
+}
+
+enum AuditChannel {
+  app
+  chat
+  mcp
+  connector
+  system
 }
 
 enum UserRole {
@@ -1080,10 +1489,164 @@ enum WorkflowActionType {
 
 enum CallOutcome {
   confirmed
-  rescheduled
-  no_answer
-  cancelled
+  not_reachable
+  call_back_later
+  declined
+  wrong_number
   other
+}
+
+enum CustomerRiskLevel {
+  normal
+  high
+}
+
+enum CustomerResponse {
+  yes
+  no
+  change
+  cancel
+}
+
+enum UpsellKind {
+  package
+  addon
+}
+
+enum UpsellStatus {
+  active
+  void
+}
+
+enum DeclineReason {
+  price_too_high
+  prank_or_mistake
+  changed_mind
+  bought_elsewhere
+  wrong_number
+  other
+}
+
+enum FailureReason {
+  not_reachable
+  refused
+  wrong_address
+  rescheduled
+  other
+}
+
+// Who made a status move. Values from PRD F-302 (system actor includes workflows) and file 13 (ai).
+enum ActorKind {
+  user
+  system
+  integration
+  ai
+}
+
+enum CallSource {
+  manual
+  auto_confirm
+  tap_to_call
+}
+
+enum TargetScope {
+  north_star
+  quarter
+  month
+  role
+  person
+  daily
+}
+
+enum FindingType {
+  ledger_gap
+  stock_gap
+  short_pay
+  cash_gap
+  unpaid_term
+  repeat_refuser
+  payment_unmatched
+  ledger_post_failed
+  paystack_unsettled
+  // M5: raised by fee rules, settlement matching, the cash chain and aging.
+  fee_rule_missing
+  unmatched_line
+  charge_variance
+  over_pay
+  excess_deposit
+  negative_cash_held
+  // A verify refused because it would take a partner's cash held below zero (F-912). Not closed by the cash held sync.
+  verify_exceeds_cash_held
+  // M8: a Meta spend day with no FX rate to the tenant currency.
+  fx_missing
+}
+
+enum FindingStatus {
+  open
+  explained
+  closed
+  written_off
+}
+
+enum FeeOutcome {
+  delivered
+  failed
+  returned
+}
+
+enum FeeBasis {
+  flat
+  percent
+}
+
+enum DeliveryFeeSource {
+  rule
+  settlement
+  manual
+}
+
+enum ExpenseSource {
+  manual
+  meta
+  delivery_fee
+  ai
+}
+
+enum ExpensePaidFrom {
+  momo
+  bank
+  cash
+}
+
+enum PayoutKind {
+  rep
+  agent
+}
+
+enum CommissionKind {
+  base
+  upsell
+  reward
+}
+
+enum CommissionStatus {
+  pending
+  earned
+  paid
+  void
+  no_payout
+}
+
+enum SettlementStatus {
+  matched
+  short
+  over
+  unmatched
+}
+
+enum FxSource {
+  auto
+  manual
 }
 
 enum AccountType {
@@ -1122,10 +1685,16 @@ enum JournalSourceType {
   manual
   reversal
   order_return
+  order_failed_delivery
   agent_collection
   inventory_purchase
+  inventory_claim
   period_close
   digital_sale
+  paystack_payout
+  delivery_fee
+  commission_accrual
+  finding_writeoff
 }
 
 enum MessageChannel {
@@ -1146,6 +1715,7 @@ enum MessageStatus {
   read
   failed
   skipped
+  replied
 }
 
 enum TransferType {
@@ -1154,27 +1724,72 @@ enum TransferType {
   agent_transfer
   return_to_warehouse
   adjustment
+  receipt
+  opening
+  order_reversal
+  count_adjustment
 }
 
-model InventoryTransfer {
-  id           Int          @id @default(autoincrement())
-  productId    Int          @map("product_id")
-  quantity     Int
-  transferType TransferType @map("transfer_type")
-  fromAgentId  Int?         @map("from_agent_id")
-  toAgentId    Int?         @map("to_agent_id")
-  orderId      Int?         @map("order_id")
-  notes        String?
-  createdById  Int          @map("created_by_id")
-  createdAt    DateTime     @default(now()) @map("created_at")
-  tenantId     String?      @map("tenant_id")
+enum TransferStatus {
+  in_transit
+  received
+  disputed
+  cancelled
+}
 
-  product   Product @relation(fields: [productId], references: [id])
-  fromAgent User?   @relation("TransferFrom", fields: [fromAgentId], references: [id])
-  toAgent   User?   @relation("TransferTo", fields: [toAgentId], references: [id])
-  order     Order?  @relation(fields: [orderId], references: [id])
-  createdBy User    @relation("TransferCreator", fields: [createdById], references: [id])
-  tenant    Tenant? @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+// Reasons for disputes (F-654), returns and adjustments (F-655), and count adjustments (F-653).
+enum TransferReason {
+  short_in_package
+  damaged
+  not_received
+  failed_deliveries
+  customer_refused
+  agent_stopped_delivering
+  physical_count_correction
+  lost_or_stolen
+  found_extra_stock
+  short_on_arrival
+  other
+}
+
+// One row per stock movement (F-651). fromAgentId and toAgentId are for old rows only; new rows use the location columns.
+model InventoryTransfer {
+  id               Int             @id @default(autoincrement())
+  productId        Int             @map("product_id")
+  quantity         Int
+  transferType     TransferType    @map("transfer_type")
+  fromAgentId      Int?            @map("from_agent_id")
+  toAgentId        Int?            @map("to_agent_id")
+  orderId          Int?            @map("order_id")
+  notes            String?
+  createdById      Int             @map("created_by_id")
+  createdAt        DateTime        @default(now()) @map("created_at")
+  tenantId         String?         @map("tenant_id")
+  fromLocationId   Int?            @map("from_location_id")
+  toLocationId     Int?            @map("to_location_id")
+  shipmentId       Int?            @map("shipment_id")
+  // Old rows are finished moves, so they read as received.
+  status           TransferStatus  @default(received)
+  receivedQuantity Int?            @map("received_quantity")
+  receivedAt       DateTime?       @map("received_at")
+  receivedById     Int?            @map("received_by_id")
+  reason           TransferReason?
+  reversedAt       DateTime?       @map("reversed_at")
+  // Identifies one order line, so one order line takes stock out once. Written by stockService (M4-T07).
+  // The partial unique index on (order_id, product_id, item_key) for active order_fulfillment rows is raw SQL in the migration; Prisma cannot express it.
+  itemKey          String?         @map("item_key")
+
+  product           Product            @relation(fields: [productId], references: [id])
+  fromAgent         User?              @relation("TransferFrom", fields: [fromAgentId], references: [id])
+  toAgent           User?              @relation("TransferTo", fields: [toAgentId], references: [id])
+  order             Order?             @relation(fields: [orderId], references: [id])
+  createdBy         User               @relation("TransferCreator", fields: [createdById], references: [id])
+  receivedBy        User?              @relation("TransferReceiver", fields: [receivedById], references: [id])
+  fromLocation      StockLocation?     @relation("TransferFromLocation", fields: [fromLocationId], references: [id])
+  toLocation        StockLocation?     @relation("TransferToLocation", fields: [toLocationId], references: [id])
+  shipment          InventoryShipment? @relation(fields: [shipmentId], references: [id])
+  appliedCountLines StockCountLine[]
+  tenant            Tenant?            @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@index([productId])
   @@index([fromAgentId])
@@ -1183,6 +1798,11 @@ model InventoryTransfer {
   @@index([createdAt])
   @@index([orderId])
   @@index([tenantId])
+  @@index([fromLocationId])
+  @@index([toLocationId])
+  @@index([shipmentId])
+  @@index([receivedById])
+  @@index([tenantId, status])
   @@map("inventory_transfers")
 }
 
@@ -1203,13 +1823,164 @@ model AgentStock {
   agent    User    @relation("AgentStockHoldings", fields: [agentId], references: [id])
   product  Product @relation(fields: [productId], references: [id])
   tenantId String? @map("tenant_id")
-  tenant   Tenant? @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tenant   Tenant? @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@unique([agentId, productId])
   @@index([agentId])
   @@index([productId])
   @@index([tenantId])
   @@map("agent_stock")
+}
+
+enum StockLocationType {
+  own_store
+  partner_3pl
+  agent
+  in_transit
+}
+
+/// A place that holds stock (F-650). agent and partner_3pl link to one User; in_transit is one system location per tenant.
+/// A partial unique index (one `own_store` per tenant) exists only in migration 20261024140000_m4_one_own_store.
+model StockLocation {
+  id        Int               @id @default(autoincrement())
+  type      StockLocationType
+  name      String
+  userId    Int?              @map("user_id")
+  address   String?
+  isActive  Boolean           @default(true) @map("is_active")
+  createdAt DateTime          @default(now()) @map("created_at")
+  tenantId  String            @map("tenant_id")
+  tenant    Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  user      User?             @relation("StockLocationHolder", fields: [userId], references: [id])
+
+  levels            StockLevel[]
+  counts            StockCount[]
+  transfersFrom     InventoryTransfer[] @relation("TransferFromLocation")
+  transfersTo       InventoryTransfer[] @relation("TransferToLocation")
+  shipmentsReceived InventoryShipment[] @relation("ShipmentDestination")
+
+  @@unique([tenantId, name])
+  @@unique([tenantId, userId])
+  @@index([tenantId])
+  @@index([userId])
+  @@map("stock_locations")
+}
+
+/// On-hand quantity of one product at one location (F-651). May be negative (F-657). Written only by stockService.
+model StockLevel {
+  id         Int           @id @default(autoincrement())
+  locationId Int           @map("location_id")
+  productId  Int           @map("product_id")
+  quantity   Int           @default(0)
+  updatedAt  DateTime      @updatedAt @map("updated_at")
+  tenantId   String        @map("tenant_id")
+  tenant     Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  location   StockLocation @relation(fields: [locationId], references: [id])
+  product    Product       @relation(fields: [productId], references: [id])
+
+  @@unique([locationId, productId])
+  @@index([tenantId])
+  @@index([productId])
+  @@map("stock_levels")
+}
+
+enum StockCountSource {
+  own_count
+  three_pl_dashboard
+  agent_count
+}
+
+/// A count of stock at one location against our records (F-653).
+model StockCount {
+  id          Int                @id @default(autoincrement())
+  locationId  Int                @map("location_id")
+  countDate   DateTime           @map("count_date") @db.Date
+  source      StockCountSource
+  countedById Int                @map("counted_by_id")
+  note        String?
+  /// Set on the one-line count a 3PL-dashboard receive writes: it counts the arrival, not the whole location.
+  shipmentId  Int?               @map("shipment_id")
+  createdAt   DateTime           @default(now()) @map("created_at")
+  tenantId    String             @map("tenant_id")
+  tenant      Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  shipment    InventoryShipment? @relation(fields: [shipmentId], references: [id])
+  location    StockLocation      @relation(fields: [locationId], references: [id])
+  countedBy   User               @relation("StockCountCounter", fields: [countedById], references: [id])
+  lines       StockCountLine[]
+
+  @@index([tenantId])
+  @@index([locationId, countDate])
+  @@index([countedById])
+  @@index([shipmentId])
+  @@map("stock_counts")
+}
+
+/// One product in a count. systemQuantity is frozen at count start; difference = countedQuantity - systemQuantity.
+/// findingId is the stock_gap Finding a gap opens; appliedMovementId is the count_adjustment movement written by "Apply count".
+model StockCountLine {
+  id                Int                @id @default(autoincrement())
+  countId           Int                @map("count_id")
+  productId         Int                @map("product_id")
+  systemQuantity    Int                @map("system_quantity")
+  countedQuantity   Int                @map("counted_quantity")
+  difference        Int
+  findingId         Int?               @map("finding_id")
+  appliedMovementId Int?               @map("applied_movement_id")
+  tenantId          String             @map("tenant_id")
+  tenant            Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  count             StockCount         @relation(fields: [countId], references: [id], onDelete: Cascade)
+  product           Product            @relation(fields: [productId], references: [id])
+  finding           Finding?           @relation(fields: [findingId], references: [id])
+  appliedMovement   InventoryTransfer? @relation(fields: [appliedMovementId], references: [id])
+
+  @@unique([countId, productId])
+  @@index([tenantId])
+  @@index([productId])
+  @@index([findingId])
+  @@index([appliedMovementId])
+  @@map("stock_count_lines")
+}
+
+enum PartnerDataSource {
+  app
+  connector
+  csv
+}
+
+/// Delivery settings of one partner user (F-700). No coverage and no fallback flag (decision O4).
+model DeliveryPartnerProfile {
+  id         Int               @id @default(autoincrement())
+  userId     Int               @unique @map("user_id")
+  daysToPay  Int               @default(0) @map("days_to_pay")
+  isTrial    Boolean           @default(false) @map("is_trial")
+  dataSource PartnerDataSource @default(app) @map("data_source")
+  baseTown   String?           @map("base_town")
+  createdAt  DateTime          @default(now()) @map("created_at")
+  tenantId   String            @map("tenant_id")
+  tenant     Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  user       User              @relation("PartnerProfileUser", fields: [userId], references: [id])
+
+  @@index([tenantId])
+  @@map("delivery_partner_profiles")
+}
+
+/// One failed or rescheduled delivery attempt on an order (F-713).
+model DeliveryAttempt {
+  id            Int            @id @default(autoincrement())
+  orderId       Int            @map("order_id")
+  partnerUserId Int            @map("partner_user_id")
+  attemptedAt   DateTime       @map("attempted_at")
+  reason        FailureReason?
+  note          String?
+  tenantId      String         @map("tenant_id")
+  tenant        Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  order         Order          @relation(fields: [orderId], references: [id])
+  partner       User           @relation("DeliveryAttemptPartner", fields: [partnerUserId], references: [id])
+
+  @@index([tenantId])
+  @@index([orderId])
+  @@index([partnerUserId])
+  @@map("delivery_attempts")
 }
 
 model DownloadToken {
@@ -1222,7 +1993,10 @@ model DownloadToken {
   isRevoked     Boolean  @default(false) @map("is_revoked")
   createdAt     DateTime @default(now()) @map("created_at")
   order         Order    @relation(fields: [orderId], references: [id])
+  tenantId      String   @map("tenant_id")
+  tenant        Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
+  @@index([tenantId])
   @@index([token])
   @@index([orderId])
   @@index([expiresAt])
@@ -1247,12 +2021,28 @@ model MessageLog {
   readAt            DateTime?        @map("read_at")
   createdAt         DateTime         @default(now()) @map("created_at")
   updatedAt         DateTime         @updatedAt @map("updated_at")
+  // arkesel | whatsapp_cloud | resend | smtp
+  provider          String?
+  repliedAt         DateTime?        @map("replied_at")
+  conversationId    Int?             @map("conversation_id")
+  // The outbound message an inbound reply answers
+  inReplyToId       Int?             @map("in_reply_to_id")
+  fallbackOfId      Int?             @map("fallback_of_id")
+  retryOfId         Int?             @map("retry_of_id")
 
-  order    Order?         @relation(fields: [orderId], references: [id])
-  customer Customer?      @relation(fields: [customerId], references: [id])
-  campaign EmailCampaign? @relation(fields: [campaignId], references: [id], onDelete: SetNull)
-  tenantId String?        @map("tenant_id")
-  tenant   Tenant?        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  conversation Conversation?  @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  inReplyTo    MessageLog?    @relation("MessageReply", fields: [inReplyToId], references: [id], onDelete: SetNull)
+  replies      MessageLog[]   @relation("MessageReply")
+  fallbackOf   MessageLog?    @relation("MessageFallback", fields: [fallbackOfId], references: [id], onDelete: SetNull)
+  fallbacks    MessageLog[]   @relation("MessageFallback")
+  retryOf      MessageLog?    @relation("MessageRetry", fields: [retryOfId], references: [id], onDelete: SetNull)
+  retries      MessageLog[]   @relation("MessageRetry")
+  events       MessageEvent[]
+  order        Order?         @relation(fields: [orderId], references: [id])
+  customer     Customer?      @relation(fields: [customerId], references: [id])
+  campaign     EmailCampaign? @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  tenantId     String?        @map("tenant_id")
+  tenant       Tenant?        @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@index([orderId])
   @@index([customerId])
@@ -1260,16 +2050,24 @@ model MessageLog {
   @@index([createdAt])
   @@index([tenantId])
   @@index([campaignId])
+  @@index([conversationId])
+  @@index([inReplyToId])
+  @@index([fallbackOfId])
+  @@index([retryOfId])
   @@map("message_logs")
 }
 
 model SmsTemplate {
   id        Int      @id @default(autoincrement())
-  name      String   @unique
+  name      String
   body      String
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
+  tenantId  String   @map("tenant_id")
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
+  @@unique([tenantId, name])
+  @@index([tenantId])
   @@map("sms_templates")
 }
 
@@ -1311,12 +2109,12 @@ model EmailCampaign {
   subject         String
   body            String
   status          EmailCampaignStatus @default(queued)
-  audienceTotal   Int      @default(0) @map("audience_total")
-  noEmailCount    Int      @default(0) @map("no_email_count")
-  optedOutCount   Int      @default(0) @map("opted_out_count")
-  totalRecipients Int      @default(0) @map("total_recipients")
-  createdAt       DateTime @default(now()) @map("created_at")
-  updatedAt       DateTime @updatedAt @map("updated_at")
+  audienceTotal   Int                 @default(0) @map("audience_total")
+  noEmailCount    Int                 @default(0) @map("no_email_count")
+  optedOutCount   Int                 @default(0) @map("opted_out_count")
+  totalRecipients Int                 @default(0) @map("total_recipients")
+  createdAt       DateTime            @default(now()) @map("created_at")
+  updatedAt       DateTime            @updatedAt @map("updated_at")
 
   tenantId String? @map("tenant_id")
   tenant   Tenant? @relation(fields: [tenantId], references: [id], onDelete: Cascade)
@@ -1338,7 +2136,890 @@ model McpApiKey {
   expiresAt  DateTime? @map("expires_at")
   revokedAt  DateTime? @map("revoked_at")
   lastUsedAt DateTime? @map("last_used_at")
+  // Nullable only for keys made before every key had a user and a role; the API and validateKey require both.
+  userId     Int?      @map("user_id")
+  roleId     Int?      @map("role_id")
+  user       User?     @relation("McpApiKeyUser", fields: [userId], references: [id], onDelete: SetNull)
+  role       Role?     @relation(fields: [roleId], references: [id], onDelete: NoAction)
 
   @@index([tenantId])
   @@map("mcp_api_keys")
+}
+
+// M0-T09: rows the tenant backfill could not place by parent. They were given to the owner tenant.
+model M0TenantBackfillOrphan {
+  id               Int      @id @default(autoincrement())
+  tableName        String   @map("table_name")
+  rowId            String   @map("row_id")
+  assignedTenantId String   @map("assigned_tenant_id")
+  reason           String
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  @@map("m0_tenant_backfill_orphans")
+}
+
+/// Minimal shape from M1; extended in M5/M6. One table for the North Star, quarters, months, roles, people and daily targets (F-1100).
+model Target {
+  id          Int         @id @default(autoincrement())
+  scope       TargetScope
+  metric      String
+  unit        String
+  periodStart DateTime    @map("period_start") @db.Date
+  periodEnd   DateTime    @map("period_end") @db.Date
+  value       Decimal     @db.Decimal(19, 4)
+  parentId    Int?        @map("parent_id")
+  roleId      Int?        @map("role_id")
+  userId      Int?        @map("user_id")
+  closedAt    DateTime?   @map("closed_at")
+  /// M6 (F-1113): auto or manual (planned AOV).
+  source      String      @default("auto")
+  createdAt   DateTime    @default(now()) @map("created_at")
+  updatedAt   DateTime    @updatedAt @map("updated_at")
+  parent      Target?     @relation("TargetHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
+  children    Target[]    @relation("TargetHierarchy")
+  role        Role?       @relation(fields: [roleId], references: [id], onDelete: SetNull)
+  user        User?       @relation("TargetUser", fields: [userId], references: [id], onDelete: SetNull)
+  tenantId    String      @map("tenant_id")
+  tenant      Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([tenantId])
+  @@index([tenantId, scope, periodStart])
+  @@index([roleId])
+  @@index([userId])
+  @@map("targets")
+}
+
+/// Minimal shape from M1, extended in M5. Money or stock gaps found by the nightly jobs (F-905).
+/// subjectId is text because subjects are not all integer rows (a ledger gap is a day, a cash gap a partner).
+model Finding {
+  id              Int              @id @default(autoincrement())
+  type            FindingType
+  status          FindingStatus    @default(open)
+  subjectType     String           @map("subject_type")
+  subjectId       String           @map("subject_id")
+  amount          Decimal?         @db.Decimal(19, 4)
+  note            String?
+  // M5: who works the Finding, why it was closed, and when (F-909).
+  assigneeId      Int?             @map("assignee_id")
+  resolvedById    Int?             @map("resolved_by_id")
+  resolvedAt      DateTime?        @map("resolved_at")
+  explanation     String?
+  createdAt       DateTime         @default(now()) @map("created_at")
+  tenantId        String           @map("tenant_id")
+  tenant          Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  assignee        User?            @relation("FindingAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  resolvedBy      User?            @relation("FindingResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
+  stockCountLines StockCountLine[]
+
+  @@index([tenantId])
+  @@index([tenantId, assigneeId, status])
+  @@index([tenantId, type, status])
+  @@index([tenantId, type, subjectType, subjectId])
+  @@map("findings")
+}
+
+/// Minimal shape from M1, extended in M5. Fee a delivery partner keeps per outcome (F-935, F-936). No rule means fee 0.
+/// basis flat: amount is money. basis percent: amount is a percent of the order total (0 to 100). validFrom starts the rule; the latest validFrom on or before the outcome date applies.
+model FeeRule {
+  id            Int        @id @default(autoincrement())
+  partnerUserId Int        @map("partner_user_id")
+  outcome       FeeOutcome
+  basis         FeeBasis   @default(flat)
+  amount        Decimal    @db.Decimal(19, 4)
+  validFrom     DateTime   @map("valid_from") @db.Date
+  createdById   Int?       @map("created_by_id")
+  createdAt     DateTime   @default(now()) @map("created_at")
+  updatedAt     DateTime   @updatedAt @map("updated_at")
+  partner       User       @relation("FeeRulePartner", fields: [partnerUserId], references: [id], onDelete: Cascade)
+  createdBy     User?      @relation("FeeRuleCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  tenantId      String     @map("tenant_id")
+  tenant        Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([tenantId, partnerUserId, outcome, validFrom])
+  @@index([tenantId])
+  @@map("fee_rules")
+}
+
+/// Minimal shape from M1; extended in M5/M6. Per-day FX rate history (F-1232).
+/// source is in the unique key so a manual override and the automatic rate of the same day both stay stored (manual wins on lookup; "use today's rate" ends the override).
+model FxRate {
+  id           Int      @id @default(autoincrement())
+  fromCurrency String   @map("from_currency") @db.VarChar(3)
+  toCurrency   String   @map("to_currency") @db.VarChar(3)
+  rate         Decimal  @db.Decimal(19, 8)
+  date         DateTime @db.Date
+  source       FxSource
+  createdById  Int?     @map("created_by_id")
+  createdAt    DateTime @default(now()) @map("created_at")
+  createdBy    User?    @relation("FxRateCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  tenantId     String   @map("tenant_id")
+  tenant       Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([tenantId, fromCurrency, toCurrency, date, source])
+  @@index([tenantId])
+  @@map("fx_rates")
+}
+
+/// M2-T01: minimal shape, extended in M6 (F-1150).
+model Role {
+  id                Int               @id @default(autoincrement())
+  tenantId          String            @map("tenant_id")
+  tenant            Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  name              String
+  area              String?
+  contract          Json?
+  tools             Json?
+  kpis              Json?
+  /// M6 (F-1154): fine permission grid; the 16 tool switches stay in `tools`.
+  permissions       Json?
+  /// M12 (OV4): switch keys (ROLE_TOOLS) of the write tools this role runs with no confirm. Never money or destructive tools.
+  confirmFreeTools  String[]          @default([]) @map("confirm_free_tools")
+  /// M6 (F-1150): metric the role target measures.
+  targetMetric      String?           @map("target_metric")
+  /// M6 (F-1155): legacy UserRole this role came from (base preset); NULL on custom roles.
+  presetRole        UserRole?         @map("preset_role")
+  isSystem          Boolean           @default(false) @map("is_system")
+  createdAt         DateTime          @default(now()) @map("created_at")
+  updatedAt         DateTime          @updatedAt @map("updated_at")
+  assignments       RoleAssignment[]
+  mcpApiKeys        McpApiKey[]
+  auditLogs         AuditLog[]
+  rewardTiers       RewardTier[]
+  targets           Target[]
+  commissionEntries CommissionEntry[] @relation("CommissionEntryRole")
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+  @@map("roles")
+}
+
+model RoleAssignment {
+  id        Int       @id @default(autoincrement())
+  tenantId  String    @map("tenant_id")
+  tenant    Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  roleId    Int       @map("role_id")
+  role      Role      @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  holderId  Int       @map("holder_id")
+  holder    User      @relation("RoleAssignmentHolder", fields: [holderId], references: [id], onDelete: Cascade)
+  fromDate  DateTime  @map("from_date") @db.Date
+  toDate    DateTime? @map("to_date") @db.Date
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  @@index([tenantId])
+  @@index([roleId])
+  // M6: roles a person holds now, read on every request.
+  @@index([holderId, toDate])
+  @@map("role_assignments")
+}
+
+/// M6 (F-1231): cash reward tier of a role; threshold is percent of target (100 or 120).
+model RewardTier {
+  id        Int      @id @default(autoincrement())
+  tenantId  String   @map("tenant_id")
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  roleId    Int      @map("role_id")
+  role      Role     @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  threshold Int
+  amount    Decimal  @db.Decimal(19, 4)
+  dayOff    Boolean  @default(false) @map("day_off")
+  payout    Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@unique([tenantId, roleId, threshold])
+  @@map("reward_tiers")
+}
+
+/// M6 (F-1109): result badge awarded at month close; period is "2026-10".
+model BadgeAward {
+  id        Int      @id @default(autoincrement())
+  tenantId  String   @map("tenant_id")
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  userId    Int      @map("user_id")
+  user      User     @relation("BadgeAwardUser", fields: [userId], references: [id], onDelete: Cascade)
+  key       String
+  period    String   @db.VarChar(7)
+  awardedAt DateTime @default(now()) @map("awarded_at")
+
+  @@unique([tenantId, userId, key, period])
+  @@index([tenantId, period])
+  @@index([userId])
+  @@map("badge_awards")
+}
+
+/// M6 (F-513): round-robin cursor per (tenant, scope, preset role); the database fallback behind Redis.
+model AssignmentCursor {
+  id        Int      @id @default(autoincrement())
+  tenantId  String   @map("tenant_id")
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  scope     String
+  role      UserRole
+  position  Int      @default(0)
+  state     Json?
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@unique([tenantId, scope, role])
+  @@map("assignment_cursors")
+}
+
+// One row per login (F-1224). tokenHash is the hash of the refresh token; the raw token is never stored.
+model UserSession {
+  id          Int      @id @default(autoincrement())
+  tenantId    String   @map("tenant_id")
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  userId      Int      @map("user_id")
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash   String   @map("token_hash")
+  deviceLabel String?  @map("device_label")
+  ip          String?
+  lastSeenAt  DateTime @default(now()) @map("last_seen_at")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@unique([tokenHash])
+  @@index([tenantId])
+  @@index([userId])
+  @@map("user_sessions")
+}
+
+// One payment-provider account per tenant and provider (F-400). The secret key is stored
+// encrypted (enc:v1:) and masked on read.
+model PaymentConnection {
+  id                  Int               @id @default(autoincrement())
+  tenantId            String            @map("tenant_id")
+  tenant              Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  provider            String
+  mode                String            @default("test")
+  publicKey           String?           @map("public_key")
+  secretKey           String?           @map("secret_key")
+  isEnabled           Boolean           @default(true) @map("is_enabled")
+  supportedCurrencies String[]          @default([]) @map("supported_currencies")
+  lastCheckedAt       DateTime?         @map("last_checked_at")
+  createdAt           DateTime          @default(now()) @map("created_at")
+  updatedAt           DateTime          @updatedAt @map("updated_at")
+  pendingCheckouts    PendingCheckout[]
+
+  @@unique([tenantId, provider])
+  @@index([tenantId])
+  @@map("payment_connections")
+}
+
+/// One payout a delivery partner (3PL or agent) sent, recorded by an outside agent or by hand (F-906, F-908).
+/// Generic: no partner-specific fields. Idempotent on (tenantId, partnerId, reference).
+model PartnerSettlement {
+  id              Int                     @id @default(autoincrement())
+  partnerId       Int                     @map("partner_id")
+  payoutDate      DateTime                @map("payout_date")
+  payoutAmount    Decimal                 @map("payout_amount") @db.Decimal(19, 4)
+  currency        String?                 @db.VarChar(3)
+  reference       String
+  expectedNet     Decimal                 @default(0) @map("expected_net") @db.Decimal(19, 4)
+  shortAmount     Decimal                 @default(0) @map("short_amount") @db.Decimal(19, 4)
+  unappliedAmount Decimal                 @default(0) @map("unapplied_amount") @db.Decimal(19, 4)
+  status          SettlementStatus
+  needsReview     Boolean                 @default(false) @map("needs_review")
+  isManual        Boolean                 @default(false) @map("is_manual")
+  depositId       Int?                    @unique @map("deposit_id")
+  recordedById    Int?                    @map("recorded_by_id")
+  notes           String?
+  payload         Json?
+  createdAt       DateTime                @default(now()) @map("created_at")
+  partner         User                    @relation("SettlementPartner", fields: [partnerId], references: [id])
+  deposit         AgentDeposit?           @relation("SettlementDeposit", fields: [depositId], references: [id], onDelete: SetNull)
+  deposits        AgentDeposit[]          @relation("DepositSettlement")
+  lines           PartnerSettlementLine[]
+  tenantId        String                  @map("tenant_id")
+  tenant          Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([tenantId, partnerId, reference])
+  @@index([tenantId])
+  @@index([tenantId, partnerId, payoutDate])
+  @@map("partner_settlements")
+}
+
+/// One row of a partner payout list. orderId is null until the line matches an order.
+model PartnerSettlementLine {
+  id               Int               @id @default(autoincrement())
+  settlementId     Int               @map("settlement_id")
+  orderId          Int?              @map("order_id")
+  externalOrderRef String            @map("external_order_ref")
+  expAmount        Decimal           @map("exp_amount") @db.Decimal(19, 4)
+  charge           Decimal           @default(0) @db.Decimal(19, 4)
+  outcome          FeeOutcome?
+  matched          Boolean           @default(false)
+  matchedBy        String?           @map("matched_by")
+  note             String?
+  settlement       PartnerSettlement @relation(fields: [settlementId], references: [id], onDelete: Cascade)
+  order            Order?            @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  collections      AgentCollection[]
+  tenantId         String            @map("tenant_id")
+  tenant           Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([tenantId])
+  @@index([settlementId])
+  @@index([orderId])
+  @@map("partner_settlement_lines")
+}
+
+/// Pay ledger for call reps and delivery-agent rewards (F-769, F-914). No delivery fee entry exists: partners keep the fee from cash (F4).
+/// journalEntryId is the 2020 accrual posted for the entry; postedAt guards against posting twice.
+model CommissionEntry {
+  id             Int              @id @default(autoincrement())
+  orderId        Int?             @map("order_id")
+  userId         Int              @map("user_id")
+  kind           CommissionKind
+  status         CommissionStatus @default(pending)
+  amount         Decimal          @db.Decimal(19, 4)
+  earnedAt       DateTime?        @map("earned_at")
+  payoutId       Int?             @map("payout_id")
+  journalEntryId Int?             @map("journal_entry_id")
+  note           String?
+  /// M6 (F-916): month and role of a month-close reward; NULL on base and upsell entries.
+  period         String?          @db.VarChar(7)
+  roleId         Int?             @map("role_id")
+  createdAt      DateTime         @default(now()) @map("created_at")
+  updatedAt      DateTime         @updatedAt @map("updated_at")
+  order          Order?           @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  role           Role?            @relation("CommissionEntryRole", fields: [roleId], references: [id], onDelete: SetNull)
+  user           User             @relation("CommissionEntryUser", fields: [userId], references: [id])
+  payout         Payout?          @relation(fields: [payoutId], references: [id], onDelete: SetNull)
+  tenantId       String           @map("tenant_id")
+  tenant         Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  // M6: one reward per person, role and month (NULLs never collide, so base and upsell rows are unaffected).
+  @@unique([tenantId, userId, kind, period, roleId])
+  @@index([roleId])
+  @@index([tenantId])
+  @@index([tenantId, userId, status, earnedAt])
+  @@index([tenantId, kind, period])
+  @@index([orderId])
+  @@index([payoutId])
+  @@map("commission_entries")
+}
+
+model UpsellLine {
+  id         Int          @id @default(autoincrement())
+  orderId    Int          @map("order_id")
+  repId      Int          @map("rep_id")
+  kind       UpsellKind
+  sourceId   Int?         @map("source_id")
+  extraValue Decimal      @map("extra_value") @db.Decimal(19, 4)
+  status     UpsellStatus @default(active)
+  createdAt  DateTime     @default(now()) @map("created_at")
+  updatedAt  DateTime     @updatedAt @map("updated_at")
+  order      Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  rep        User         @relation("UpsellLineRep", fields: [repId], references: [id])
+  tenantId   String       @map("tenant_id")
+  tenant     Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([tenantId])
+  @@index([orderId])
+  @@index([repId])
+  @@map("upsell_lines")
+}
+
+model ConfirmToken {
+  id        Int       @id @default(autoincrement())
+  orderId   Int       @map("order_id")
+  token     String    @unique
+  channel   String
+  expiresAt DateTime  @map("expires_at")
+  usedAt    DateTime? @map("used_at")
+  response  String?
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+  order     Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  tenantId  String    @map("tenant_id")
+  tenant    Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([tenantId])
+  @@index([orderId])
+  @@index([token])
+  @@map("confirm_tokens")
+}
+
+enum MetaConnectionStatus {
+  connected
+  disconnected
+}
+
+enum MetaSpendSource {
+  api
+}
+
+enum MetaMappingKind {
+  prefix
+  campaign
+}
+
+/// M8: one row per connected Meta ad account. accessToken holds ciphertext only (`enc:v1:`).
+model MetaAdAccount {
+  id                    Int                   @id @default(autoincrement())
+  accountId             String                @map("account_id")
+  name                  String
+  currency              String                @db.VarChar(3)
+  timezone              String
+  enabled               Boolean               @default(true)
+  status                MetaConnectionStatus  @default(connected)
+  statusReason          String?               @map("status_reason")
+  accessToken           String                @map("access_token")
+  tokenType             String?               @map("token_type")
+  tokenExpiresAt        DateTime?             @map("token_expires_at")
+  scopes                String[]              @default([])
+  connectedById         Int?                  @map("connected_by_id")
+  lastPulledAt          DateTime?             @map("last_pulled_at")
+  lastPullError         String?               @map("last_pull_error")
+  failedPullCount       Int                   @default(0) @map("failed_pull_count")
+  // M8b: Meta custom conversion IDs for OrderConfirmed / OrderDelivered.
+  confirmedConversionId String?               @map("confirmed_conversion_id")
+  deliveredConversionId String?               @map("delivered_conversion_id")
+  createdAt             DateTime              @default(now()) @map("created_at")
+  updatedAt             DateTime              @updatedAt @map("updated_at")
+  tenantId              String                @map("tenant_id")
+  tenant                Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  connectedBy           User?                 @relation("MetaAdAccountConnector", fields: [connectedById], references: [id], onDelete: SetNull)
+  spendDays             MetaSpendDay[]
+  adSpendDays           MetaAdSpendDay[]
+  mappings              MetaCampaignMapping[]
+  expenses              Expense[]
+
+  @@unique([tenantId, accountId])
+  @@index([tenantId])
+  @@map("meta_ad_accounts")
+}
+
+/// M8: campaign-level spend, one row per (account, campaign, date).
+model MetaSpendDay {
+  id               Int             @id @default(autoincrement())
+  adAccountId      Int             @map("ad_account_id")
+  campaignId       String          @map("campaign_id")
+  campaignName     String          @map("campaign_name")
+  campaignStatus   String?         @map("campaign_status")
+  date             DateTime        @db.Date
+  currency         String          @db.VarChar(3)
+  spend            Decimal         @db.Decimal(19, 4)
+  impressions      Int             @default(0)
+  linkClicks       Int             @default(0) @map("link_clicks")
+  landingPageViews Int             @default(0) @map("landing_page_views")
+  checkoutsStarted Int             @default(0) @map("checkouts_started")
+  purchases        Int             @default(0)
+  pulledAt         DateTime        @map("pulled_at")
+  source           MetaSpendSource @default(api)
+  tenantId         String          @map("tenant_id")
+  tenant           Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  adAccount        MetaAdAccount   @relation(fields: [adAccountId], references: [id], onDelete: Cascade)
+
+  @@unique([adAccountId, campaignId, date])
+  @@index([tenantId])
+  @@index([tenantId, date])
+  @@map("meta_spend_days")
+}
+
+/// M8: maps Meta campaigns to a product, by name prefix or by one picked campaign.
+model MetaCampaignMapping {
+  id          Int             @id @default(autoincrement())
+  kind        MetaMappingKind
+  prefix      String?
+  adAccountId Int?            @map("ad_account_id")
+  campaignId  String?         @map("campaign_id")
+  productId   Int             @map("product_id")
+  createdById Int?            @map("created_by_id")
+  createdAt   DateTime        @default(now()) @map("created_at")
+  updatedAt   DateTime        @updatedAt @map("updated_at")
+  tenantId    String          @map("tenant_id")
+  tenant      Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  adAccount   MetaAdAccount?  @relation(fields: [adAccountId], references: [id], onDelete: Cascade)
+  product     Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  createdBy   User?           @relation("MetaMappingCreator", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@unique([tenantId, kind, prefix])
+  @@unique([tenantId, adAccountId, campaignId])
+  @@index([tenantId])
+  @@map("meta_campaign_mappings")
+}
+
+// ---------------------------------------------------------------------------
+// M9: inbox and messages
+// ---------------------------------------------------------------------------
+
+enum ConversationStatus {
+  open
+  done
+}
+
+enum OptOutReason {
+  stop_reply
+  unsubscribe_link
+  staff
+  import
+  resubscribe
+}
+
+enum NotificationKind {
+  alert
+  reply
+  mention
+  reminder
+  note
+  system
+}
+
+enum ReminderStatus {
+  pending
+  sent
+  cancelled
+}
+
+enum WorkflowRunMode {
+  live
+  test
+}
+
+enum ConnectionEventLevel {
+  info
+  warning
+  error
+}
+
+/// One status change for one message. Provider callbacks upsert on (messageLogId, status).
+model MessageEvent {
+  id             Int           @id @default(autoincrement())
+  messageLogId   Int           @map("message_log_id")
+  status         MessageStatus
+  providerStatus String?       @map("provider_status")
+  failureReason  String?       @map("failure_reason")
+  payload        Json?
+  occurredAt     DateTime      @map("occurred_at")
+  createdAt      DateTime      @default(now()) @map("created_at")
+  tenantId       String        @map("tenant_id")
+  tenant         Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  messageLog     MessageLog    @relation(fields: [messageLogId], references: [id], onDelete: Cascade)
+
+  @@unique([messageLogId, status])
+  @@index([tenantId])
+  @@index([tenantId, occurredAt])
+  @@map("message_events")
+}
+
+/// Holding table for status events that arrive before the send call returns.
+/// SYSTEM model: it has no tenantId and is NOT in TENANT_SCOPED_MODELS on purpose.
+/// The Arkesel and WhatsApp callbacks can arrive with no tenant, only a provider
+/// message id; the tenant is known once the matching MessageLog is found.
+model PendingMessageEvent {
+  id                Int           @id @default(autoincrement())
+  provider          String
+  providerMessageId String        @map("provider_message_id")
+  status            MessageStatus
+  payload           Json?
+  receivedAt        DateTime      @default(now()) @map("received_at")
+  expiresAt         DateTime      @map("expires_at")
+
+  @@index([providerMessageId])
+  @@index([expiresAt])
+  @@map("pending_message_events")
+}
+
+model Conversation {
+  id            Int                @id @default(autoincrement())
+  channel       MessageChannel
+  // E.164 as stored on Customer
+  phone         String
+  customerId    Int?               @map("customer_id")
+  assignedToId  Int?               @map("assigned_to_id")
+  status        ConversationStatus @default(open)
+  unanswered    Boolean            @default(false)
+  lastMessageAt DateTime           @map("last_message_at")
+  // Start of the 24 hour WhatsApp window
+  lastInboundAt DateTime?          @map("last_inbound_at")
+  createdAt     DateTime           @default(now()) @map("created_at")
+  updatedAt     DateTime           @updatedAt @map("updated_at")
+  tenantId      String             @map("tenant_id")
+  tenant        Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  customer      Customer?          @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  assignedTo    User?              @relation("ConversationAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  messages      MessageLog[]
+
+  @@unique([tenantId, channel, phone])
+  @@index([tenantId])
+  @@index([tenantId, status, lastMessageAt])
+  @@index([assignedToId])
+  @@index([customerId])
+  @@map("conversations")
+}
+
+/// One template list for all channels. SmsTemplate and EmailTemplate stay until T09 moves their rows.
+model MessageTemplate {
+  id               Int            @id @default(autoincrement())
+  channel          MessageChannel
+  name             String
+  // for example auto_confirm
+  purpose          String?
+  // email only
+  subject          String?
+  body             String
+  variables        String[]       @default([])
+  language         String?
+  category         String?
+  quickReplies     Json?          @map("quick_replies")
+  // The Meta components (header, body, footer, buttons) as the sync read them
+  components       Json?
+  metaTemplateName String?        @map("meta_template_name")
+  // APPROVED | PENDING | REJECTED | PAUSED
+  metaStatus       String?        @map("meta_status")
+  metaRejectReason String?        @map("meta_reject_reason")
+  // sms_templates | email_templates | notification_templates
+  legacySource     String?        @map("legacy_source")
+  legacyId         Int?           @map("legacy_id")
+  createdAt        DateTime       @default(now()) @map("created_at")
+  updatedAt        DateTime       @updatedAt @map("updated_at")
+  tenantId         String         @map("tenant_id")
+  tenant           Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([tenantId, channel, name])
+  @@index([tenantId])
+  @@map("message_templates")
+}
+
+model OptOutEvent {
+  id         Int            @id @default(autoincrement())
+  customerId Int?           @map("customer_id")
+  phone      String?
+  email      String?
+  channel    MessageChannel
+  optedOut   Boolean        @map("opted_out")
+  reason     OptOutReason
+  actorId    Int?           @map("actor_id")
+  note       String?
+  createdAt  DateTime       @default(now()) @map("created_at")
+  tenantId   String         @map("tenant_id")
+  tenant     Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  customer   Customer?      @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  actor      User?          @relation("OptOutEventActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId])
+  @@index([tenantId, phone])
+  @@index([customerId])
+  @@map("opt_out_events")
+}
+
+model Reminder {
+  id           Int            @id @default(autoincrement())
+  createdById  Int            @map("created_by_id")
+  assignedToId Int            @map("assigned_to_id")
+  subjectType  String?        @map("subject_type")
+  subjectId    Int?           @map("subject_id")
+  note         String         @db.VarChar(1000)
+  dueAt        DateTime       @map("due_at")
+  status       ReminderStatus @default(pending)
+  sentAt       DateTime?      @map("sent_at")
+  createdAt    DateTime       @default(now()) @map("created_at")
+  updatedAt    DateTime       @updatedAt @map("updated_at")
+  tenantId     String         @map("tenant_id")
+  tenant       Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  createdBy    User           @relation("ReminderCreator", fields: [createdById], references: [id])
+  assignedTo   User           @relation("ReminderAssignee", fields: [assignedToId], references: [id])
+
+  @@index([tenantId])
+  @@index([status, dueAt])
+  @@index([assignedToId, status])
+  @@map("reminders")
+}
+
+model Thread {
+  id          Int          @id @default(autoincrement())
+  subjectType String       @map("subject_type")
+  subjectId   Int          @map("subject_id")
+  archivedAt  DateTime?    @map("archived_at")
+  createdAt   DateTime     @default(now()) @map("created_at")
+  tenantId    String       @map("tenant_id")
+  tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  comments    Comment[]
+  reads       ThreadRead[]
+
+  @@unique([tenantId, subjectType, subjectId])
+  @@index([tenantId])
+  @@map("threads")
+}
+
+model Comment {
+  id         Int       @id @default(autoincrement())
+  threadId   Int       @map("thread_id")
+  authorId   Int       @map("author_id")
+  parentId   Int?      @map("parent_id")
+  body       String    @db.VarChar(4000)
+  mentionIds Int[]     @default([]) @map("mention_ids")
+  editedAt   DateTime? @map("edited_at")
+  deletedAt  DateTime? @map("deleted_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  tenantId   String    @map("tenant_id")
+  tenant     Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  thread     Thread    @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  author     User      @relation("CommentAuthor", fields: [authorId], references: [id])
+  parent     Comment?  @relation("CommentReply", fields: [parentId], references: [id], onDelete: SetNull)
+  replies    Comment[] @relation("CommentReply")
+
+  @@index([tenantId])
+  @@index([threadId, createdAt])
+  @@index([parentId])
+  @@map("comments")
+}
+
+model ThreadRead {
+  id         Int      @id @default(autoincrement())
+  threadId   Int      @map("thread_id")
+  userId     Int      @map("user_id")
+  lastReadAt DateTime @map("last_read_at")
+  tenantId   String   @map("tenant_id")
+  tenant     Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  thread     Thread   @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  user       User     @relation("ThreadReadUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([threadId, userId])
+  @@index([tenantId])
+  @@index([userId])
+  @@map("thread_reads")
+}
+
+model NotificationPreference {
+  id        Int      @id @default(autoincrement())
+  userId    Int      @map("user_id")
+  event     String
+  inApp     Boolean  @default(true) @map("in_app")
+  email     Boolean  @default(false)
+  sms       Boolean  @default(false)
+  whatsapp  Boolean  @default(false)
+  updatedAt DateTime @updatedAt @map("updated_at")
+  tenantId  String   @map("tenant_id")
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  user      User     @relation("NotificationPreferenceUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, event])
+  @@index([tenantId])
+  @@map("notification_preferences")
+}
+
+model RoleNotificationDefault {
+  id        Int      @id @default(autoincrement())
+  role      UserRole
+  event     String
+  inApp     Boolean  @default(true) @map("in_app")
+  email     Boolean  @default(false)
+  sms       Boolean  @default(false)
+  whatsapp  Boolean  @default(false)
+  updatedAt DateTime @updatedAt @map("updated_at")
+  tenantId  String   @map("tenant_id")
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([tenantId, role, event])
+  @@index([tenantId])
+  @@map("role_notification_defaults")
+}
+
+/// Workflow trigger events kept when the queue is down.
+model WorkflowTriggerOutbox {
+  id          Int       @id @default(autoincrement())
+  event       String
+  payload     Json
+  attempts    Int       @default(0)
+  lastError   String?   @map("last_error")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  processedAt DateTime? @map("processed_at")
+  tenantId    String    @map("tenant_id")
+  tenant      Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([tenantId])
+  @@index([processedAt, createdAt])
+  @@map("workflow_trigger_outbox")
+}
+
+model ConnectionEvent {
+  id         Int                  @id @default(autoincrement())
+  // sms | whatsapp | email | paystack | meta | checkout | webhook | csv
+  connection String
+  level      ConnectionEventLevel
+  message    String
+  details    Json?
+  createdAt  DateTime             @default(now()) @map("created_at")
+  tenantId   String               @map("tenant_id")
+  tenant     Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([tenantId])
+  @@index([tenantId, createdAt])
+  @@index([tenantId, connection, level])
+  @@map("connection_events")
+}
+
+enum AttributionQuality {
+  full
+  phone_only
+  none
+}
+
+enum MetaCapiEventName {
+  OrderConfirmed
+  OrderDelivered
+}
+
+enum MetaCapiEventStatus {
+  pending
+  sent
+  failed
+  skipped_too_old
+  skipped_no_config
+  skipped_deleted
+}
+
+/// M8b: outbox of OrderConfirmed / OrderDelivered events for Meta CAPI. eventId = order-<id>-<eventName>.
+model MetaCapiEvent {
+  id            Int                 @id @default(autoincrement())
+  orderId       Int                 @map("order_id")
+  eventName     MetaCapiEventName   @map("event_name")
+  eventId       String              @unique @map("event_id")
+  eventTime     DateTime            @map("event_time")
+  status        MetaCapiEventStatus @default(pending)
+  attempts      Int                 @default(0)
+  nextAttemptAt DateTime?           @map("next_attempt_at")
+  lastError     String?             @map("last_error")
+  fbtraceId     String?             @map("fbtrace_id")
+  sentAt        DateTime?           @map("sent_at")
+  createdAt     DateTime            @default(now()) @map("created_at")
+  updatedAt     DateTime            @updatedAt @map("updated_at")
+  tenantId      String              @map("tenant_id")
+  tenant        Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  order         Order               @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([status, eventTime])
+  @@index([tenantId])
+  @@index([orderId])
+  @@map("meta_capi_events")
+}
+
+/// M8b: ad-level daily spend, one row per (account, ad, date).
+model MetaAdSpendDay {
+  id            Int           @id @default(autoincrement())
+  adAccountId   Int           @map("ad_account_id")
+  campaignId    String        @map("campaign_id")
+  campaignName  String        @map("campaign_name")
+  adsetId       String        @map("adset_id")
+  adsetName     String        @map("adset_name")
+  adId          String        @map("ad_id")
+  adName        String        @map("ad_name")
+  adStatus      String?       @map("ad_status")
+  date          DateTime      @db.Date
+  currency      String        @db.VarChar(3)
+  spend         Decimal       @db.Decimal(19, 4)
+  impressions   Int           @default(0)
+  linkClicks    Int           @default(0) @map("link_clicks")
+  purchases     Int           @default(0)
+  metaConfirmed Int           @default(0) @map("meta_confirmed")
+  metaDelivered Int           @default(0) @map("meta_delivered")
+  pulledAt      DateTime      @map("pulled_at")
+  tenantId      String        @map("tenant_id")
+  tenant        Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  adAccount     MetaAdAccount @relation(fields: [adAccountId], references: [id], onDelete: Cascade)
+
+  @@unique([adAccountId, adId, date])
+  @@index([tenantId, date])
+  @@index([tenantId, campaignId])
+  @@index([tenantId, adId])
+  @@map("meta_ad_spend_days")
 }

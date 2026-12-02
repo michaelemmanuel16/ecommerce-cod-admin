@@ -1,3 +1,4 @@
+import * as Money from '../../utils/money';
 import { describe, it, expect, beforeEach, jest } from '@jest/globals';
 
 // Mock server module to prevent it from starting
@@ -17,8 +18,25 @@ jest.mock('../../queues/workflowQueue', () => ({
   },
 }));
 
+// The state machine has its own tests (orderStateMachine.test.ts, integration/orderStateMachine.test.ts):
+// here orderService is checked to hand the move to it with the right actor and options.
+jest.mock('../../services/orderStateMachine', () => ({
+  ...(jest.requireActual('../../services/orderStateMachine') as object),
+  transitionOrder: jest.fn(),
+}));
+
+// Automock the KPI functions; revenueScope is a pure mapping the callers use as is.
+jest.mock('../../services/kpi/revenue', () => ({
+  ...jest.createMockFromModule<object>('../../services/kpi/revenue'),
+  revenueScope: jest.requireActual<typeof import('../../services/kpi/revenue')>('../../services/kpi/revenue').revenueScope,
+}));
+import { revenueResult } from '../mocks/kpiResults';
+import { deliveredRevenue } from '../../services/kpi/revenue';
+// Available to sell is read from the levels; these tests run on a mocked client
+jest.mock('../../services/stockService', () => ({ getAvailableMany: async (ids: number[]) => new Map(ids.map((id) => [id, 1000])), RESERVING: ['confirmed', 'preparing', 'ready_for_pickup', 'out_for_delivery'] }));
 import { prismaMock } from '../mocks/prisma.mock';
 import orderService from '../../services/orderService';
+import { transitionOrder } from '../../services/orderStateMachine';
 import { AppError } from '../../middleware/errorHandler';
 import { OrderStatus } from '@prisma/client';
 // Mock appEvents
@@ -27,14 +45,19 @@ jest.mock('../../utils/appEvents', () => ({
   default: {
     emit: jest.fn(),
   },
+  emitOrderCreatedEvent: jest.fn(),
+  emitOrderDeletedEvent: jest.fn(),
   AppEvent: {
     BULK_ORDERS_IMPORTED: 'BULK_ORDERS_IMPORTED',
     AGENT_COLLECTION_RECONCILED: 'AGENT_COLLECTION_RECONCILED',
+    ORDER_CREATED: 'order.created',
   },
 }));
 import appEvents, { AppEvent } from '../../utils/appEvents';
+import { useTestTenant } from '../mocks/tenant.mock';
 
 describe('OrderService', () => {
+  useTestTenant();
   let serviceInstance: typeof orderService; // Renamed to avoid conflict with imported instance
 
   beforeEach(() => {
@@ -182,7 +205,7 @@ describe('OrderService', () => {
 
     it('updates a repeat customer email on a manual order when a new one is provided (MAN-82)', async () => {
       const existingCustomer = { ...mockCustomer, email: 'old@example.com', alternatePhone: null };
-      (prismaMock.customer.findFirst as any).mockResolvedValue(existingCustomer);
+      (prismaMock.customer.findMany as any).mockResolvedValue([existingCustomer]);
       (prismaMock.customer.update as any).mockResolvedValue({ ...existingCustomer, email: 'new@example.com' });
       mockOrderCreationTx();
 
@@ -198,13 +221,71 @@ describe('OrderService', () => {
 
     it('does not update a repeat customer when the email is unchanged (MAN-82)', async () => {
       const existingCustomer = { ...mockCustomer, email: 'same@example.com', alternatePhone: null };
-      (prismaMock.customer.findFirst as any).mockResolvedValue(existingCustomer);
+      (prismaMock.customer.findMany as any).mockResolvedValue([existingCustomer]);
       mockOrderCreationTx();
 
       await orderService.createOrder({ ...phoneOrderData, customerEmail: 'same@example.com' } as any);
 
       // Only the in-transaction stats update may run; the outer profile update must not.
       expect(prismaMock.customer.update).not.toHaveBeenCalled();
+    });
+
+    // M8b: ad data at intake. Manual, bulk and MCP orders carry no click data; a webhook order carries what the sender gave.
+    function captureOrderCreate() {
+      const create = jest.fn().mockResolvedValue({ id: 1, orderNumber: '1001', customerId: 1, customer: mockCustomer, orderItems: [] });
+      (prismaMock.product.findMany as any).mockResolvedValue([mockProduct]);
+      (prismaMock.order.count as any).mockResolvedValue(0);
+      (prismaMock.$transaction as any).mockImplementation(async (callback: any) =>
+        callback({
+          order: { create, count: jest.fn().mockResolvedValue(0) },
+          product: { updateMany: jest.fn().mockResolvedValue({ count: 1 }), update: jest.fn().mockResolvedValue(mockProduct) },
+          customer: { update: jest.fn().mockResolvedValue(mockCustomer) },
+        }),
+      );
+      return create;
+    }
+
+    it('a manual order for a customer with a phone is phone_only and has no click data', async () => {
+      (prismaMock.customer.findUnique as any).mockResolvedValue(mockCustomer);
+      const create = captureOrderCreate();
+
+      await orderService.createOrder(createOrderData as any);
+
+      const data = create.mock.calls[0][0].data as any;
+      expect(data).toMatchObject({ attributionQuality: 'phone_only', fbc: null, fbp: null, clientIp: null, utmSource: null, metaAdId: null });
+      expect(data.webhookConfigId).toBeUndefined();
+    });
+
+    it('a manual order for a customer with no phone is none', async () => {
+      (prismaMock.customer.findUnique as any).mockResolvedValue({ ...mockCustomer, phoneNumber: '' });
+      const create = captureOrderCreate();
+
+      await orderService.createOrder(createOrderData as any);
+
+      expect((create.mock.calls[0][0].data as any).attributionQuality).toBe('none');
+    });
+
+    it('a webhook order stores the sender ad data and the webhook config id', async () => {
+      (prismaMock.customer.findUnique as any).mockResolvedValue(mockCustomer);
+      const create = captureOrderCreate();
+
+      await orderService.createOrder({
+        ...createOrderData,
+        webhook: { externalOrderId: 'ext-1', data: {}, fingerprint: 'fp-1', webhookConfigId: 42 },
+        attribution: {
+          fbp: 'fb.1.100.200', fbclid: 'clickid', utmSource: 'meta', utmCampaign: '120247881731110375',
+          clientIp: '41.66.1.2', clientUserAgent: 'Mozilla/5.0 buyer', eventSourceUrl: 'https://shop.example.com/p',
+        },
+      } as any);
+
+      const data = create.mock.calls[0][0].data as any;
+      expect(data).toMatchObject({
+        source: 'webhook', webhookConfigId: 42, fbp: 'fb.1.100.200',
+        clientIp: '41.66.1.2', clientUserAgent: 'Mozilla/5.0 buyer', eventSourceUrl: 'https://shop.example.com/p',
+        utmSource: 'meta', utmCampaign: '120247881731110375', metaCampaignId: '120247881731110375',
+        attributionQuality: 'full',
+      });
+      expect(data.fbc).toMatch(/^fb\.1\.\d+\.clickid$/);
     });
 
     it('should throw error when customer not found', async () => {
@@ -273,15 +354,14 @@ describe('OrderService', () => {
       orderItems: []
     };
 
-    it('should update order status with valid transition', async () => {
-      const updatedOrder = {
-        ...mockOrder,
-        status: 'confirmed' as OrderStatus
-      };
+    const mockedTransition = transitionOrder as unknown as jest.MockedFunction<(...args: any[]) => Promise<any>>;
+    beforeEach(() => mockedTransition.mockReset());
 
-      (prismaMock.order.findUnique as any).mockResolvedValue(mockOrder as any);
-      (prismaMock.$transaction as any).mockImplementation((callback: any) => callback(prismaMock));
-      (prismaMock.order.update as any).mockResolvedValue(updatedOrder as any);
+    it('should hand the move to the state machine and return the updated order', async () => {
+      const updatedOrder = { ...mockOrder, status: 'confirmed' as OrderStatus };
+      mockedTransition.mockResolvedValue({ changed: true, from: 'pending_confirmation' });
+      // the caller reads the order once after the commit
+      (prismaMock.order.findFirst as any).mockResolvedValue(updatedOrder);
 
       const updated = await orderService.updateOrderStatus(1, {
         status: 'confirmed' as OrderStatus,
@@ -290,31 +370,31 @@ describe('OrderService', () => {
       });
 
       expect(updated.status).toBe('confirmed');
-      expect(prismaMock.order.update).toHaveBeenCalled();
+      // no requester: the system actor, with the changedBy user id kept for the history row
+      expect(mockedTransition).toHaveBeenCalledWith(1, 'confirmed', { kind: 'system', userId: 1 },
+        expect.objectContaining({ note: 'Order confirmed' }));
     });
 
-    it('should allow any status transition for admin flexibility', async () => {
-      const updatedOrder = {
-        ...mockOrder,
-        status: 'delivered' as OrderStatus,
-        orderItems: []
-      };
+    it('should use the requester as a user actor', async () => {
+      mockedTransition.mockResolvedValue({ changed: true, order: mockOrder, from: 'pending_confirmation', to: 'confirmed' });
 
-      (prismaMock.order.findUnique as any).mockResolvedValue(mockOrder as any);
-      (prismaMock.$transaction as any).mockImplementation((callback: any) => callback(prismaMock));
-      (prismaMock.order.update as any).mockResolvedValue(updatedOrder as any);
+      await orderService.updateOrderStatus(1, { status: 'confirmed' as OrderStatus }, { id: 7, role: 'manager' } as any);
 
-      // Status validation is disabled to allow admin flexibility
-      const updated = await orderService.updateOrderStatus(1, {
-        status: 'delivered' as OrderStatus
-      });
+      expect(mockedTransition).toHaveBeenCalledWith(1, 'confirmed', { kind: 'user', userId: 7, role: 'manager' },
+        expect.any(Object));
+    });
 
-      expect(updated.status).toBe('delivered');
-      expect(prismaMock.order.update).toHaveBeenCalled();
+    it('should set paymentStatus collected when the status is delivered', async () => {
+      mockedTransition.mockResolvedValue({ changed: true, order: { ...mockOrder, status: 'delivered' }, from: 'out_for_delivery', to: 'delivered' });
+
+      await orderService.updateOrderStatus(1, { status: 'delivered' as OrderStatus, actor: { kind: 'integration' } });
+
+      expect(mockedTransition).toHaveBeenCalledWith(1, 'delivered', { kind: 'integration' },
+        expect.objectContaining({ paymentStatus: 'collected' }));
     });
 
     it('should throw error when order not found', async () => {
-      (prismaMock.order.findUnique as any).mockResolvedValue(null);
+      mockedTransition.mockRejectedValue(new AppError('Order not found', 404));
 
       await expect(
         orderService.updateOrderStatus(999, {
@@ -342,7 +422,9 @@ describe('OrderService', () => {
       ]
     };
 
-    it('should cancel order and restock products', async () => {
+    it('should cancel order through the state machine and update customer stats', async () => {
+      const afterCommit = jest.fn();
+      (transitionOrder as any).mockResolvedValue({ changed: true, order: {}, from: 'confirmed', to: 'cancelled', afterCommit });
       (prismaMock.order.findUnique as any).mockResolvedValue(mockOrder as any);
       (prismaMock.$transaction as any).mockImplementation(async (callback: any) => {
         return callback({
@@ -364,6 +446,9 @@ describe('OrderService', () => {
       const result = await orderService.cancelOrder(1, 1, 'Customer request');
 
       expect(result.message).toBe('Order cancelled successfully');
+      expect(transitionOrder).toHaveBeenCalledWith(1, 'cancelled', { kind: 'system', userId: 1 },
+        expect.objectContaining({ note: 'Customer request' }));
+      expect(afterCommit).toHaveBeenCalled();
     });
 
     it('should throw error when cancelling delivered order', async () => {
@@ -504,17 +589,20 @@ describe('OrderService', () => {
 
       (prismaMock.$transaction as any).mockImplementation(async (callback: any) => {
         return callback({
-          product: { update: jest.fn().mockResolvedValue({}) as any },
           customer: { update: jest.fn().mockResolvedValue({}) as any },
           orderHistory: { createMany: jest.fn().mockResolvedValue({ count: 2 }) as any },
           order: { updateMany: jest.fn().mockResolvedValue({ count: 2 }) as any },
-          $executeRawUnsafe: jest.fn().mockResolvedValue(1) as any
+          agentCollection: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) as any },
+          thread: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) as any },
+          auditLog: { create: jest.fn().mockResolvedValue({}) as any },
         });
       });
 
       const result = await orderService.bulkDeleteOrders([1, 2], 1);
 
       expect(result.message).toContain('Successfully deleted 2 order(s)');
+      expect(result.deleted).toBe(2);
+      expect(result.skipped).toEqual([]);
       expect(prismaMock.$transaction).toHaveBeenCalled();
     });
 
@@ -524,21 +612,35 @@ describe('OrderService', () => {
       );
     });
 
-    it('should throw error if no valid orders found', async () => {
+    it('should skip ids that are not found and delete nothing', async () => {
       (prismaMock.order.findMany as any).mockResolvedValue([]);
-      await expect(orderService.bulkDeleteOrders([999])).rejects.toThrow(
-        new AppError('No valid orders found to delete', 404)
-      );
+      const result = await orderService.bulkDeleteOrders([999]);
+      expect(result).toMatchObject({ deleted: 0, skipped: [{ id: 999, reason: 'Order not found' }] });
+      expect(prismaMock.$transaction).not.toHaveBeenCalled();
     });
 
-    it('should throw error if trying to delete delivered order', async () => {
+    it('should skip an order that cannot be deleted', async () => {
       (prismaMock.order.findMany as any).mockResolvedValue([
-        { ...mockOrders[0], status: 'delivered' as OrderStatus }
+        { ...mockOrders[0], status: 'out_for_delivery' as OrderStatus }
       ] as any);
 
-      await expect(orderService.bulkDeleteOrders([1])).rejects.toThrow(
-        /Cannot delete delivered order #1/
-      );
+      const result = await orderService.bulkDeleteOrders([1]);
+      expect(result.skipped).toEqual([{ id: 1, reason: 'Cancel or return the order first.' }]);
+      expect(prismaMock.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('should skip a delivered or returned order with the finished-order text', async () => {
+      (prismaMock.order.findMany as any).mockResolvedValue([
+        { ...mockOrders[0], id: 1, status: 'delivered' as OrderStatus },
+        { ...mockOrders[0], id: 2, status: 'returned' as OrderStatus },
+      ] as any);
+
+      const result = await orderService.bulkDeleteOrders([1, 2]);
+      expect(result.skipped).toEqual([
+        { id: 1, reason: 'Delivered and returned orders cannot be deleted.' },
+        { id: 2, reason: 'Delivered and returned orders cannot be deleted.' },
+      ]);
+      expect(prismaMock.$transaction).not.toHaveBeenCalled();
     });
   });
 
@@ -550,18 +652,34 @@ describe('OrderService', () => {
         { status: 'pending_confirmation' as OrderStatus, _count: 30 },
         { status: 'cancelled' as OrderStatus, _count: 20 }
       ] as any);
-      (prismaMock.order.aggregate as any)
-        .mockResolvedValueOnce({ _sum: { totalAmount: 5000 } } as any)
-        .mockResolvedValueOnce({ _avg: { totalAmount: 50 } } as any);
+      (deliveredRevenue as jest.MockedFunction<typeof deliveredRevenue>).mockResolvedValue(revenueResult('5000.00', 50));
+      (prismaMock.order.aggregate as any).mockResolvedValueOnce({ _avg: { totalAmount: 50 } } as any);
 
       const stats = await orderService.getOrderStats({});
 
       expect(stats.totalOrders).toBe(100);
-      expect(stats.totalRevenue).toBe(5000);
-      expect(stats.avgOrderValue).toBe(50);
+      expect(Money.toApi(stats.totalRevenue)).toBe('5000.00');
+      expect(Money.toApi(stats.avgOrderValue)).toBe('50.00');
       expect(stats.ordersByStatus.delivered).toBe(50);
       expect(stats.ordersByStatus.pending_confirmation).toBe(30);
       expect(stats.ordersByStatus.cancelled).toBe(20);
+    });
+
+    it('takes revenue from the KPI layer, scoped to the requester (delivery-date basis, [from, to))', async () => {
+      (prismaMock.order.count as any).mockResolvedValue(0);
+      (prismaMock.order.groupBy as any).mockResolvedValue([]);
+      (deliveredRevenue as jest.MockedFunction<typeof deliveredRevenue>).mockResolvedValue(revenueResult('0.00', 0));
+      (prismaMock.order.aggregate as any).mockResolvedValueOnce({ _avg: { totalAmount: null } } as any);
+
+      await orderService.getOrderStats(
+        { startDate: new Date('2024-01-01'), endDate: new Date('2024-01-31T23:59:59.999Z') },
+        { id: 4, role: 'sales_rep' } as any,
+      );
+
+      const [, from, to, scope] = (deliveredRevenue as jest.MockedFunction<typeof deliveredRevenue>).mock.calls[0];
+      expect(from).toEqual(new Date('2024-01-01'));
+      expect(to).toEqual(new Date('2024-02-01T00:00:00.000Z'));
+      expect(scope).toEqual({ customerRepId: 4, deliveryAgentId: undefined });
     });
   });
 });

@@ -15,6 +15,7 @@ import glService from '../../services/glService';
 import { AppError } from '../../middleware/errorHandler';
 import { AccountType, NormalBalance, Prisma } from '@prisma/client';
 import { tenantStorage } from '../../utils/tenantContext';
+import { useTestTenant } from '../mocks/tenant.mock';
 
 // Mock logger
 jest.mock('../../utils/logger', () => ({
@@ -27,6 +28,7 @@ jest.mock('../../utils/logger', () => ({
 }));
 
 describe('GLService', () => {
+  useTestTenant();
   const mockUser = {
     id: 1,
     email: 'admin@test.com',
@@ -76,6 +78,19 @@ describe('GLService', () => {
           where: { accountType: AccountType.asset, isActive: true },
         })
       );
+    });
+
+    it('reads date-only bounds as store days for the period activity; an ISO end snaps to the end of its day', async () => {
+      (prismaMock.account.findMany as any).mockResolvedValue([{ id: 1, code: '1010', name: 'Cash', parent: null, children: [] }]);
+      (prismaMock.account.count as any).mockResolvedValue(1);
+      (prismaMock.accountTransaction.groupBy as any).mockResolvedValue([]);
+      const entryDate = () => (prismaMock.accountTransaction.groupBy as any).mock.calls.at(-1)[0].where.journalEntry.entryDate;
+
+      await glService.getAllAccounts({ startDate: '2026-01-01', endDate: '2026-01-31' });
+      expect(entryDate()).toEqual({ gte: new Date('2026-01-01T00:00:00.000Z'), lte: new Date('2026-01-31T23:59:59.999Z') });
+
+      await glService.getAllAccounts({ startDate: '2026-01-01', endDate: '2026-01-31T10:00:00.000Z' });
+      expect(entryDate().lte).toEqual(new Date('2026-01-31T23:59:59.999Z'));
     });
 
     it('should return all accounts without filters', async () => {
@@ -818,9 +833,25 @@ describe('GLService', () => {
             journalEntry: {
               entryDate: {
                 gte: new Date(filters.startDate),
-                lte: new Date(filters.endDate)
+                lte: new Date('2026-01-31T23:59:59.999Z')
               }
             }
+          })
+        })
+      );
+    });
+
+    it('reads an ISO endDate as the instant, as before', async () => {
+      (prismaMock.account.findUnique as any).mockResolvedValue({ id: 1, name: 'Cash' });
+      (prismaMock.accountTransaction.findMany as any).mockResolvedValue([]);
+      (prismaMock.accountTransaction.count as any).mockResolvedValue(0);
+
+      await glService.getAccountLedger('1', { startDate: '2026-01-01', endDate: '2026-01-31T10:00:00.000Z' });
+
+      expect(prismaMock.accountTransaction.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            journalEntry: { entryDate: { gte: new Date('2026-01-01T00:00:00.000Z'), lte: new Date('2026-01-31T10:00:00.000Z') } }
           })
         })
       );
@@ -833,6 +864,7 @@ describe('GLService', () => {
         id: 10,
         entryNumber: 'JE-001',
         description: 'Test',
+        sourceType: 'manual',
         tenantId: 'test-tenant', // reversing entry inherits the source entry's tenant
         transactions: [
           { accountId: 1, debitAmount: new Prisma.Decimal('100'), creditAmount: new Prisma.Decimal('0') },

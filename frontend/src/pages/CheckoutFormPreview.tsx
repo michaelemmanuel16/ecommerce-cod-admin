@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom';
 import { CheckoutForm } from '../components/public/CheckoutForm';
 import { PublicCheckoutForm } from '../services/public-orders.service';
 import { checkoutFormsService } from '../services/checkout-forms.service';
+import { getStoreCurrency } from '../utils/format';
 
 type PreviewMessage = {
   type: 'checkout-preview-update';
@@ -14,8 +15,9 @@ const isPreviewMessage = (data: any): data is PreviewMessage =>
 
 // Minimal valid base used in create mode, where no form has been saved yet.
 // The editor's streamed draft is merged on top, so these are just safe
-// defaults that render until the first patch arrives.
-const EMPTY_PREVIEW_BASE: PublicCheckoutForm = {
+// defaults that render until the first patch arrives. isActive/createdAt/
+// updatedAt are persistence metadata the preview never reads, hence the cast.
+const EMPTY_PREVIEW_BASE: Omit<PublicCheckoutForm, 'isActive' | 'createdAt' | 'updatedAt'> = {
   id: 0,
   productId: 0,
   name: '',
@@ -24,7 +26,7 @@ const EMPTY_PREVIEW_BASE: PublicCheckoutForm = {
   packages: [],
   upsells: [],
   country: 'GH',
-  currency: 'GHS',
+  currency: '',
   regions: {},
 };
 
@@ -49,7 +51,7 @@ export const CheckoutFormPreview: React.FC = () => {
     // Create mode: no saved form to fetch — render the streamed draft over a
     // minimal base.
     if (isCreateMode) {
-      setBaseForm(EMPTY_PREVIEW_BASE);
+      setBaseForm({ ...EMPTY_PREVIEW_BASE, currency: getStoreCurrency() } as PublicCheckoutForm);
       setIsLoading(false);
       return;
     }
@@ -102,10 +104,10 @@ export const CheckoutFormPreview: React.FC = () => {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
+      <div className="min-h-screen bg-[#F4F7F6] flex items-center justify-center">
         <div className="text-center">
-          <div className="inline-block animate-spin rounded-full h-10 w-10 border-b-2 border-gray-800 mb-3" />
-          <p className="text-sm text-gray-600">Loading preview…</p>
+          <div className="inline-block animate-spin rounded-full h-10 w-10 border-b-2 border-[#0F5C55] mb-3" />
+          <p className="text-sm text-[#4A5A57]">Loading preview…</p>
         </div>
       </div>
     );
@@ -113,8 +115,8 @@ export const CheckoutFormPreview: React.FC = () => {
 
   if (error || !merged) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center p-8">
-        <div className="max-w-sm w-full bg-white border border-red-200 text-red-800 rounded-lg p-4 text-sm">
+      <div className="min-h-screen bg-[#F4F7F6] flex items-center justify-center p-8">
+        <div className="max-w-sm w-full bg-white border border-red-200 text-red-800 rounded-[10px] p-4 text-sm">
           {error || 'Preview unavailable'}
         </div>
       </div>
@@ -122,10 +124,13 @@ export const CheckoutFormPreview: React.FC = () => {
   }
 
   return (
+    // `preview` makes "Place order" say "Preview only." and send nothing. This page imports no tracking code: pixels,
+    // GA, TikTok, GTM and server events are started by PublicCheckout and EmbedCheckout, never from here.
     <CheckoutForm
+      preview
       formData={merged}
       onSubmit={async () => {
-        // No-op in preview mode — never submits an order.
+        // Never reached: the preview does not submit.
       }}
     />
   );

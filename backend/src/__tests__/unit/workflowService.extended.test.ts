@@ -13,8 +13,8 @@ jest.mock('../../queues/workflowQueue', () => ({
 }));
 
 jest.mock('../../services/smsService', () => ({
-  smsService: { sendSms: jest.fn().mockResolvedValue({ messageLogId: 1 }) },
-  sendSmsForOrder: jest.fn().mockResolvedValue({ messageLogId: 1 }),
+  smsService: { sendSms: jest.fn().mockResolvedValue({ messageLogId: 1, sent: true }) },
+  sendSmsForOrder: jest.fn().mockResolvedValue({ messageLogId: 1, sent: true }),
   clearSmsConfigCache: jest.fn(),
 }));
 
@@ -25,6 +25,7 @@ jest.mock('../../utils/logger', () => ({
 
 const makeWorkflow = (overrides: any = {}) => ({
   id: 1,
+  tenantId: 'tenant-1',
   name: 'Test Workflow',
   description: 'Test',
   triggerType: 'status_change' as WorkflowTriggerType,
@@ -149,6 +150,7 @@ describe('WorkflowService (extended branch coverage)', () => {
   // ───────────────────────────── getWorkflowExecutions ─────────────────────────────
   describe('getWorkflowExecutions', () => {
     it('returns executions with default pagination', async () => {
+      (prismaMock.workflow.findUnique as any).mockResolvedValue({ id: 1 } as any);
       (prismaMock.workflowExecution.findMany as any).mockResolvedValue([] as any);
       (prismaMock.workflowExecution.count as any).mockResolvedValue(0);
 
@@ -159,6 +161,7 @@ describe('WorkflowService (extended branch coverage)', () => {
     });
 
     it('paginates executions with custom page and limit', async () => {
+      (prismaMock.workflow.findUnique as any).mockResolvedValue({ id: 1 } as any);
       (prismaMock.workflowExecution.findMany as any).mockResolvedValue([] as any);
       (prismaMock.workflowExecution.count as any).mockResolvedValue(100);
 
@@ -185,6 +188,7 @@ describe('WorkflowService (extended branch coverage)', () => {
       // Mock executeWorkflow path - findUnique returns the workflow again
       (prismaMock.workflow.findUnique as any).mockResolvedValue({ ...workflow, conditions: null } as any);
       (prismaMock.workflowExecution.create as any).mockResolvedValue({ id: 100 } as any);
+      (prismaMock.workflowExecution.findMany as any).mockResolvedValue([] as any); // loop guard
       (prismaMock.workflowExecution.update as any).mockResolvedValue({} as any);
       (prismaMock.order.findUnique as any).mockResolvedValue({ id: 1 } as any);
       (prismaMock.order.update as any).mockResolvedValue({ id: 1 } as any);
@@ -221,6 +225,7 @@ describe('WorkflowService (extended branch coverage)', () => {
       // Mock executeWorkflow chain
       (prismaMock.workflow.findUnique as any).mockResolvedValue({ ...workflow, conditions: null } as any);
       (prismaMock.workflowExecution.create as any).mockResolvedValue({ id: 100 } as any);
+      (prismaMock.workflowExecution.findMany as any).mockResolvedValue([] as any); // loop guard
       (prismaMock.workflowExecution.update as any).mockResolvedValue({} as any);
       (prismaMock.order.update as any).mockResolvedValue({ id: 1 } as any);
       (prismaMock.auditLog.create as any).mockResolvedValue({} as any);
@@ -236,8 +241,8 @@ describe('WorkflowService (extended branch coverage)', () => {
       { type: 'send_sms', config: { message: 'Hello' } },
       { type: 'send_email', config: { subject: 'Test', body: 'Body' } },
       { type: 'send_whatsapp', config: { message: 'Hi' } },
-      { type: 'assign_agent', config: { agentId: '{{agentId}}' } },
-      { type: 'add_tag', config: { tag: 'vip' } },
+      { type: 'assign_to', config: { role: 'delivery_agent', userIds: [1], split: 'even' } },
+      { type: 'update_order', config: { notes: 'Tag: vip' } },
       { type: 'http_request', config: { url: 'https://example.com', method: 'POST' } },
       { type: 'assign_user', config: { userType: 'sales_rep' } },
     ];

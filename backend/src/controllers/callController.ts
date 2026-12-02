@@ -2,10 +2,23 @@ import { Response } from 'express';
 import { AuthRequest } from '../types';
 import { CallOutcome } from '@prisma/client';
 import callService from '../services/callService';
+import { readDateBound } from '../utils/kpiRequest';
 
 export const createCall = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { customerId, orderId, outcome, duration, notes } = req.body;
+    const {
+      customerId,
+      orderId,
+      outcome,
+      duration,
+      notes,
+      startedAt,
+      source,
+      declineReason,
+      callbackAt,
+      expectedUpdatedAt,
+      orderChanges,
+    } = req.body;
 
     const call = await callService.createCall({
       customerId,
@@ -13,10 +26,19 @@ export const createCall = async (req: AuthRequest, res: Response): Promise<void>
       outcome: outcome as CallOutcome,
       duration,
       notes,
-      salesRepId: req.user!.id
+      startedAt: startedAt ? new Date(startedAt) : undefined,
+      source,
+      declineReason,
+      callbackAt: callbackAt ? new Date(callbackAt) : undefined,
+      salesRepId: req.user!.id,
+      expectedUpdatedAt,
+      orderChanges,
     });
 
-    res.status(201).json({ call });
+    const nextOrderId = (call as any).nextOrderId ?? null;
+    const upsell = (call as any).upsell ?? null;
+    const warningFlag = (call as any).warningFlag ?? false;
+    res.status(201).json({ call, nextOrderId, upsell, warningFlag });
   } catch (error) {
     throw error;
   }
@@ -46,8 +68,8 @@ export const getCalls = async (req: AuthRequest, res: Response): Promise<void> =
       customerId: customerId ? Number(customerId) : undefined,
       orderId: orderId ? Number(orderId) : undefined,
       outcome: outcome as CallOutcome | undefined,
-      startDate: startDate ? new Date(startDate as string) : undefined,
-      endDate: endDate ? new Date(endDate as string) : undefined,
+      startDate: readDateBound(startDate, 'from'),
+      endDate: readDateBound(endDate, 'to'),
       page: Number(page),
       limit: Number(limit)
     });
@@ -90,11 +112,29 @@ export const getCallStats = async (req: AuthRequest, res: Response): Promise<voi
 
     const stats = await callService.getCallStats({
       salesRepId: effectiveSalesRepId,
-      startDate: startDate ? new Date(startDate as string) : undefined,
-      endDate: endDate ? new Date(endDate as string) : undefined
+      startDate: readDateBound(startDate, 'from'),
+      endDate: readDateBound(endDate, 'to')
     });
 
-    res.json({ stats });
+    const outcomes: Record<string, number> = {
+      confirmed: 0,
+      not_reachable: 0,
+      call_back_later: 0,
+      declined: 0,
+      wrong_number: 0,
+      other: 0,
+    };
+    for (const rep of stats) {
+      for (const [key, count] of Object.entries(rep.outcomeBreakdown)) {
+        if (key in outcomes) {
+          outcomes[key] += count;
+        } else {
+          outcomes.other += count;
+        }
+      }
+    }
+
+    res.json({ stats, outcomes });
   } catch (error) {
     throw error;
   }

@@ -4,7 +4,7 @@ import agentReconciliationService from '../../services/agentReconciliationServic
 import { GL_ACCOUNTS } from '../../config/glAccounts';
 import { AccountType, NormalBalance, Prisma } from '@prisma/client';
 import { withGlTestTenant } from './helpers/glTestTenant';
-import { tenantStorage } from '../../utils/tenantContext';
+import { tenantStorage, withoutTenant } from '../../utils/tenantContext';
 
 describe('Agent Balance Concurrency Integration Test', () => {
     let testUser: any;
@@ -30,10 +30,12 @@ describe('Agent Balance Concurrency Integration Test', () => {
             { id: parseInt(GL_ACCOUNTS.AR_AGENTS), code: GL_ACCOUNTS.AR_AGENTS, name: 'Agent AR', accountType: AccountType.asset, normalBalance: NormalBalance.debit },
             { id: parseInt(GL_ACCOUNTS.CASH_IN_HAND), code: GL_ACCOUNTS.CASH_IN_HAND, name: 'Cash in Hand', accountType: AccountType.asset, normalBalance: NormalBalance.debit },
             { id: parseInt(GL_ACCOUNTS.CASH_IN_TRANSIT), code: GL_ACCOUNTS.CASH_IN_TRANSIT, name: 'Cash in Transit', accountType: AccountType.asset, normalBalance: NormalBalance.debit },
+            // A deposit with no open collection behind it (the balance here is set by hand) goes to 2040
+            { id: parseInt(GL_ACCOUNTS.UNAPPLIED_PARTNER_RECEIPTS), code: GL_ACCOUNTS.UNAPPLIED_PARTNER_RECEIPTS, name: 'Unapplied Partner Receipts', accountType: AccountType.liability, normalBalance: NormalBalance.credit },
         ];
         for (const a of accounts) {
             await prisma.account.upsert({
-                where: { code: a.code },
+                where: { tenantId_code: { tenantId: testTenantId, code: a.code } },
                 update: a as Prisma.AccountUpdateInput,
                 create: a
             });
@@ -62,7 +64,7 @@ describe('Agent Balance Concurrency Integration Test', () => {
         });
     });
 
-    afterAll(async () => {
+    afterAll(() => withoutTenant('test cleanup', async () => {
         // Clean up - Order matters due to foreign keys
         await prisma.accountTransaction.deleteMany({});
         await (prisma as any).agentDeposit.deleteMany({});
@@ -71,7 +73,7 @@ describe('Agent Balance Concurrency Integration Test', () => {
         await prisma.user.deleteMany({
             where: { email: { in: ['admin-con@test.com', 'agent-con@test.com'] } }
         });
-    });
+    }));
 
     it('should maintain correct agent balance under concurrent deposit verifications', async () => {
         // restoreMocks wipes the beforeAll getTenantId spy before this test, so run

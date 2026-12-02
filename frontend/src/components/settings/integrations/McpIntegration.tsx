@@ -1,15 +1,26 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Bot, Copy, Check, Trash2, Plus, Key, AlertTriangle, RefreshCw } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import api from '../../../services/api';
+import { Input } from '../../ui/Input';
+import { Select } from '../../ui/Select';
 import toast from 'react-hot-toast';
 
-interface McpApiKey {
+export interface McpApiKey {
   id: string;
   keyPrefix: string;
   label: string;
   createdAt: string;
   expiresAt: string | null;
   lastUsedAt: string | null;
+  roleName: string | null;
+  toolCount: number;
+}
+
+interface RoleOption {
+  id: number;
+  name: string;
+  toolCount: number;
 }
 
 interface GeneratedKey {
@@ -21,7 +32,12 @@ interface GeneratedKey {
   mcpConfig: { remote: Record<string, unknown>; local: Record<string, unknown> };
 }
 
-export const McpIntegration: React.FC = () => {
+interface McpIntegrationProps {
+  /** Called with the key list after every load, so a card outside can show the count and last use. */
+  onKeysChange?: (keys: McpApiKey[]) => void;
+}
+
+export const McpIntegration: React.FC<McpIntegrationProps> = ({ onKeysChange }) => {
   const [keys, setKeys] = useState<McpApiKey[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -29,6 +45,8 @@ export const McpIntegration: React.FC = () => {
   const [generatedKey, setGeneratedKey] = useState<GeneratedKey | null>(null);
   const [generating, setGenerating] = useState(false);
   const [label, setLabel] = useState('');
+  const [roles, setRoles] = useState<RoleOption[] | null>(null);
+  const [roleId, setRoleId] = useState('');
   const [copiedKey, setCopiedKey] = useState(false);
   const [copiedConfig, setCopiedConfig] = useState(false);
   const [configTab, setConfigTab] = useState<'remote' | 'local'>('remote');
@@ -41,20 +59,49 @@ export const McpIntegration: React.FC = () => {
       setError(null);
       const res = await api.get('/api/mcp-keys');
       setKeys(res.data.keys);
+      onKeysChange?.(res.data.keys);
     } catch {
       setError('Failed to load API keys');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [onKeysChange]);
 
   useEffect(() => { fetchKeys(); }, [fetchKeys]);
 
+  // These overlays sit inside the card's dialog. Escape closes only the overlay on top, never the dialog under it
+  // (and never the screen that shows a new key once).
+  const overlayOpen = showGenerateModal || showRevokeConfirm !== null;
+  useEffect(() => {
+    if (!overlayOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      if (showRevokeConfirm) setShowRevokeConfirm(null);
+      else if (!generatedKey) setShowGenerateModal(false);
+    };
+    document.addEventListener('keydown', onKey, true);
+    return () => document.removeEventListener('keydown', onKey, true);
+  }, [overlayOpen, showRevokeConfirm, generatedKey]);
+
+  const openGenerate = () => {
+    setLabel('');
+    setRoleId('');
+    setGeneratedKey(null);
+    setShowGenerateModal(true);
+    // Roles are read once, the first time the form opens.
+    if (roles === null) {
+      api.get('/api/roles')
+        .then((res) => setRoles(res.data.roles))
+        .catch(() => toast.error('Failed to load roles'));
+    }
+  };
+
   const handleGenerate = async () => {
-    if (!label.trim()) return;
+    if (!label.trim() || !roleId) return;
     try {
       setGenerating(true);
-      const res = await api.post('/api/mcp-keys', { label: label.trim() });
+      const res = await api.post('/api/mcp-keys', { label: label.trim(), roleId: Number(roleId) });
       setGeneratedKey(res.data);
       fetchKeys();
     } catch (err: any) {
@@ -107,10 +154,10 @@ export const McpIntegration: React.FC = () => {
           <h3 className="text-lg font-semibold text-gray-900 mb-2">Connect an AI assistant to your business data</h3>
           <p className="text-sm text-gray-500 mb-6">
             Query your orders, customers, deliveries, and revenue using natural language.
-            Generate an API key to connect any MCP-compatible AI assistant to your account.
+            Pick a role to decide which tools it can use, then generate an API key for any MCP-compatible AI assistant.
           </p>
           <button
-            onClick={() => { setLabel(''); setGeneratedKey(null); setShowGenerateModal(true); }}
+            onClick={openGenerate}
             className="inline-flex items-center gap-2 px-4 py-2.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors font-medium text-sm"
           >
             <Key className="w-4 h-4" />
@@ -130,12 +177,17 @@ export const McpIntegration: React.FC = () => {
           <p className="text-xs text-gray-500 mt-0.5">Connect an AI assistant to query your business data</p>
         </div>
         <button
-          onClick={() => { setLabel(''); setGeneratedKey(null); setShowGenerateModal(true); }}
+          onClick={openGenerate}
           className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors text-sm font-medium"
         >
           <Plus className="w-3.5 h-3.5" />
           Generate Key
         </button>
+      </div>
+
+      <div className="px-6 py-2 border-b border-gray-100 text-xs text-gray-500">
+        <Link to="/staff" className="text-blue-600 hover:text-blue-800 font-medium">Roles and tools</Link>
+        {' '}decide what each assistant can do.
       </div>
 
       {/* Loading */}
@@ -172,6 +224,10 @@ export const McpIntegration: React.FC = () => {
                 <div className="text-sm font-medium text-gray-900">{k.label}</div>
                 <div className="text-xs text-gray-400 font-mono">{k.keyPrefix}...****</div>
               </div>
+              <div className="text-xs text-gray-500 hidden sm:block text-right">
+                <div>{k.roleName ?? 'No role'}</div>
+                <div className="text-gray-400">{k.toolCount} {k.toolCount === 1 ? 'tool' : 'tools'}</div>
+              </div>
               <div className="text-xs text-gray-400 hidden sm:block">{formatDate(k.createdAt)}</div>
               {k.lastUsedAt && (
                 <div className="text-xs text-gray-400 hidden md:block">Last used {formatDate(k.lastUsedAt)}</div>
@@ -190,30 +246,42 @@ export const McpIntegration: React.FC = () => {
 
       {/* Generate Modal */}
       {showGenerateModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" onClick={(e) => { if (e.target === e.currentTarget && !generatedKey) setShowGenerateModal(false); }}>
+        <div className="fixed inset-0 flex items-center justify-center bg-black/50" style={{ zIndex: 80 }} onClick={(e) => { if (e.target === e.currentTarget && !generatedKey) setShowGenerateModal(false); }}>
           <div className="bg-white rounded-xl shadow-xl w-full max-w-lg mx-4 max-h-[90vh] overflow-y-auto">
             <div className="p-6">
               {!generatedKey ? (
                 <>
-                  <h3 className="text-lg font-semibold text-gray-900 mb-4">Generate API Key</h3>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Label</label>
-                  <input
+                  <h3 className="text-lg font-semibold text-gray-900 mb-4">Create AI Assistant Key</h3>
+                  <Input
+                    id="mcp-key-name"
+                    label="Name"
                     type="text"
                     value={label}
                     onChange={(e) => setLabel(e.target.value)}
                     placeholder="e.g., My MacBook AI Assistant"
                     maxLength={50}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
                     autoFocus
                     onKeyDown={(e) => e.key === 'Enter' && handleGenerate()}
                   />
+                  <div className="mt-4">
+                    <Select
+                      id="mcp-key-role"
+                      label="Role"
+                      value={roleId}
+                      onChange={(e) => setRoleId(e.target.value)}
+                      options={[
+                        { value: '', label: 'Select a role' },
+                        ...(roles ?? []).map((r) => ({ value: r.id, label: /\(\d+ tools\)$/.test(r.name) ? r.name : `${r.name} (${r.toolCount} tools)` })),
+                      ]}
+                    />
+                  </div>
                   <div className="flex gap-3 mt-6">
                     <button onClick={() => setShowGenerateModal(false)} className="flex-1 px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50">
                       Cancel
                     </button>
                     <button
                       onClick={handleGenerate}
-                      disabled={!label.trim() || generating}
+                      disabled={!label.trim() || !roleId || generating}
                       className="flex-1 px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
                     >
                       {generating ? <><RefreshCw className="w-4 h-4 animate-spin" /> Generating...</> : 'Generate'}
@@ -292,7 +360,7 @@ export const McpIntegration: React.FC = () => {
 
       {/* Revoke Confirmation */}
       {showRevokeConfirm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
+        <div className="fixed inset-0 flex items-center justify-center bg-black/50" style={{ zIndex: 80 }}>
           <div className="bg-white rounded-xl shadow-xl w-full max-w-sm mx-4 p-6">
             <h3 className="text-lg font-semibold text-gray-900 mb-2">Revoke API Key</h3>
             <p className="text-sm text-gray-600 mb-1">

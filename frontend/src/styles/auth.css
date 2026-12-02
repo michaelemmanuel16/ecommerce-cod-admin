@@ -1,0 +1,28 @@
+/* Login, Forgot password and Reset password (M3-T37, F-120, F-121). No mockup: built from the v2 tokens and the
+   .card, .fl, .btn, .tag and .brand classes. Colours come from tokens.css only. */
+.v2.authpage{min-height:100vh;display:grid;place-items:center;padding:24px 16px}
+.v2 .authbox{width:100%;max-width:420px}
+.v2 .authbox .brand{justify-content:center;padding-bottom:18px}
+.v2 .authcard{padding:28px}
+.v2 .authcard h1{font-size:28px;font-weight:600}
+.v2 .authcard .authsub{color:var(--ink-3);margin-top:4px}
+.v2 .authcard form{display:flex;flex-direction:column;gap:14px;margin-top:20px}
+.v2 .authcard .btn{justify-content:center;width:100%}
+.v2 .authcard a{color:var(--pine);font-weight:500;text-decoration:none}
+.v2 .authcard a:hover{text-decoration:underline}
+.v2 .authcard .btn.pri,.v2 .authcard a.btn.pri{color:var(--on-pine);text-decoration:none}
+.v2 .authnote{padding:10px 14px;border-radius:var(--r);font-size:14px}
+.v2 .authnote.bad{background:var(--coral-soft);color:var(--coral)}
+.v2 .authnote.ok{background:var(--mint-soft);color:var(--ok-ink)}
+.v2 .authlinks{display:flex;justify-content:space-between;gap:12px;font-size:14px}
+.v2 .authfoot{margin-top:18px;text-align:center;font-size:14px;color:var(--ink-3)}
+.v2 .rules{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--ink-3)}
+.v2 .rules li{display:flex;align-items:center;gap:6px}
+.v2 .rules li.met{color:var(--ok-ink)}
+.v2 .rules svg.lucide{width:14px;height:14px}
+/* Show/hide toggle inside a password field */
+.v2 .pwfield{position:relative}
+.v2 .fl .pwfield input{padding-right:44px}
+.v2 .pwtoggle{position:absolute;top:0;right:0;bottom:0;width:40px;display:grid;place-items:center;color:var(--ink-3);border-radius:var(--r)}
+.v2 .pwtoggle:hover{color:var(--ink-2)}
+.v2 .pwtoggle svg.lucide{width:18px;height:18px}

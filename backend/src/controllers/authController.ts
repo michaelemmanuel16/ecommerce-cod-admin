@@ -1,102 +1,35 @@
 import { Response, NextFunction } from 'express';
-import crypto from 'crypto';
+import { safeEqual, sha256Hex, newHashedToken, RESET_TOKEN_TTL_MS } from '../utils/crypto';
+import { appUrl } from '../utils/appUrl';
 import bcrypt from 'bcrypt';
 import { AuthRequest } from '../types';
 import prisma from '../utils/prisma';
 import { withSoftDeleted } from '../utils/prismaExtensions';
-import { generateAccessToken, generateRefreshToken, verifyRefreshToken } from '../utils/jwt';
+import { runInTenant, runInTenantOf, withoutTenant } from '../utils/tenantContext';
+import { generateAccessToken, verifyRefreshToken } from '../utils/jwt';
 import { AppError } from '../middleware/errorHandler';
-import { adminService } from '../services/adminService';
+import navService from '../services/navService';
 import { sendPasswordResetEmail } from '../services/emailService';
+import { acceptInvite as acceptInviteToken, checkInvite as checkInviteToken } from '../services/inviteService';
 import { SUBSCRIPTION_STATUS, SELF_SERVE_PLAN_NAMES } from '../config/billing';
-
-export const register = async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
-  try {
-    const { email, password, firstName, lastName, phoneNumber, role } = req.body;
-
-    if (!password || password.length > 72) {
-      throw new AppError('Password is required and must be 72 characters or fewer', 400);
-    }
-
-    // Deactivated users still hold their email in the unique index, and the
-    // soft-delete extension hides them from this check — so without the opt-out
-    // the create below dies on a constraint violation (500) instead of the 400.
-    // The message is deliberately identical for active and deactivated accounts:
-    // this route is public, so it must not disclose an account's state.
-    const existingUser = await withSoftDeleted(() => prisma.user.findUnique({ where: { email } }));
-    if (existingUser) {
-      throw new AppError('User already exists', 400);
-    }
-
-    const hashedPassword = await bcrypt.hash(password, 10);
-
-    const user = await prisma.user.create({
-      data: {
-        email,
-        password: hashedPassword,
-        firstName,
-        lastName,
-        phoneNumber,
-        role
-      },
-      select: {
-        id: true,
-        email: true,
-        firstName: true,
-        lastName: true,
-        role: true,
-        tenantId: true,
-        commissionAmount: true,
-        deliveryRate: true,
-        createdAt: true
-      }
-    });
-
-    // Generate tokens
-    const accessToken = generateAccessToken({
-      id: user.id,
-      email: user.email,
-      role: user.role,
-      tenantId: user.tenantId ?? null
-    });
-
-    const refreshToken = generateRefreshToken({
-      id: user.id,
-      email: user.email,
-      role: user.role,
-      tenantId: user.tenantId ?? null
-    });
-
-    // Save refresh token
-    await prisma.user.update({
-      where: { id: user.id },
-      data: { refreshToken }
-    });
-
-    // Get user permissions from system config
-    const allPermissions = await adminService.getRolePermissions(req.user as any) as Record<string, any>;
-    const userPermissions = allPermissions[user.role] || {};
-
-    res.status(201).json({
-      message: 'User registered successfully',
-      user,
-      tokens: {
-        accessToken,
-        refreshToken
-      },
-      permissions: userPermissions
-    });
-  } catch (error) {
-    next(error);
-  }
-};
+import { seedTenantDefaults } from '../services/tenantDefaultsService';
+import logger from '../utils/logger';
+import { auditService } from '../services/auditService';
+import { accountService } from '../services/accountService';
+import { sessionService, hashToken, requestMeta } from '../services/sessionService';
+import { handler } from './helpers';
+import { slugify } from '../utils/slugify';
+import { purgeTenantRows } from '../services/platformService';
 
 export const login = async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
   try {
     const { email, password } = req.body;
 
-    const user = await prisma.user.findUnique({ where: { email } });
-    if (!user) {
+    // Email is globally unique and there is no tenant yet: look up unscoped on
+    // purpose, then continue inside the user's own tenant.
+    const user = await withoutTenant('auth-login', () => prisma.user.findUnique({ where: { email } }));
+    // The system user and AI agents have no usable password and are never a login.
+    if (!user || user.kind !== 'person') {
       throw new AppError('Invalid credentials', 401);
     }
 
@@ -109,51 +42,7 @@ export const login = async (req: AuthRequest, res: Response, next: NextFunction)
       throw new AppError('Invalid credentials', 401);
     }
 
-    const accessToken = generateAccessToken({
-      id: user.id,
-      email: user.email,
-      role: user.role,
-      tenantId: user.tenantId ?? null
-    });
-
-    const refreshToken = generateRefreshToken({
-      id: user.id,
-      email: user.email,
-      role: user.role,
-      tenantId: user.tenantId ?? null
-    });
-
-    await prisma.user.update({
-      where: { id: user.id },
-      data: {
-        refreshToken,
-        lastLogin: new Date()
-      }
-    });
-
-    // Get user permissions from system config
-    const allPermissions = await adminService.getRolePermissions(req.user as any) as Record<string, any>;
-    const userPermissions = allPermissions[user.role] || {};
-
-    res.json({
-      message: 'Login successful',
-      user: {
-        id: user.id,
-        email: user.email,
-        firstName: user.firstName,
-        lastName: user.lastName,
-        role: user.role,
-        isPlatformAdmin: user.isPlatformAdmin || false,
-        commissionAmount: user.commissionAmount || 0,
-        deliveryRate: user.deliveryRate,
-        preferences: user.preferences,
-      },
-      tokens: {
-        accessToken,
-        refreshToken
-      },
-      permissions: userPermissions
-    });
+    res.json({ message: 'Login successful', ...await sessionService.signIn(user, requestMeta(req)) });
   } catch (error) {
     next(error);
   }
@@ -184,28 +73,53 @@ export const refresh = async (req: AuthRequest, res: Response, next: NextFunctio
       throw new AppError('Token format outdated. Please log in again.', 401, 'TOKEN_FORMAT_OUTDATED');
     }
 
-    const user = await prisma.user.findUnique({
+    const tokenHash = hashToken(refreshToken);
+    const meta = requestMeta(req);
+
+    // 1. The normal path: the token belongs to a session. Rotate it inside that session.
+    const session = await withoutTenant('auth-refresh', () => prisma.userSession.findUnique({ where: { tokenHash } }));
+    if (session) {
+      const owner = await withoutTenant('auth-refresh', () => prisma.user.findUnique({ where: { id: session.userId } }));
+      if (!owner || owner.isActive === false || owner.id !== decoded.id) {
+        throw new AppError('Invalid refresh token', 401);
+      }
+      const rotated = await runInTenant(session.tenantId, () => sessionService.rotate(session, owner, meta));
+      res.json(rotated);
+      return;
+    }
+
+    // 2. Legacy path: a user who only has the old User.refreshToken value (issued before sessions existed).
+    const user = await withoutTenant('auth-refresh', () => prisma.user.findUnique({
       where: { id: decoded.id }
-    });
+    }));
 
     // SECURITY: Use timing-safe comparison to prevent timing attacks on refresh tokens
-    const isValidToken = user && user.refreshToken && refreshToken &&
-      user.refreshToken.length === refreshToken.length &&
-      crypto.timingSafeEqual(Buffer.from(user.refreshToken), Buffer.from(refreshToken));
+    const isValidToken = user && user.isActive !== false && user.refreshToken && refreshToken &&
+      safeEqual(user.refreshToken, refreshToken);
     if (!user || !isValidToken) {
       throw new AppError('Invalid refresh token', 401);
     }
 
-    const newAccessToken = generateAccessToken({
-      id: user.id,
-      email: user.email,
-      role: user.role,
-      tenantId: user.tenantId ?? null
-    });
+    // No tenant, no session row: the old flow stays (no rotation)
+    if (!user.tenantId) {
+      res.json({
+        accessToken: generateAccessToken({ id: user.id, email: user.email, role: user.role, tenantId: null })
+      });
+      return;
+    }
 
-    res.json({
-      accessToken: newAccessToken
+    // Move the user onto a session, once. The session is made first, so a failure leaves the old value in place.
+    const migrated = await runInTenant(user.tenantId, async () => {
+      const started = await sessionService.start({ ...user, tenantId: user.tenantId! }, meta);
+      const { count } = await prisma.user.updateMany({ where: { id: user.id, refreshToken: user.refreshToken }, data: { refreshToken: null } });
+      if (count === 0) {
+        // Someone else used the same old value first
+        await prisma.userSession.deleteMany({ where: { id: started.session.id } });
+        throw new AppError('Invalid refresh token', 401);
+      }
+      return started;
     });
+    res.json({ accessToken: migrated.accessToken, refreshToken: migrated.refreshToken });
   } catch (error) {
     next(error);
   }
@@ -214,6 +128,9 @@ export const refresh = async (req: AuthRequest, res: Response, next: NextFunctio
 export const logout = async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
   try {
     if (req.user) {
+      if (req.user.sid) {
+        await prisma.userSession.deleteMany({ where: { id: req.user.sid, userId: req.user.id } });
+      }
       await prisma.user.update({
         where: { id: req.user.id },
         data: { refreshToken: null }
@@ -226,30 +143,73 @@ export const logout = async (req: AuthRequest, res: Response, next: NextFunction
   }
 };
 
+export const changePassword = async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const { currentPassword, newPassword } = req.body ?? {};
+    await accountService.changePassword(req.user!.id, currentPassword, newPassword, req.user!.sid, {
+      ip: req.ip ?? null,
+      userAgent: req.get('user-agent') ?? null,
+    });
+    res.json({ message: 'Password changed. Other devices were signed out.' });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const listSessions = async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const sessions = await sessionService.list(req.user!.id, req.user!.sid);
+    res.json({ sessions });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const revokeSession = async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    if (isNaN(id)) throw new AppError('Invalid session ID', 400);
+    if (!(await sessionService.revoke(req.user!.id, id))) throw new AppError('Session not found', 404);
+    res.json({ message: 'Session signed out' });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const revokeOtherSessions = async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    // Tokens issued before sessions existed carry no session id: the caller must refresh once first
+    if (!req.user!.sid) throw new AppError('Current session unknown. Refresh and try again.', 400, 'SESSION_UNKNOWN');
+    const revoked = await sessionService.revokeOthers(req.user!.id, req.user!.sid);
+    res.json({ message: 'Signed out everywhere else', revoked });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const forgotPassword = async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
   try {
     const { email } = req.body;
 
-    const user = await prisma.user.findUnique({ where: { email } });
+    const user = await withoutTenant('auth-forgot-password', () => prisma.user.findUnique({ where: { email } }));
 
     if (user && user.isActive && (user.role === 'super_admin' || user.role === 'admin')) {
       try {
-        const rawToken = crypto.randomBytes(32).toString('hex');
-        const hashedToken = crypto.createHash('sha256').update(rawToken).digest('hex');
-        const expires = new Date(Date.now() + 15 * 60 * 1000);
+        await runInTenantOf(user.tenantId, 'auth-forgot-password', async () => {
+          const token = newHashedToken(RESET_TOKEN_TTL_MS);
 
-        await prisma.user.update({
-          where: { id: user.id },
-          data: {
-            passwordResetToken: hashedToken,
-            passwordResetExpires: expires,
-          },
+          await prisma.user.update({
+            where: { id: user.id },
+            data: {
+              passwordResetToken: token.hash,
+              passwordResetExpires: token.expiresAt,
+            },
+          });
+
+          const resetUrl = appUrl(`/reset-password?token=${token.raw}`);
+
+          await sendPasswordResetEmail(email, user.firstName, resetUrl);
         });
-
-        const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:5173';
-        const resetUrl = `${frontendUrl}/reset-password?token=${rawToken}`;
-
-        await sendPasswordResetEmail(email, user.firstName, resetUrl);
       } catch (e) {
         console.error('Password reset email send failed:', e);
       }
@@ -265,33 +225,32 @@ export const resetPassword = async (req: AuthRequest, res: Response, next: NextF
   try {
     const { token, password } = req.body;
 
-    const hashedToken = crypto.createHash('sha256').update(token).digest('hex');
+    const hashedToken = sha256Hex(token);
 
-    const user = await prisma.user.findFirst({
+    const user = await withoutTenant('auth-reset-password', () => prisma.user.findFirst({
       where: {
         passwordResetToken: hashedToken,
         passwordResetExpires: { gt: new Date() },
       },
-    });
+    }));
 
     if (!user) {
       throw new AppError('Invalid or expired reset token', 400);
     }
 
-    if (!password || password.length > 72) {
-      throw new AppError('Password is required and must be 72 characters or fewer', 400);
-    }
-
     const hashedPassword = await bcrypt.hash(password, 10);
 
-    await prisma.user.update({
-      where: { id: user.id },
-      data: {
-        password: hashedPassword,
-        passwordResetToken: null,
-        passwordResetExpires: null,
-        refreshToken: null,
-      },
+    await runInTenantOf(user.tenantId, 'auth-reset-password', async () => {
+      await prisma.user.update({
+        where: { id: user.id },
+        data: {
+          password: hashedPassword,
+          passwordResetToken: null,
+          passwordResetExpires: null,
+          refreshToken: null,
+        },
+      });
+      await prisma.userSession.deleteMany({ where: { userId: user.id } });
     });
 
     res.json({ message: 'Password reset successful. Please log in with your new password.' });
@@ -299,6 +258,19 @@ export const resetPassword = async (req: AuthRequest, res: Response, next: NextF
     next(error);
   }
 };
+
+/** POST /api/auth/accept-invite (public): the invited person chooses a password, becomes active and is signed in. */
+export const acceptInvite = handler(async (req, res) => {
+  const { token, password } = req.body;
+  const user = await acceptInviteToken(token, password, requestMeta(req));
+  res.json({ message: 'Login successful', ...await sessionService.signIn(user, requestMeta(req)) });
+});
+
+/** POST /api/auth/check-invite (public): is this invite link still good? 200, or the same 400 and 410 as accept. Writes nothing. */
+export const checkInvite = handler(async (req, res) => {
+  await checkInviteToken(req.body.token);
+  res.json({ valid: true });
+});
 
 export const me = async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
   try {
@@ -313,6 +285,8 @@ export const me = async (req: AuthRequest, res: Response, next: NextFunction): P
         email: true,
         firstName: true,
         lastName: true,
+        displayName: true,
+        photoUrl: true,
         phoneNumber: true,
         role: true,
         isActive: true,
@@ -321,24 +295,15 @@ export const me = async (req: AuthRequest, res: Response, next: NextFunction): P
       }
     });
 
-    // Get user permissions from system config
-    const allPermissions = await adminService.getRolePermissions(req.user as any) as Record<string, any>;
-    const userPermissions = allPermissions[user?.role || ''] || {};
+    // Effective permissions (saved matrix merged over the defaults), home route, menu keys and role names for the shell
+    const shell = user ? await navService.getShell(user.id, user.role) : { permissions: {} };
 
-    res.json({ user, permissions: userPermissions });
+    res.json({ user, ...shell });
   } catch (error) {
     next(error);
   }
 };
 
-// Slugify helper
-function slugify(str: string): string {
-  return str
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '');
-}
 
 
 export const registerTenant = async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
@@ -370,7 +335,9 @@ export const registerTenant = async (req: AuthRequest, res: Response, next: Next
       // the email in the unique index, so this opts out of the soft-delete filter
       // — the P2002 catch below would otherwise turn a deactivated account into a
       // rolled-back transaction rather than this clean 400.
-      const existing = await withSoftDeleted(() => tx.user.findUnique({ where: { email: adminEmail } }));
+      const existing = await withoutTenant('register-email-check', () =>
+        withSoftDeleted(() => tx.user.findUnique({ where: { email: adminEmail } }))
+      );
       if (existing) {
         throw new AppError('An account with this email already exists', 400);
       }
@@ -405,7 +372,8 @@ export const registerTenant = async (req: AuthRequest, res: Response, next: Next
         data: { name: companyName, slug, ...planFields }
       });
 
-      const user = await tx.user.create({
+      // The new tenant's first user is created inside that tenant
+      const user = await runInTenant(tenant.id, async () => tx.user.create({
         data: {
           email: adminEmail,
           password: hashedPassword,
@@ -425,29 +393,22 @@ export const registerTenant = async (req: AuthRequest, res: Response, next: Next
           preferences: true,
           createdAt: true
         }
-      });
+      }));
 
       return { tenant, user };
     });
 
-    const accessToken = generateAccessToken({
-      id: user.id,
-      email: user.email,
-      role: user.role,
-      tenantId: user.tenantId ?? null
-    });
+    // The owner holds the Owner role from the first day (F-1155); the seed gives it. The tenant is committed already, so a failed
+    // seed is logged and signup goes on: a retry with the same email would be refused. The next start-up seed fills what is missing.
+    try {
+      await seedTenantDefaults(tenant.id, user.id);
+    } catch (seedError) {
+      logger.error('Tenant defaults seed failed at signup; the start-up seed will retry', { tenantId: tenant.id, error: seedError });
+    }
 
-    const refreshToken = generateRefreshToken({
-      id: user.id,
-      email: user.email,
-      role: user.role,
-      tenantId: user.tenantId ?? null
-    });
-
-    await prisma.user.update({
-      where: { id: user.id },
-      data: { refreshToken }
-    });
+    const { accessToken, refreshToken } = await runInTenantOf(user.tenantId, 'register-tenant', () =>
+      sessionService.start({ ...user, tenantId: tenant.id }, requestMeta(req))
+    );
 
     res.status(201).json({
       message: 'Tenant registered successfully',
@@ -480,7 +441,8 @@ export const deleteTenantAccount = async (req: AuthRequest, res: Response, next:
     if (!req.user) throw new AppError('Not authenticated', 401);
     if (req.user.role !== 'super_admin') throw new AppError('Only the super admin can delete the account', 403);
 
-    const { password } = req.body;
+    const { password, confirm } = req.body ?? {};
+    if (confirm !== 'DELETE') throw new AppError('Type DELETE to confirm', 400, 'CONFIRM_REQUIRED');
     if (!password) throw new AppError('Password is required to confirm deletion', 400);
 
     // Verify password
@@ -493,42 +455,32 @@ export const deleteTenantAccount = async (req: AuthRequest, res: Response, next:
     const tenantId = req.user.tenantId;
     if (!tenantId) throw new AppError('No tenant associated with this account', 400);
 
-    // Delete all tenant data atomically in dependency order.
-    // Uses parameterized queries (Prisma.sql) to prevent SQL injection.
-    // Tables with RESTRICT FKs to users must be cleaned before user/tenant delete.
-    await prisma.$transaction(async (tx) => {
-      // 1. Delete records that reference users via RESTRICT FKs
-      await tx.$executeRaw`DELETE FROM notifications WHERE user_id IN (SELECT id FROM users WHERE tenant_id = ${tenantId})`;
-      await tx.$executeRaw`DELETE FROM audit_logs WHERE user_id IN (SELECT id FROM users WHERE tenant_id = ${tenantId})`;
-      await tx.$executeRaw`DELETE FROM payouts WHERE rep_id IN (SELECT id FROM users WHERE tenant_id = ${tenantId})`;
-      await tx.$executeRaw`DELETE FROM calls WHERE sales_rep_id IN (SELECT id FROM users WHERE tenant_id = ${tenantId})`;
-      await tx.$executeRaw`DELETE FROM agent_deposits WHERE agent_id IN (SELECT id FROM users WHERE tenant_id = ${tenantId})`;
-      await tx.$executeRaw`DELETE FROM agent_collections WHERE agent_id IN (SELECT id FROM users WHERE tenant_id = ${tenantId})`;
-      await tx.$executeRaw`DELETE FROM agent_aging_buckets WHERE agent_id IN (SELECT id FROM users WHERE tenant_id = ${tenantId})`;
-      await tx.$executeRaw`DELETE FROM agent_balances WHERE agent_id IN (SELECT id FROM users WHERE tenant_id = ${tenantId})`;
-      await tx.$executeRaw`DELETE FROM agent_stock WHERE agent_id IN (SELECT id FROM users WHERE tenant_id = ${tenantId})`;
+    // A paying tenant must cancel first (F-1226)
+    const tenant = await prisma.tenant.findUnique({ where: { id: tenantId }, include: { currentPlan: true } });
+    const paying = tenant
+      && (tenant.subscriptionStatus === SUBSCRIPTION_STATUS.ACTIVE || tenant.subscriptionStatus === SUBSCRIPTION_STATUS.PAST_DUE)
+      && tenant.currentPlan && Number(tenant.currentPlan.priceGHS) > 0
+      && !(tenant.freeAccessExpiresAt && tenant.freeAccessExpiresAt > new Date());
+    if (paying) {
+      throw new AppError('Cancel your subscription before deleting the account', 409, 'SUBSCRIPTION_ACTIVE');
+    }
 
-      // 2. NULL out user FK columns on tenant-scoped tables (these cascade from tenant delete,
-      //    but RESTRICT FKs on user columns would block the cascade)
-      await tx.$executeRaw`UPDATE orders SET created_by_id = NULL, customer_rep_id = NULL, delivery_agent_id = NULL WHERE tenant_id = ${tenantId}`;
-      await tx.$executeRaw`UPDATE deliveries SET agent_id = NULL WHERE tenant_id = ${tenantId}`;
-      await tx.$executeRaw`UPDATE inventory_shipments SET created_by_id = NULL WHERE tenant_id = ${tenantId}`;
-      await tx.$executeRaw`UPDATE inventory_transfers SET from_agent_id = NULL, to_agent_id = NULL, created_by_id = NULL WHERE tenant_id = ${tenantId}`;
-      await tx.$executeRaw`UPDATE journal_entries SET created_by = NULL, voided_by = NULL WHERE tenant_id = ${tenantId}`;
-
-      // 3. Delete remaining tenant-scoped data in dependency order
-      await tx.$executeRaw`DELETE FROM form_submissions WHERE form_id IN (SELECT id FROM checkout_forms WHERE tenant_id = ${tenantId})`;
-      await tx.$executeRaw`DELETE FROM inventory_transfers WHERE tenant_id = ${tenantId}`;
-      await tx.$executeRaw`DELETE FROM inventory_shipments WHERE tenant_id = ${tenantId}`;
-      await tx.$executeRaw`DELETE FROM account_transactions WHERE tenant_id = ${tenantId}`;
-      await tx.$executeRaw`DELETE FROM journal_entries WHERE tenant_id = ${tenantId}`;
-      await tx.$executeRaw`DELETE FROM system_config WHERE tenant_id = ${tenantId}`;
-
-      // 4. Delete tenant — CASCADE handles remaining tenant_id FKs (orders, customers, etc.)
-      //    Using raw SQL to bypass Prisma soft-delete extensions
-      await tx.$executeRaw`DELETE FROM users WHERE tenant_id = ${tenantId}`;
-      await tx.$executeRaw`DELETE FROM tenants WHERE id = ${tenantId}`;
+    // Audit row first: if it cannot be written, nothing is deleted. The tenant's own audit rows go with the
+    // tenant below, so the same facts also go to the application log, which outlives the data.
+    await auditService.record({
+      actorId: req.user.id,
+      channel: 'app',
+      action: 'delete_account',
+      resource: 'tenant',
+      resourceId: tenantId,
+      metadata: { tenantName: tenant?.name },
+      ipAddress: req.ip ?? null,
+      userAgent: req.get('user-agent') ?? null,
     });
+    logger.warn('Account deletion', { tenantId, userId: req.user.id, tenantName: tenant?.name });
+
+    // Delete all tenant data atomically (RESTRICT foreign keys to users are cleared first).
+    await prisma.$transaction((tx) => purgeTenantRows(tx, tenantId));
 
     res.json({ message: 'Account and all associated data have been permanently deleted' });
   } catch (error) {

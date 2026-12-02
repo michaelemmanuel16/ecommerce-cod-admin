@@ -1,13 +1,22 @@
 import { Prisma, DeliveryProofType, OrderStatus } from '@prisma/client';
+import { transitionOrder, actorOf } from './orderStateMachine';
+import { getTenantId, resolveTenantId } from '../utils/tenantContext';
+import { getStoreTimeZone, parseInclusiveBound } from './kpi/dates';
 import { Decimal } from '@prisma/client/runtime/library';
 import prisma from '../utils/prisma';
 import { AppError } from '../middleware/errorHandler';
+import { Requester } from '../utils/authUtils';
 import logger from '../utils/logger';
-import { SYSTEM_USER_ID } from '../config/constants';
 import { GLAutomationService } from './glAutomationService';
 import agentReconciliationService from './agentReconciliationService';
 import { getSocketInstance } from '../utils/socketInstance';
 import { emitGLEntryCreated } from '../sockets/index';
+import * as Money from '../utils/money';
+import { partnerNetCash } from './feeRuleService';
+import { notifyDeliveryRescheduled } from './inbox/agentEvents';
+import { customerPhoneSearch } from '../utils/phone';
+import { isUploadedFileUrl } from '../utils/uploadedFileUrl';
+import { outcomeIn, OutcomeStatus } from '../utils/outcomeDate';
 
 
 interface CreateDeliveryData {
@@ -25,7 +34,7 @@ interface DeliveryFilters {
 }
 
 interface CompleteDeliveryData {
-  codAmount?: number;
+  codAmount?: Decimal.Value;
   proofType: DeliveryProofType;
   proofData?: string;
   proofImageUrl?: string;
@@ -40,6 +49,13 @@ interface UpdateProofData {
   recipientName?: string;
   recipientPhone?: string;
 }
+
+/** A delivery agent may only touch their own deliveries (cross-tenant rows are already a 404). */
+const assertAgentOwnsDelivery = (delivery: { agentId: number | null }, requester?: Requester) => {
+  if (requester?.role === 'delivery_agent' && delivery.agentId !== requester.id) {
+    throw new AppError('Forbidden: this delivery is assigned to another agent', 403);
+  }
+};
 
 export class DeliveryService {
   /**
@@ -100,7 +116,7 @@ export class DeliveryService {
   /**
    * Get single delivery by ID
    */
-  async getDeliveryById(deliveryId: string) {
+  async getDeliveryById(deliveryId: string, requester?: Requester) {
 
     const delivery = await prisma.delivery.findUnique({
       where: { id: parseInt(deliveryId, 10) },
@@ -123,91 +139,7 @@ export class DeliveryService {
       throw new AppError('Delivery not found', 404);
     }
 
-    return delivery;
-  }
-
-  /**
-   * Create new delivery assignment
-   */
-  async createDelivery(data: CreateDeliveryData) {
-
-    // Validate order exists and is ready for delivery
-    const order = await prisma.order.findUnique({
-      where: { id: data.orderId }
-    });
-
-    if (!order) {
-      throw new AppError('Order not found', 404);
-    }
-
-    if (!['ready_for_pickup', 'confirmed', 'preparing'].includes(order.status)) {
-      throw new AppError(
-        'Order must be confirmed, preparing, or ready for pickup before delivery assignment',
-        400
-      );
-    }
-
-    // Check if delivery already exists
-    const existingDelivery = await prisma.delivery.findFirst({
-      where: { orderId: data.orderId }
-    });
-
-    if (existingDelivery) {
-      throw new AppError('Delivery already exists for this order', 400);
-    }
-
-    // Validate agent exists and is available
-    const agent = await prisma.user.findUnique({
-      where: { id: data.agentId }
-    });
-
-    if (!agent || agent.role !== 'delivery_agent') {
-      throw new AppError('Invalid delivery agent', 400);
-    }
-
-    if (!agent.isAvailable) {
-      throw new AppError('Delivery agent is not available', 400);
-    }
-
-    const delivery = await prisma.delivery.create({
-      data: {
-        orderId: data.orderId,
-        agentId: data.agentId,
-        scheduledTime: data.scheduledTime || new Date(),
-        notes: data.notes,
-      },
-      include: {
-        order: {
-          include: {
-            customer: true
-          }
-        },
-        agent: true
-      }
-    });
-
-    // Update order with delivery agent
-    await prisma.order.update({
-      where: { id: data.orderId },
-      data: {
-        deliveryAgentId: data.agentId,
-        status: order.status === 'ready_for_pickup' ? 'out_for_delivery' : order.status,
-        orderHistory: {
-          create: {
-            status: order.status === 'ready_for_pickup' ? 'out_for_delivery' : order.status,
-            notes: 'Delivery assigned',
-            metadata: { deliveryId: delivery.id, agentId: data.agentId }
-          }
-        }
-      }
-    });
-
-    logger.info(`Delivery created for order: ${order.id}`, {
-      deliveryId: delivery.id,
-      orderId: data.orderId,
-      agentId: data.agentId
-    });
-
+    assertAgentOwnsDelivery(delivery, requester);
     return delivery;
   }
 
@@ -234,6 +166,20 @@ export class DeliveryService {
       }
     });
 
+    // The planned time changed: tell the agent (M9-T20). A failed notification never undoes the update.
+    const timeChanged = updateData.scheduledTime !== undefined
+      && (updateData.scheduledTime?.getTime() ?? null) !== (delivery.scheduledTime?.getTime() ?? null);
+    if (timeChanged && updated.agentId) {
+      try {
+        await notifyDeliveryRescheduled({
+          tenantId: resolveTenantId(updated.tenantId), agentId: updated.agentId, orderId: updated.orderId,
+          deliveryId: updated.id, scheduledTime: updated.scheduledTime,
+        });
+      } catch (error) {
+        logger.warn('Delivery rescheduled notification failed', { deliveryId, error: error instanceof Error ? error.message : String(error) });
+      }
+    }
+
     logger.info('Delivery updated', { deliveryId });
     return updated;
   }
@@ -241,7 +187,7 @@ export class DeliveryService {
   /**
    * Upload proof of delivery
    */
-  async uploadProofOfDelivery(deliveryId: string, data: UpdateProofData) {
+  async uploadProofOfDelivery(deliveryId: string, data: UpdateProofData, requester?: Requester) {
 
     const deliveryIdNum = parseInt(deliveryId, 10);
     const delivery = await prisma.delivery.findUnique({
@@ -252,6 +198,8 @@ export class DeliveryService {
     if (!delivery) {
       throw new AppError('Delivery not found', 404);
     }
+
+    assertAgentOwnsDelivery(delivery, requester);
 
     const updated = await prisma.delivery.update({
       where: { id: deliveryIdNum },
@@ -273,102 +221,137 @@ export class DeliveryService {
   }
 
   /**
+   * The delivery to complete. A positive id is a delivery row. An id of 0 or below is the placeholder the agent list
+   * gives an order with no row (-orderId): the row is made inside the completing transaction (id null here).
+   * Only an order that has an agent can be completed.
+   */
+  private async findOrPrepareDelivery(deliveryId: string) {
+    const idNum = parseInt(deliveryId, 10);
+    if (idNum > 0) {
+      const found = await prisma.delivery.findUnique({ where: { id: idNum }, include: { order: true } });
+      if (!found) throw new AppError('Delivery not found', 404);
+      return found;
+    }
+    const orderId = -idNum;
+    const existing = await prisma.delivery.findUnique({ where: { orderId }, include: { order: true } });
+    if (existing) return existing;
+    const order = await prisma.order.findUnique({ where: { id: orderId } });
+    if (!order) throw new AppError('Delivery not found', 404);
+    if (order.deliveryAgentId == null) throw new AppError('This order has no delivery agent', 400);
+    return {
+      id: null as number | null,
+      orderId: order.id,
+      tenantId: order.tenantId,
+      agentId: order.deliveryAgentId as number | null,
+      actualDeliveryTime: null as Date | null,
+      order,
+    };
+  }
+
+  /**
    * Complete delivery
    */
-  async completeDelivery(deliveryId: string, data: CompleteDeliveryData, userId?: string) {
+  async completeDelivery(deliveryId: string, data: CompleteDeliveryData, userId?: string, requester?: Requester) {
 
-    const delivery = await prisma.delivery.findUnique({
-      where: { id: parseInt(deliveryId, 10) },
-      include: { order: true }
-    });
+    const delivery = await this.findOrPrepareDelivery(deliveryId);
 
-    if (!delivery) {
-      throw new AppError('Delivery not found', 404);
-    }
+    assertAgentOwnsDelivery(delivery, requester);
 
     if (delivery.actualDeliveryTime) {
       throw new AppError('Delivery already completed', 400);
+    }
+    // An order delivered by another path (status change, 3PL sync) has no completion here; a second cash entry would double count
+    if (delivery.order.status === 'delivered') {
+      throw new AppError('Order already delivered', 400);
     }
 
     // Store order data before transaction
     const orderCodAmount = delivery.order.codAmount;
     const orderId = delivery.order.id;
+    // A Decimal is always truthy: an empty or zero amount from the agent falls back to the order's COD amount
+    const reportedAmount = Money.tryParse(data.codAmount);
+    const collectedAmount = reportedAmount && !reportedAmount.isZero()
+      ? reportedAmount
+      : (orderCodAmount ?? Money.ZERO);
+
+    // The agent (or an admin completing for them) is the actor of the move
+    const actor = actorOf(requester, userId ? parseInt(userId, 10) : undefined);
+
+    // A photo proof sent as proofData (the /m app) is also the signed-link photo; only our own upload links count
+    const photoLink = data.proofImageUrl ?? (data.proofType === 'photo' ? data.proofData : undefined);
+    const proofImageUrl = isUploadedFileUrl(photoLink) ? photoLink : undefined;
 
     // Complete delivery and update order in transaction
     const result = await prisma.$transaction(async (tx) => {
+      // An order with no delivery row yet gets its row here, in the same transaction (nothing creates it at assignment)
+      const deliveryRowId = delivery.id ?? (await tx.delivery.upsert({
+        where: { orderId: delivery.orderId },
+        create: { tenantId: delivery.tenantId, orderId: delivery.orderId, agentId: delivery.agentId, scheduledTime: new Date() },
+        update: {},
+        select: { id: true },
+      })).id;
+
       // Update delivery
       const updatedDelivery = await tx.delivery.update({
-        where: { id: parseInt(deliveryId, 10) },
+        where: { id: deliveryRowId },
         data: {
           actualDeliveryTime: new Date(),
           proofType: data.proofType,
           proofData: data.proofData,
-          proofImageUrl: data.proofImageUrl,
+          proofImageUrl,
           recipientName: data.recipientName,
           recipientPhone: data.recipientPhone
         }
       });
 
-      // Update order status
-      await tx.order.update({
-        where: { id: delivery.orderId },
-        data: {
-          status: 'delivered',
-          deliveryDate: new Date(),
-          paymentStatus: 'collected',
-          orderHistory: {
-            create: {
-              status: 'delivered',
-              notes: 'Order delivered successfully',
-              changedBy: userId ? parseInt(userId, 10) : null
-            }
+      // an admin completing for the assigned agent leaves a trace
+      if ((requester?.role === 'admin' || requester?.role === 'super_admin') && delivery.agentId !== requester.id) {
+        await tx.auditLog.create({
+          data: {
+            tenantId: resolveTenantId(delivery.tenantId),
+            userId: requester.id,
+            action: 'complete_delivery_for_agent',
+            resource: 'delivery',
+            resourceId: deliveryId,
+            metadata: { agentId: delivery.agentId }
           }
-        }
+        });
+      }
+
+      // Move the order to delivered through the state machine; it also takes the stock (F-657).
+      // D14: it posts revenue whatever the codAmount. The posting is the machine's shared one and
+      // idempotent (active-entry guard), so a repeat or an earlier status-path post leaves one entry.
+      const moved = await transitionOrder(delivery.orderId, 'delivered', actor, {
+        note: 'Order delivered successfully',
+        paymentStatus: 'collected',
+        postRevenueAlways: true,
+        tx,
       });
 
-      // Create transaction for COD collection
-      await tx.transaction.create({
+      // Create transaction for COD collection, only when this call moved the order to delivered
+      if (moved.changed) await tx.transaction.create({
         data: {
           orderId: delivery.orderId,
           type: 'cod_collection',
-          amount: data.codAmount || orderCodAmount || 0,
+          amount: collectedAmount,
           paymentMethod: 'cash',
           status: 'collected',
           description: 'COD payment collected on delivery',
           metadata: {
-            deliveryId: parseInt(deliveryId, 10),
+            deliveryId: deliveryRowId,
             collectedBy: delivery.agentId
           }
         }
       });
 
-      // Fetch order with items and products for GL entry creation
-      const orderWithItems = await tx.order.findUnique({
-        where: { id: delivery.orderId },
-        include: {
-          customer: true,
-          deliveryAgent: true,
-          customerRep: true,
-          orderItems: {
-            include: {
-              product: true
-            }
-          }
-        }
-      });
-
-      if (!orderWithItems) {
-        throw new AppError('Order not found for GL entry creation', 404);
+      // The machine posted the revenue entry (and set the flag and the order link) in the move's transaction.
+      // A move that changed nothing (already delivered) posts nothing.
+      const glEntry = moved.gl?.revenue ?? null;
+      const orderWithItems = moved.gl?.revenueOrder;
+      if (!glEntry || !orderWithItems) {
+        logger.warn(`Order ${delivery.orderId} revenue already recognized. Skipping GL entry.`);
+        return { delivery: updatedDelivery, glEntry: null, moved };
       }
-
-      // Check if revenue already recognized (prevent duplicate GL entries)
-      if (GLAutomationService.isRevenueAlreadyRecognized(orderWithItems)) {
-        logger.warn(`Order ${orderWithItems.id} revenue already recognized. Skipping GL entry.`);
-        return { delivery: updatedDelivery, glEntry: null };
-      }
-
-      // Calculate total COGS
-      const totalCOGS = GLAutomationService.calculateTotalCOGS(orderWithItems.orderItems);
 
       // Validate COGS and log warnings for missing values
       const cogsValidation = GLAutomationService.validateCOGS(orderWithItems.orderItems);
@@ -376,44 +359,26 @@ export class DeliveryService {
         GLAutomationService.logMissingCOGS(orderWithItems.id, cogsValidation.missingProducts);
       }
 
-      const glEntry = await GLAutomationService.createRevenueRecognitionEntry(
-        tx as any,
-        orderWithItems as any,
-        totalCOGS,
-        userId ? parseInt(userId, 10) : SYSTEM_USER_ID
-      );
-
-      // Update order with revenue recognized flag and GL entry link
-      await tx.order.update({
-        where: { id: delivery.orderId },
-        data: {
-          revenueRecognized: true,
-          glJournalEntryId: glEntry.id
-        }
-      });
-
       logger.info(`GL entry created for order ${orderWithItems.id}: ${glEntry.entryNumber}`);
 
-      // Create draft agent collection record with net amount (gross - agent commission)
-      if (orderWithItems.deliveryAgentId && orderWithItems.codAmount) {
-        const grossAmount = new Decimal(orderWithItems.codAmount.toString());
-        // Uses profile flat rate — must match createRevenueRecognitionEntry in glAutomationService
-        const agentCommission = orderWithItems.deliveryAgent?.commissionAmount
-          ? new Decimal(orderWithItems.deliveryAgent.commissionAmount.toString())
-          : new Decimal(0);
-        const netAmount = grossAmount.minus(agentCommission);
+      // Create draft agent collection record with the net amount: the cash collected minus the delivery fee the
+      // partner keeps (F-936). The state machine stamped the fee before it posted the revenue.
+      if (orderWithItems.deliveryAgentId && Money.isNonZero(orderWithItems.codAmount)) {
+        const netAmount = partnerNetCash(orderWithItems, Money.orZero(orderWithItems.codAmount));
 
         await agentReconciliationService.createDraftCollection(
           tx,
           orderWithItems.id,
           orderWithItems.deliveryAgentId,
-          netAmount.toNumber(),
-          updatedDelivery.actualDeliveryTime || new Date()
+          netAmount,
+          updatedDelivery.actualDeliveryTime || new Date(),
+          orderWithItems.tenantId
         );
       }
 
-      return { delivery: updatedDelivery, glEntry };
+      return { delivery: updatedDelivery, glEntry, moved };
     });
+    result.moved.afterCommit?.();
 
     logger.info(`Delivery completed for order: ${orderId}`, {
       deliveryId,
@@ -446,209 +411,6 @@ export class DeliveryService {
         entryNumber: result.glEntry.entryNumber
       } : null
     };
-  }
-
-  /**
-   * Mark delivery as failed
-   */
-  async markDeliveryFailed(
-    deliveryId: string,
-    reason: string,
-    userId?: string,
-    reschedule?: boolean
-  ) {
-
-    const delivery = await prisma.delivery.findUnique({
-      where: { id: parseInt(deliveryId, 10) },
-      include: { order: true }
-    });
-
-    if (!delivery) {
-      throw new AppError('Delivery not found', 404);
-    }
-
-    // Store order ID before transaction
-    const orderId = delivery.order.id;
-
-    const result = await prisma.$transaction(async (tx) => {
-      // Increment delivery attempts
-      const updatedDelivery = await tx.delivery.update({
-        where: { id: parseInt(deliveryId, 10) },
-        data: {
-          deliveryAttempts: { increment: 1 },
-          notes: `Failed delivery attempt: ${reason}`
-        }
-      });
-
-      // Update order status
-      const newStatus = reschedule ? 'ready_for_pickup' : 'failed_delivery';
-      await tx.order.update({
-        where: { id: delivery.orderId },
-        data: {
-          status: newStatus,
-          orderHistory: {
-            create: {
-              status: newStatus,
-              notes: `Delivery failed: ${reason}`,
-              changedBy: userId ? parseInt(userId, 10) : null,
-              metadata: { deliveryId: parseInt(deliveryId, 10), reason, reschedule }
-            }
-          }
-        }
-      });
-
-      // Create GL entry for failed delivery expense (only if not rescheduling)
-      let glEntry = null;
-      if (!reschedule) {
-        glEntry = await GLAutomationService.createFailedDeliveryEntry(
-          tx as any,
-          updatedDelivery,
-          delivery.order as any, // Cast as any because of potential include mismatches
-          userId ? parseInt(userId, 10) : SYSTEM_USER_ID
-        );
-        logger.info(`GL entry created for failed delivery ${deliveryId}: ${glEntry.entryNumber}`);
-      }
-
-      return { glEntry };
-    });
-
-    logger.warn(`Delivery failed for order: ${orderId}`, {
-      deliveryId,
-      reason,
-      reschedule,
-      glEntryCreated: !!result.glEntry
-    });
-
-    // Emit Socket.io event for GL entry creation (non-blocking)
-    if (result.glEntry) {
-      setImmediate(() => {
-        try {
-          const ioInstance = getSocketInstance() as any;
-          if (ioInstance) {
-            emitGLEntryCreated(ioInstance, result.glEntry, {
-              orderId: delivery.order.id,
-              orderNumber: delivery.order.id.toString(),
-              type: 'failed_delivery'
-            });
-          }
-        } catch (error) {
-          logger.error('Failed to emit GL entry created event', { error, deliveryId });
-        }
-      });
-    }
-
-    return {
-      message: 'Delivery marked as failed',
-      glEntry: result.glEntry ? {
-        id: result.glEntry.id,
-        entryNumber: result.glEntry.entryNumber
-      } : null
-    };
-  }
-
-  /**
-   * Get agent's delivery route for a specific date
-   */
-  async getAgentRoute(agentId: string, date?: Date) {
-    const targetDate = date || new Date();
-    const startOfDay = new Date(targetDate.setHours(0, 0, 0, 0));
-    const endOfDay = new Date(targetDate.setHours(23, 59, 59, 999));
-
-    const deliveries = await prisma.delivery.findMany({
-      where: {
-        agentId: parseInt(agentId, 10),
-        scheduledTime: {
-          gte: startOfDay,
-          lte: endOfDay
-        }
-      },
-      include: {
-        order: {
-          include: {
-            customer: {
-              select: {
-                firstName: true,
-                lastName: true,
-                phoneNumber: true
-              }
-            }
-          }
-        }
-      },
-      orderBy: { scheduledTime: 'asc' }
-    });
-
-    const route = deliveries.map((d) => ({
-      deliveryId: d.id,
-      orderId: d.orderId,
-      customer: d.order.customer,
-      address: d.order.deliveryAddress,
-      area: d.order.deliveryArea,
-      scheduledTime: d.scheduledTime,
-      status: d.order.status,
-      codAmount: d.order.codAmount,
-      notes: d.notes,
-      deliveryAttempts: d.deliveryAttempts
-    }));
-
-    return route;
-  }
-
-  /**
-   * Auto-assign delivery agent based on area and availability
-   */
-  async autoAssignAgent(orderId: string) {
-    const order = await prisma.order.findUnique({
-      where: { id: parseInt(orderId, 10) }
-    });
-
-    if (!order) {
-      throw new AppError('Order not found', 404);
-    }
-
-    // Find available agents in the same area
-    const availableAgents = await prisma.user.findMany({
-      where: {
-        role: 'delivery_agent',
-        isActive: true,
-        isAvailable: true
-      },
-      include: {
-        assignedOrdersAsAgent: {
-          where: {
-            deliveryArea: order.deliveryArea,
-            status: {
-              in: ['out_for_delivery', 'ready_for_pickup']
-            }
-          }
-        }
-      }
-    });
-
-    if (availableAgents.length === 0) {
-      throw new AppError('No available delivery agents found', 404);
-    }
-
-    // Sort by least assigned orders (load balancing)
-    availableAgents.sort(
-      (a, b) => a.assignedOrdersAsAgent.length - b.assignedOrdersAsAgent.length
-    );
-
-    const selectedAgent = availableAgents[0];
-
-    // Create delivery assignment
-    const delivery = await this.createDelivery({
-      orderId: parseInt(orderId, 10),
-      agentId: selectedAgent.id,
-      scheduledTime: new Date()
-    });
-
-    logger.info(`Auto-assigned delivery agent: ${selectedAgent.firstName} ${selectedAgent.lastName}`, {
-      orderId,
-      agentId: selectedAgent.id
-    });
-
-    return delivery;
   }
 
   /** Shared includes for order-based delivery queries */
@@ -688,7 +450,7 @@ export class DeliveryService {
       order: {
         id: order.id,
         status: order.status,
-        totalAmount: order.totalAmount ? Number(order.totalAmount) : 0,
+        totalAmount: Money.orZero(order.totalAmount),
         paymentStatus: order.paymentStatus,
         deliveryAddress: order.deliveryAddress ?? '',
         deliveryState: order.deliveryState ?? '',
@@ -723,23 +485,30 @@ export class DeliveryService {
 
     // Active statuses are always shown (no date filter); terminal statuses are date-filtered
     const ACTIVE_STATUSES: OrderStatus[] = ['ready_for_pickup', 'out_for_delivery'];
-    const TERMINAL_STATUSES: OrderStatus[] = ['delivered', 'failed_delivery'];
+    // No 'returned': an agent's list ends at delivered or failed; a return happens later, at the warehouse
+    const TERMINAL_STATUSES: OutcomeStatus[] = ['delivered', 'failed_delivery'];
 
     const hasDateFilter = !!(filters?.startDate || filters?.endDate);
-    const dateCondition: Prisma.OrderWhereInput = {};
+    const zone = getStoreTimeZone(getTenantId());
+    // A finished order belongs to the day of its outcome (delivery date, or the failed attempt), not the day it was placed
+    const range: Prisma.DateTimeFilter = {};
     if (hasDateFilter) {
-      dateCondition.createdAt = {};
       if (filters!.startDate) {
-        const parsed = new Date(filters!.startDate);
-        if (isNaN(parsed.getTime())) throw new AppError('Invalid startDate', 400);
-        dateCondition.createdAt.gte = parsed;
+        try {
+          range.gte = parseInclusiveBound(filters!.startDate, 'from', zone);
+        } catch {
+          throw new AppError('Invalid startDate', 400);
+        }
       }
       if (filters!.endDate) {
-        const parsed = new Date(filters!.endDate);
-        if (isNaN(parsed.getTime())) throw new AppError('Invalid endDate', 400);
-        dateCondition.createdAt.lte = parsed;
+        try {
+          range.lte = parseInclusiveBound(filters!.endDate, 'to', zone);
+        } catch {
+          throw new AppError('Invalid endDate', 400);
+        }
       }
     }
+    const finishedIn = (statuses: OutcomeStatus[]): Prisma.OrderWhereInput => ({ OR: statuses.map((s) => outcomeIn(s, range)) });
 
     // Build the base where clause
     // When date filter is present: active statuses (no date) OR terminal statuses (with date)
@@ -751,7 +520,7 @@ export class DeliveryService {
     if (hasDateFilter) {
       baseWhere.OR = [
         { status: { in: ACTIVE_STATUSES } },
-        { status: { in: TERMINAL_STATUSES }, ...dateCondition },
+        finishedIn(TERMINAL_STATUSES),
       ];
     } else {
       baseWhere.status = { in: [...ACTIVE_STATUSES, ...TERMINAL_STATUSES] };
@@ -764,13 +533,13 @@ export class DeliveryService {
       // Override status filter but preserve date logic for terminal statuses
       if (hasDateFilter) {
         const requestedActive = statuses.filter(s => ACTIVE_STATUSES.includes(s as OrderStatus)) as OrderStatus[];
-        const requestedTerminal = statuses.filter(s => TERMINAL_STATUSES.includes(s as OrderStatus)) as OrderStatus[];
+        const requestedTerminal = statuses.filter(s => TERMINAL_STATUSES.includes(s as OutcomeStatus)) as OutcomeStatus[];
         const orConditions: Prisma.OrderWhereInput[] = [];
         if (requestedActive.length > 0) {
           orConditions.push({ status: { in: requestedActive } });
         }
         if (requestedTerminal.length > 0) {
-          orConditions.push({ status: { in: requestedTerminal }, ...dateCondition });
+          orConditions.push(finishedIn(requestedTerminal));
         }
         if (orConditions.length > 0) {
           delete where.OR;
@@ -785,14 +554,15 @@ export class DeliveryService {
     if (filters?.search) {
       const term = filters.search.trim();
       const numericId = parseInt(term, 10);
+      const phoneSearch = customerPhoneSearch(term);
       // When we already have OR (from date filtering), wrap in AND
       const searchOr: Prisma.OrderWhereInput[] = [
         { customer: { firstName: { contains: term, mode: 'insensitive' } } },
         { customer: { lastName: { contains: term, mode: 'insensitive' } } },
-        { customer: { phoneNumber: { contains: term } } },
+        ...(phoneSearch ? [phoneSearch] : []),
         { deliveryAddress: { contains: term, mode: 'insensitive' } },
         { deliveryArea: { contains: term, mode: 'insensitive' } },
-        ...(Number.isFinite(numericId) ? [{ id: numericId }] : []),
+        ...(Number.isFinite(numericId) && numericId <= 2147483647 ? [{ id: numericId }] : []),
       ];
       if (where.OR) {
         // Combine existing OR (date/status) with search OR via AND
@@ -815,7 +585,7 @@ export class DeliveryService {
     if (hasDateFilter) {
       countWhere.OR = [
         { status: { in: ACTIVE_STATUSES } },
-        { status: { in: TERMINAL_STATUSES }, ...dateCondition },
+        finishedIn(TERMINAL_STATUSES),
       ];
     } else {
       countWhere.status = { in: [...ACTIVE_STATUSES, ...TERMINAL_STATUSES] };
@@ -823,13 +593,14 @@ export class DeliveryService {
     if (filters?.search) {
       const term = filters.search.trim();
       const numericId = parseInt(term, 10);
+      const phoneSearch = customerPhoneSearch(term);
       const searchOr: Prisma.OrderWhereInput[] = [
         { customer: { firstName: { contains: term, mode: 'insensitive' } } },
         { customer: { lastName: { contains: term, mode: 'insensitive' } } },
-        { customer: { phoneNumber: { contains: term } } },
+        ...(phoneSearch ? [phoneSearch] : []),
         { deliveryAddress: { contains: term, mode: 'insensitive' } },
         { deliveryArea: { contains: term, mode: 'insensitive' } },
-        ...(Number.isFinite(numericId) ? [{ id: numericId }] : []),
+        ...(Number.isFinite(numericId) && numericId <= 2147483647 ? [{ id: numericId }] : []),
       ];
       if (countWhere.OR) {
         const existingOr = countWhere.OR;
@@ -898,95 +669,25 @@ export class DeliveryService {
       throw new AppError('Order not found', 404);
     }
 
+    // The agent's own order with no row yet: make it, so the app gets a real id to complete or fail against
+    if (!order.delivery && agentUserId != null && order.deliveryAgentId != null) {
+      order.delivery = await prisma.delivery.upsert({
+        where: { orderId: order.id },
+        create: { tenantId: order.tenantId, orderId: order.id, agentId: order.deliveryAgentId, scheduledTime: new Date() },
+        update: {},
+        select: DeliveryService.deliverySelect,
+      });
+    }
+
     return this.mapOrderToDeliveryItem(order, {
       orderItems: order.orderItems.map((item) => ({
         id: item.id,
         quantity: item.quantity,
-        unitPrice: Number(item.unitPrice),
-        totalPrice: Number(item.totalPrice),
+        unitPrice: item.unitPrice,
+        totalPrice: item.totalPrice,
         product: { id: item.product.id, name: item.product.name },
       })),
     });
-  }
-
-  /**
-   * Get delivery statistics for an agent
-   */
-  async getAgentStats(agentId: string, filters?: { startDate?: Date; endDate?: Date }) {
-    const where: Prisma.DeliveryWhereInput = { agentId: parseInt(agentId, 10) };
-
-    if (filters?.startDate || filters?.endDate) {
-      where.createdAt = {};
-      if (filters.startDate) where.createdAt.gte = filters.startDate;
-      if (filters.endDate) where.createdAt.lte = filters.endDate;
-    }
-
-    const [totalDeliveries, completedDeliveries, failedDeliveries, deliveries] = await Promise.all([
-      prisma.delivery.count({
-        where: {
-          ...where,
-          order: { deletedAt: null }
-        }
-      }),
-      prisma.delivery.count({
-        where: {
-          ...where,
-          actualDeliveryTime: { not: null },
-          order: { deletedAt: null }
-        }
-      }),
-      prisma.delivery.count({
-        where: {
-          ...where,
-          deliveryAttempts: { gt: 1 },
-          order: { deletedAt: null }
-        }
-      }),
-      prisma.delivery.findMany({
-        where: {
-          ...where,
-          actualDeliveryTime: { not: null },
-          scheduledTime: { not: null },
-          order: { deletedAt: null }
-        },
-        select: {
-          scheduledTime: true,
-          actualDeliveryTime: true
-        }
-      })
-    ]);
-
-    // Calculate on-time delivery rate
-    let onTimeDeliveries = 0;
-    let totalDeliveryTime = 0;
-
-    deliveries.forEach((d) => {
-      if (d.scheduledTime && d.actualDeliveryTime) {
-        const diff = d.actualDeliveryTime.getTime() - d.scheduledTime.getTime();
-        totalDeliveryTime += diff;
-
-        if (d.actualDeliveryTime <= d.scheduledTime) {
-          onTimeDeliveries++;
-        }
-      }
-    });
-
-    const avgDeliveryTime =
-      deliveries.length > 0
-        ? Math.round(totalDeliveryTime / deliveries.length / (1000 * 60)) // Convert to minutes
-        : 0;
-
-    const onTimeRate = deliveries.length > 0 ? (onTimeDeliveries / deliveries.length) * 100 : 0;
-
-    return {
-      totalDeliveries,
-      completedDeliveries,
-      failedDeliveries,
-      pendingDeliveries: totalDeliveries - completedDeliveries,
-      successRate: totalDeliveries > 0 ? (completedDeliveries / totalDeliveries) * 100 : 0,
-      onTimeRate,
-      avgDeliveryTime
-    };
   }
 }
 

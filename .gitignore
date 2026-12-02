@@ -145,3 +145,14 @@ backend/test_output.txt
 # Local per-developer docker-compose overrides (machine-specific connection
 # details / local credentials — never commit)
 docker-compose.*.override.yml
+
+# Competitor research raw captures (kept local, too large for git)
+docs/research/competitors/*/screens/
+docs/research/competitors/*/evidence/
+docs/research/competitors/*/raw/
+
+# Script reports (phone collision CSVs etc.)
+backend/scripts/output/
+
+# Screenshot script output (M3-T69): the PNGs go on the PR, not in git
+docs/screenshots/m3/

@@ -8,6 +8,13 @@ jest.mock('../../utils/logger', () => ({
   default: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
 
+// Available to sell (on hand less reserved) of every product asked for; tests set it
+let mockAvailable = 5;
+jest.mock('../../services/stockService', () => ({
+  __esModule: true,
+  getAvailableMany: async (ids: number[]) => new Map(ids.map((id) => [id, mockAvailable])),
+}));
+
 import { prismaMock } from '../mocks/prisma.mock';
 import { CheckoutFormService, clearCheckoutFormConfigCache } from '../../services/checkoutFormService';
 import { AppError } from '../../middleware/errorHandler';
@@ -77,11 +84,20 @@ describe('CheckoutFormService', () => {
     // restore it rather than wondering why a slug they can't see is taken.
     it('names the archive when an archived form holds the slug', async () => {
       (prismaMock.checkoutForm.findFirst as any).mockResolvedValue(
-        makeForm({ isActive: false }) as any
+        makeForm({ isActive: false, archivedAt: new Date() }) as any
       );
 
       await expect(checkoutFormService.createCheckoutForm(makeCreateData())).rejects.toThrow(
         /archived checkout form already uses this slug/i
+      );
+    });
+
+    // "Archived" means archivedAt is set (COD-33): an inactive form is just switched off.
+    it('does not call a merely inactive form archived', async () => {
+      (prismaMock.checkoutForm.findFirst as any).mockResolvedValue(makeForm({ isActive: false, archivedAt: null }) as any);
+
+      await expect(checkoutFormService.createCheckoutForm(makeCreateData())).rejects.toThrow(
+        /Checkout form with this slug already exists/i
       );
     });
 
@@ -165,6 +181,8 @@ describe('CheckoutFormService', () => {
 
   // ───────────────────────────── getCheckoutFormBySlug ─────────────────────────────
   describe('getCheckoutFormBySlug', () => {
+    beforeEach(() => { clearCheckoutFormConfigCache(); mockAvailable = 5; }); // the page reads through the config cache, keyed by slug
+
     it('returns sanitized form when found (hides stock quantity)', async () => {
       const form = {
         ...makeForm(),
@@ -183,7 +201,23 @@ describe('CheckoutFormService', () => {
       expect((result.product as any).inStock).toBe(true);
     });
 
-    it('inStock is false when stockQuantity is 0', async () => {
+    it('the public page carries the pixel ids on the real app and none on staging', async () => {
+      const form = { ...makeForm(), pixelConfig: { facebookPixelId: '1234567890' }, product: { name: 'P', description: '', price: 1, imageUrl: null, stockQuantity: 5, stopAtZeroStock: false, productType: 'physical' } };
+      (prismaMock.checkoutForm.findUnique as any).mockResolvedValue(form as any);
+      const saved = process.env.APP_ENV;
+      try {
+        process.env.APP_ENV = 'staging';
+        expect((await checkoutFormService.getCheckoutFormBySlug('test-form') as any).pixelConfig).toBeNull();
+        clearCheckoutFormConfigCache();
+        delete process.env.APP_ENV;
+        expect((await checkoutFormService.getCheckoutFormBySlug('test-form') as any).pixelConfig).toEqual({ facebookPixelId: '1234567890' });
+      } finally {
+        if (saved === undefined) delete process.env.APP_ENV; else process.env.APP_ENV = saved;
+      }
+    });
+
+    it('inStock is false when nothing is available to sell, whatever the cached on-hand says', async () => {
+      mockAvailable = 0;
       const form = {
         ...makeForm(),
         product: {
@@ -191,7 +225,8 @@ describe('CheckoutFormService', () => {
           description: 'Desc',
           price: 100,
           imageUrl: null,
-          stockQuantity: 0,
+          stockQuantity: 40,
+          stopAtZeroStock: true,
         },
       };
       (prismaMock.checkoutForm.findUnique as any).mockResolvedValue(form as any);
@@ -255,13 +290,27 @@ describe('CheckoutFormService', () => {
       expect(result).toBeDefined();
     });
 
+    it('ties a package and an upsell update to the form being edited (formId in the where)', async () => {
+      (prismaMock.checkoutForm.findUnique as any).mockResolvedValue(makeForm({ packages: [], upsells: [] }) as any);
+      (prismaMock.$transaction as any).mockImplementation(async (cb: any) => cb(prismaMock));
+      (prismaMock.checkoutForm.update as any).mockResolvedValue(makeForm() as any);
+
+      await checkoutFormService.updateCheckoutForm('1', {
+        packages: [{ id: 7, name: 'P', price: 10, quantity: 1 }] as any,
+        upsells: [{ id: 9, name: 'U', price: 5, items: [] }] as any,
+      });
+
+      expect((prismaMock.formPackage.update as any).mock.calls[0][0].where).toEqual({ id: 7, formId: 1 });
+      expect((prismaMock.formUpsell.update as any).mock.calls[0][0].where).toEqual({ id: 9, formId: 1 });
+    });
+
     // Same archived-slug case as create, on the rename path.
     it('names the archive when renaming onto a slug an archived form holds', async () => {
       (prismaMock.checkoutForm.findUnique as any).mockResolvedValue(
         makeForm({ slug: 'original', packages: [], upsells: [] }) as any
       );
       (prismaMock.checkoutForm.findFirst as any).mockResolvedValue(
-        makeForm({ slug: 'taken', isActive: false }) as any
+        makeForm({ slug: 'taken', isActive: false, archivedAt: new Date() }) as any
       );
 
       await expect(
@@ -342,9 +391,10 @@ describe('CheckoutFormService', () => {
       ).rejects.toThrow(AppError);
     });
 
-    it('translates stockQuantity into inStock boolean on the returned product', async () => {
+    it('translates available to sell into inStock boolean on the returned product', async () => {
+      mockAvailable = 0;
       (prismaMock.checkoutForm.findFirst as any).mockResolvedValue(
-        makeForm({ product: { ...makeForm().product, stockQuantity: 0 } }) as any
+        makeForm({ product: { ...makeForm().product, stockQuantity: 40, stopAtZeroStock: true } }) as any
       );
       const out = await checkoutFormService.getCheckoutFormForPreview(1, null);
       expect((out.product as any).inStock).toBe(false);
@@ -369,7 +419,7 @@ describe('CheckoutFormService', () => {
 
       const result = await checkoutFormService.getFormStats('1');
       expect(result.totalSubmissions).toBe(0);
-      expect(result.totalRevenue).toBe(0);
+      expect(result.totalRevenue).toBe('0.00');
     });
   });
 });

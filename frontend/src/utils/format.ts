@@ -1,17 +1,47 @@
 import { format, formatDistance, formatRelative } from 'date-fns';
 import { useConfigStore } from '../stores/configStore';
+import { formatMoney, parseMoney } from './money';
+import { getCurrencySymbol } from './countries';
 
-export const formatCurrency = (amount: number, currency?: string): string => {
-  const globalCurrency = useConfigStore.getState().currency;
-  const targetCurrency = currency || globalCurrency || 'USD';
+/** The store currency from config (F-100, O5). 'USD' until the config loads. */
+export const getStoreCurrency = (): string => useConfigStore.getState().currency || 'USD';
 
-  return new Intl.NumberFormat('en-US', {
-    style: 'currency',
-    currency: targetCurrency,
-    // narrowSymbol renders the local glyph (GH₵5,680.00) instead of the ISO
-    // code prefix (GHS 5,680.00) that 'symbol' falls back to for GHS/NGN.
-    currencyDisplay: 'narrowSymbol',
-  }).format(amount);
+/**
+ * The one money formatter. Amount in the store currency by default; pass `currency` for a record that has its own.
+ * An unknown or malformed code never throws: it shows "XYZ 1,234.50". Whole amounts drop the cents.
+ * The formatting itself is `formatMoney` in ./money, which the public checkout and the embed use without the admin app's stores.
+ */
+export const formatCurrency = (amount: string | number | null | undefined, currency?: string): string =>
+  formatMoney(amount, currency || getStoreCurrency());
+
+/** The sign of a currency alone ("GH₵"), from the same Intl formatter as `formatCurrency`. The store currency by default. */
+export const currencySymbol = (currency: string = getStoreCurrency()): string => {
+  try {
+    const parts = new Intl.NumberFormat('en-US', { style: 'currency', currency, currencyDisplay: 'narrowSymbol' }).formatToParts(0);
+    return parts.find((p) => p.type === 'currency')?.value ?? currency;
+  } catch {
+    return currency;
+  }
+};
+
+/** "₦112 = GH₵1": the rate used, `rate` = units of `foreign` for 1 unit of the store currency on that day. */
+export const formatRateUsed = (foreign: string, rate: number, store: string = getStoreCurrency()): string =>
+  `${getCurrencySymbol(foreign)}${new Intl.NumberFormat('en-US', { maximumFractionDigits: 4 }).format(rate)} = ${getCurrencySymbol(store)}1`;
+
+/**
+ * An amount in another currency (for example Meta ad spend in NGN) shown in the store currency at that day's rate.
+ * `text` is the converted amount; `rateText` is the rate used, for the page to show next to it ("₦112 = GH₵1").
+ * Without a usable rate the amount stays in its own currency and `rateText` is empty, so nothing is converted on a guess.
+ */
+export const formatConverted = (
+  amount: string | number | null | undefined,
+  foreign: string,
+  rate: number | null | undefined,
+  store: string = getStoreCurrency(),
+): { text: string; rateText: string } => {
+  if (foreign === store) return { text: formatCurrency(amount, store), rateText: '' };
+  if (!rate || !Number.isFinite(rate) || rate <= 0) return { text: formatCurrency(amount, foreign), rateText: '' };
+  return { text: formatCurrency(parseMoney(amount) / rate, store), rateText: formatRateUsed(foreign, rate, store) };
 };
 
 export const formatNumber = (value: number): string => {
@@ -21,6 +51,52 @@ export const formatNumber = (value: number): string => {
 export const formatDate = (date: string | Date, formatStr: string = 'MMM dd, yyyy'): string => {
   return format(new Date(date), formatStr);
 };
+
+/** Today as YYYY-MM-DD in the viewer's own zone (toISOString is UTC and gives tomorrow after 23:00 in Lagos). */
+export const todayYmd = (now: Date = new Date()): string => format(now, 'yyyy-MM-dd');
+
+/** The store's time zone, as the order timeline and drawer show it (the backend store zone is Africa/Accra too). */
+export const STORE_ZONE = 'Africa/Accra';
+
+/** "04:46" in store time, never the browser's zone, so a screen and the order timeline show the same minute. */
+export function storeClock(iso: string | Date): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleTimeString('en-GB', { timeZone: STORE_ZONE, hour: '2-digit', minute: '2-digit', hour12: false });
+}
+
+/** "1 Dec 2026, 04:46" in store time. */
+export function storeDateTime(iso: string | Date): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleString('en-GB', { timeZone: STORE_ZONE, day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+}
+
+/** "1 Dec 2026" in store time. */
+export function storeDate(iso: string | Date): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleDateString('en-GB', { timeZone: STORE_ZONE, day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+/** A day in store time: "2026-12-01" (the start of the store day is what the API reads for a date-only value). */
+export function storeDay(d: string | Date = new Date()): string {
+  const dt = new Date(d);
+  if (Number.isNaN(dt.getTime())) return '';
+  return new Intl.DateTimeFormat('en-CA', { timeZone: STORE_ZONE }).format(dt);
+}
+
+/** "Tue, 1 Dec": the store day, for a screen header. */
+export function storeDayLabel(d: Date = new Date()): string {
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleDateString('en-GB', { timeZone: STORE_ZONE, weekday: 'short', day: 'numeric', month: 'short' });
+}
+
+/** "14 Oct, 09:42": day, short month and 24-hour time, for a log row, a bubble time or an activity line. */
+export function formatStamp(iso: string): string {
+  const d = new Date(iso);
+  return `${d.getDate()} ${d.toLocaleString('en-GB', { month: 'short' })}, ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
 
 export const formatDateTime = (date: string | Date): string => {
   return format(new Date(date), 'MMM dd, yyyy HH:mm');
@@ -41,6 +117,15 @@ export const formatPhone = (phone: string): string => {
     return '(' + match[1] + ') ' + match[2] + '-' + match[3];
   }
   return phone;
+};
+
+// Local display for a stored E.164 phone (F-362), same rule as backend formatPhoneLocal.
+export const formatPhoneLocal = (e164: string): string => {
+  const gh = /^\+233(\d{2})(\d{3})(\d{4})$/.exec(e164);
+  if (gh) return `0${gh[1]} ${gh[2]} ${gh[3]}`;
+  const ng = /^\+234(\d{3})(\d{3})(\d{4})$/.exec(e164);
+  if (ng) return `0${ng[1]} ${ng[2]} ${ng[3]}`;
+  return e164;
 };
 
 export const formatPercentage = (value: number, decimals: number = 1): string => {

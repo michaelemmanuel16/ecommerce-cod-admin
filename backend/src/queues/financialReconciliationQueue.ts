@@ -1,9 +1,11 @@
 import Bull from 'bull';
 import { FinancialSyncService } from '../services/financialSyncService';
+import { ORDER_GL_INCLUDE } from '../services/glAutomationService';
 import prisma from '../utils/prisma';
 import logger from '../utils/logger';
-import { SYSTEM_USER_ID } from '../config/constants';
-import { tenantStorage } from '../utils/tenantContext';
+import { getSystemUserId } from '../services/systemUserService';
+import { runInTenantOf } from '../utils/tenantContext';
+import { forEachTenant } from '../utils/tenantLoop';
 
 const redisConfig = {
     host: process.env.REDIS_HOST || 'localhost',
@@ -29,9 +31,50 @@ export const financialReconciliationQueue = process.env.NODE_ENV === 'test'
         }
     });
 
+// One idempotent sync for both the post-delivery job and the 15-minute reconcile: both end in
+// FinancialSyncService.syncOrderFinancialData, whose GL posting skips an order that already has an
+// active revenue entry, so the two can never double post.
+// Order.tenantId is nullable, so continue inside the order's own tenant (a NULL-tenant legacy row
+// runs unscoped, with a log line) — otherwise every financial row is tagged tenant_id = NULL.
+// The caller passes the actor, looked up before a NULL-tenant row drops to unscoped.
+const syncOrderFinancials = async (order: any, actorId: number) => {
+    return runInTenantOf(
+        order.tenantId,
+        'financial-reconciliation',
+        () => FinancialSyncService.syncOrderFinancialData(prisma as any, order, actorId)
+    );
+};
+
+// Post-delivery sync: queued after the move commits (M1-T10). Bull retries (3 attempts, backoff).
+export const processOrderFinancialSync = async (job: { data: { orderId: number; tenantId?: string | null; userId?: number } }) => {
+    const { orderId, tenantId, userId } = job.data;
+    await runInTenantOf(tenantId, 'order-financial-sync', async () => {
+        const order = await prisma.order.findFirst({
+            where: { id: orderId, deletedAt: null },
+            include: ORDER_GL_INCLUDE,
+        });
+        if (!order) return;
+        await syncOrderFinancials(order, userId ?? await getSystemUserId(order.tenantId));
+    });
+};
+
+/** Queue the post-delivery financial sync. A queue failure is logged; the reconcile job is the safety net. */
+export const enqueueOrderFinancialSync = async (orderId: number, tenantId: string | null | undefined, userId?: number) => {
+    try {
+        await financialReconciliationQueue.add('sync-order-financials', { orderId, tenantId, userId });
+    } catch (error: any) {
+        logger.error(`Could not queue financial sync for order ${orderId}; reconcile will catch it:`, error.message);
+    }
+};
+
 // Find delivered orders missing financial records and retry sync
-financialReconciliationQueue.process('reconcile-delivered-orders', async () => {
+export const processReconcileDeliveredOrders = async () => {
     logger.info('Processing financial reconciliation job...');
+    // Once per tenant, each inside its own tenant context
+    await forEachTenant('Financial reconciliation', reconcileTenantOrders);
+};
+
+async function reconcileTenantOrders() {
 
     const unsynced = await prisma.order.findMany({
         where: {
@@ -40,12 +83,7 @@ financialReconciliationQueue.process('reconcile-delivered-orders', async () => {
             codAmount: { gt: 0 },
             deletedAt: null,
         },
-        include: {
-            orderItems: { include: { product: true } },
-            customer: true,
-            deliveryAgent: true,
-            customerRep: true,
-        },
+        include: ORDER_GL_INCLUDE,
         take: 50, // Process in bounded batches to limit job duration
         orderBy: { updatedAt: 'asc' }, // Oldest first
     });
@@ -57,24 +95,15 @@ financialReconciliationQueue.process('reconcile-delivered-orders', async () => {
 
     logger.info(`Financial reconciliation: found ${unsynced.length} delivered orders missing financial records.`);
 
+    // One lookup per tenant, not per order
+    const actorId = await getSystemUserId();
+
     let synced = 0;
     let failed = 0;
 
     for (const order of unsynced) {
         try {
-            // This cron runs in a Bull worker with no HTTP request, so there is
-            // no AsyncLocalStorage tenant context. Establish it from the order's
-            // own tenant before syncing — otherwise every financial row this job
-            // writes (account_transactions, Transaction, AgentCollection) is
-            // tagged tenant_id = NULL and disappears from tenant-scoped reporting.
-            const result = await tenantStorage.run(
-                { tenantId: (order as any).tenantId ?? null },
-                () => FinancialSyncService.syncOrderFinancialData(
-                    prisma as any,
-                    order as any,
-                    SYSTEM_USER_ID
-                )
-            );
+            const result = await syncOrderFinancials(order, actorId);
 
             if (result.transaction || result.journalEntry) {
                 synced++;
@@ -96,7 +125,9 @@ financialReconciliationQueue.process('reconcile-delivered-orders', async () => {
     } else if (failed > 0) {
         logger.warn(`Partial reconciliation: ${failed}/${unsynced.length} orders failed — next run will retry.`);
     }
-});
+}
+financialReconciliationQueue.process('reconcile-delivered-orders', processReconcileDeliveredOrders);
+financialReconciliationQueue.process('sync-order-financials', processOrderFinancialSync);
 
 // Setup the daily cron
 export const setupFinancialReconciliationCron = async () => {

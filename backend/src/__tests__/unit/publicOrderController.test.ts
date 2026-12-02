@@ -1,5 +1,11 @@
 import { describe, it, expect, beforeEach, jest } from '@jest/globals';
 
+// Available to sell is read from the levels; these tests run on a mocked client
+jest.mock('../../services/stockService', () => ({
+  getAvailableToSell: async () => 10,
+  getAvailableMany: async (ids: number[]) => new Map(ids.map((id) => [id, 10])),
+}));
+
 jest.mock('../../services/paystackService', () => ({
   paystackService: {
     initializeTransaction: jest.fn(),
@@ -7,9 +13,9 @@ jest.mock('../../services/paystackService', () => ({
   },
 }));
 
-jest.mock('../../services/workflowService', () => ({
+jest.mock('../../utils/appEvents', () => ({
   __esModule: true,
-  default: { triggerOrderCreatedWorkflows: jest.fn() },
+  emitOrderCreatedEvent: jest.fn(),
 }));
 
 jest.mock('../../services/checkoutFormService', () => ({
@@ -30,11 +36,19 @@ jest.mock('../../utils/logger', () => ({
 }));
 
 import { prismaMock } from '../mocks/prisma.mock';
+import { clearTenantFeaturesCache } from '../../services/tenantFeatures';
 import * as paystackServiceModule from '../../services/paystackService';
 import { createPublicOrder } from '../../controllers/publicOrderController';
 import logger from '../../utils/logger';
-import workflowService from '../../services/workflowService';
+import * as Money from '../../utils/money';
+import { emitOrderCreatedEvent } from '../../utils/appEvents';
 import { metaCapiService } from '../../services/metaCapiService';
+
+// features.prepaidPhysical on: physical forms may take online methods (F-402). Tests of the flag set it themselves.
+beforeEach(() => {
+  clearTenantFeaturesCache();
+  (prismaMock.systemConfig.findUnique as any).mockResolvedValue({ features: { prepaidPhysical: true } });
+});
 
 const mockedLogger = logger as jest.Mocked<typeof logger>;
 
@@ -73,7 +87,7 @@ function physicalForm(overrides: Record<string, unknown> = {}) {
   };
 }
 
-const buyer = { name: 'Ama Mensah', phoneNumber: '0241234567', address: '12 St', state: 'Greater Accra' };
+const buyer = { name: 'Ama Mensah', phoneNumber: '0241234567', address: '12 St', state: 'Greater Accra', town: 'Osu', landmark: 'Opposite the Total station' };
 
 describe('publicOrderController.createPublicOrder — payment-method enforcement (MAN-58)', () => {
   beforeEach(() => {
@@ -131,7 +145,7 @@ describe('publicOrderController.createPublicOrder — deferred Paystack creation
       physicalForm({ codEnabled: false, paystackFullEnabled: true }),
     );
     // New customer
-    (prismaMock.customer.findFirst as any).mockResolvedValue(null);
+    (prismaMock.customer.findMany as any).mockResolvedValue([]);
     (prismaMock.customer.create as any).mockResolvedValue({
       id: 7, firstName: 'Ama', lastName: 'Mensah', phoneNumber: buyer.phoneNumber, email: null,
     });
@@ -158,7 +172,7 @@ describe('publicOrderController.createPublicOrder — deferred Paystack creation
     // A pending checkout snapshot is stored, keyed by the Paystack reference.
     expect(prismaMock.pendingCheckout.create).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ reference: 'ref_abc123', paymentMethod: 'paystack_full' }),
+        data: expect.objectContaining({ reference: 'ref_abc123', paymentMethod: 'online_full', provider: 'paystack' }),
       }),
     );
     // The buyer's name is forwarded to Paystack so the receipt shows the payer.
@@ -180,6 +194,42 @@ describe('publicOrderController.createPublicOrder — deferred Paystack creation
     );
   });
 
+  // F-405 / M0-T22: order money is major units. Only the Paystack charge is minor units.
+  it('deposit checkout of 249.00 at 30% charges 7470 minor units and stores balanceDue 174.30 in major units', async () => {
+    (prismaMock.checkoutForm.findFirst as any).mockResolvedValue(
+      physicalForm({
+        codEnabled: false,
+        paystackDepositEnabled: true,
+        depositPercent: 30,
+        packages: [{ id: 10, name: 'Single', price: 249, quantity: 1, originalPrice: null, discountType: 'none', discountValue: 0 }],
+      }),
+    );
+    (prismaMock.customer.findMany as any).mockResolvedValue([]);
+    (prismaMock.customer.create as any).mockResolvedValue({
+      id: 7, firstName: 'Ama', lastName: 'Mensah', phoneNumber: buyer.phoneNumber, email: null,
+    });
+    (prismaMock.formSubmission.findFirst as any).mockResolvedValue(null);
+    (prismaMock.order.findFirst as any).mockResolvedValue(null);
+    (prismaMock.pendingCheckout.create as any).mockResolvedValue({ id: 1 });
+    (mockedPaystack.initializeTransaction as any).mockResolvedValue({
+      authorization_url: 'https://paystack.co/pay/abc',
+      reference: 'ref_dep',
+    });
+
+    await createPublicOrder(
+      buildReq({ formData: buyer, selectedPackage: { id: 10 }, paymentMethod: 'paystack_deposit', totalAmount: 249 }),
+      buildRes(),
+      jest.fn(),
+    );
+
+    const data = (prismaMock.pendingCheckout.create as any).mock.calls[0][0].data;
+    expect(data.paystackChargeMinor).toBe(7470);
+    expect(Money.toApi(data.totalAmount)).toBe('249.00');
+    expect(Money.toApi(data.balanceDue)).toBe('174.30');
+    expect(Money.toApi(data.codAmount)).toBe('174.30');
+    expect((mockedPaystack.initializeTransaction as any).mock.calls[0][2]).toBe(7470);
+  });
+
   // MAN-82 synthesized-address guard: Paystack needs an email, so a blank one is
   // synthesized as `<phone>@codadminpro.com` — but that placeholder is LOCAL to the
   // Paystack init call and must never be persisted onto Customer.email, or it would
@@ -188,7 +238,7 @@ describe('publicOrderController.createPublicOrder — deferred Paystack creation
     (prismaMock.checkoutForm.findFirst as any).mockResolvedValue(
       physicalForm({ codEnabled: false, paystackFullEnabled: true }),
     );
-    (prismaMock.customer.findFirst as any).mockResolvedValue(null); // new customer
+    (prismaMock.customer.findMany as any).mockResolvedValue([]); // new customer
     (prismaMock.customer.create as any).mockResolvedValue({
       id: 8, firstName: 'Ama', lastName: 'Mensah', phoneNumber: buyer.phoneNumber, email: null,
     });
@@ -228,9 +278,9 @@ describe('publicOrderController.createPublicOrder — email linking (issue #1)',
 
   it('updates a returning customer with the email typed at checkout, even when they already had a different one', async () => {
     (prismaMock.checkoutForm.findFirst as any).mockResolvedValue(physicalForm()); // COD
-    (prismaMock.customer.findFirst as any).mockResolvedValue({
+    (prismaMock.customer.findMany as any).mockResolvedValue([{
       id: 7, firstName: 'Ama', lastName: 'Mensah', phoneNumber: buyer.phoneNumber, email: 'old@x.com', alternatePhone: null,
-    });
+    }]);
     (prismaMock.customer.update as any).mockResolvedValue({
       id: 7, firstName: 'Ama', lastName: 'Mensah', phoneNumber: buyer.phoneNumber, email: 'new@x.com',
     });
@@ -269,16 +319,15 @@ describe('publicOrderController.createPublicOrder — archived customers', () =>
   });
 
   function codOrderMocks() {
-    // The completed-order path calls .catch() on both of these, and
-    // clearAllMocks() strips the module-level implementations — so they have to
+    // The completed-order path calls .catch() on this, and
+    // clearAllMocks() strips the module-level implementation — so it has to
     // be re-armed here or the controller throws after the order is created.
-    (workflowService.triggerOrderCreatedWorkflows as any).mockResolvedValue(undefined);
     (metaCapiService.fireCapiPurchaseEvent as any).mockResolvedValue(undefined);
     (prismaMock.checkoutForm.findFirst as any).mockResolvedValue(physicalForm());
     (prismaMock.formSubmission.findFirst as any).mockResolvedValue(null);
     (prismaMock.order.findFirst as any).mockResolvedValue(null);
     (prismaMock.order.create as any).mockResolvedValue({
-      id: 55, totalAmount: 250, status: 'pending_confirmation', orderType: 'physical',
+      id: 55, tenantId: 'tenant-1', totalAmount: 250, status: 'pending_confirmation', orderType: 'physical',
     });
     (prismaMock.formSubmission.create as any).mockResolvedValue({ id: 1 });
   }
@@ -289,7 +338,7 @@ describe('publicOrderController.createPublicOrder — archived customers', () =>
       id: 7, firstName: 'Ama', lastName: 'Mensah', phoneNumber: buyer.phoneNumber,
       email: null, alternatePhone: null, isActive: false,
     };
-    (prismaMock.customer.findFirst as any).mockResolvedValue(archived);
+    (prismaMock.customer.findMany as any).mockResolvedValue([archived]);
     (prismaMock.customer.update as any).mockResolvedValue({ ...archived, isActive: true });
 
     const res = buildRes();
@@ -307,14 +356,16 @@ describe('publicOrderController.createPublicOrder — archived customers', () =>
     });
     expect(prismaMock.customer.create).not.toHaveBeenCalled();
     expect(res.status).toHaveBeenCalledWith(201);
+    // order_created workflows hear about it through the event (M2-T17)
+    expect(emitOrderCreatedEvent).toHaveBeenCalledWith(expect.objectContaining({ id: 55 }));
   });
 
   it('leaves an active customer untouched', async () => {
     codOrderMocks();
-    (prismaMock.customer.findFirst as any).mockResolvedValue({
+    (prismaMock.customer.findMany as any).mockResolvedValue([{
       id: 7, firstName: 'Ama', lastName: 'Mensah', phoneNumber: buyer.phoneNumber,
       email: null, alternatePhone: null, isActive: true,
-    });
+    }]);
 
     await createPublicOrder(
       buildReq({ formData: buyer, selectedPackage: { id: 10 }, paymentMethod: 'cod', totalAmount: 250 }),
@@ -341,7 +392,9 @@ describe('publicOrderController.createPublicOrder — rejection logging', () => 
   });
 
   it('logs a missing required field with the keys the form did send', async () => {
-    (prismaMock.checkoutForm.findFirst as any).mockResolvedValue(physicalForm());
+    (prismaMock.checkoutForm.findFirst as any).mockResolvedValue(
+      physicalForm({ fields: [{ label: 'Delivery Address', standardKey: 'streetAddress', required: true, enabled: true }] }),
+    );
     const res = buildRes();
 
     await createPublicOrder(
@@ -352,6 +405,8 @@ describe('publicOrderController.createPublicOrder — rejection logging', () => 
           name: 'Ama Mensah',
           phoneNumber: '0241234567',
           state: 'Greater Accra',
+          town: 'Osu',
+          landmark: 'Near the post office',
           customFields: { 'Delivery Address': '12 Test Street' },
         },
         selectedPackage: { id: 10 },
@@ -371,5 +426,150 @@ describe('publicOrderController.createPublicOrder — rejection logging', () => 
         customFieldKeys: ['Delivery Address'],
       }),
     );
+  });
+});
+
+describe('publicOrderController.createPublicOrder — locationFieldsAbsent (embed Mode B)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  const noLocation = { name: 'Ama Mensah', phoneNumber: '0241234567', state: 'Greater Accra', town: '' };
+
+  it('still rejects a missing town when the flag is absent', async () => {
+    (prismaMock.checkoutForm.findFirst as any).mockResolvedValue(physicalForm());
+    const res = buildRes();
+
+    await createPublicOrder(
+      buildReq({ formData: noLocation, selectedPackage: { id: 10 }, paymentMethod: 'cod', totalAmount: 250 }),
+      res,
+      jest.fn(),
+    );
+
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(res.json).toHaveBeenCalledWith({ error: 'Missing required field: town' });
+  });
+
+  it('does not demand town or landmark when locationFieldsAbsent is true', async () => {
+    (prismaMock.checkoutForm.findFirst as any).mockResolvedValue(physicalForm());
+    const res = buildRes();
+
+    await createPublicOrder(
+      buildReq({
+        formData: noLocation,
+        selectedPackage: { id: 10 },
+        paymentMethod: 'cod',
+        totalAmount: 250,
+        locationFieldsAbsent: true,
+      }),
+      res,
+      jest.fn(),
+    ).catch(() => undefined);
+
+    expect(res.json).not.toHaveBeenCalledWith({ error: expect.stringMatching(/Missing required field: (town|landmark)/) });
+  });
+
+  it('ignores a non-boolean locationFieldsAbsent', async () => {
+    (prismaMock.checkoutForm.findFirst as any).mockResolvedValue(physicalForm());
+    const res = buildRes();
+
+    await createPublicOrder(
+      buildReq({ formData: noLocation, selectedPackage: { id: 10 }, paymentMethod: 'cod', totalAmount: 250, locationFieldsAbsent: 'true' }),
+      res,
+      jest.fn(),
+    );
+
+    expect(res.json).toHaveBeenCalledWith({ error: 'Missing required field: town' });
+  });
+});
+
+describe('publicOrderController.createPublicOrder — ad data (M8b)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    (prismaMock.customer.findMany as any).mockResolvedValue([{
+      id: 7, firstName: 'Ama', lastName: 'Mensah', phoneNumber: buyer.phoneNumber, email: null, alternatePhone: null,
+    }]);
+    (prismaMock.customer.update as any).mockResolvedValue({ id: 7, firstName: 'Ama', lastName: 'Mensah', phoneNumber: buyer.phoneNumber });
+    (prismaMock.formSubmission.findFirst as any).mockResolvedValue(null);
+    (prismaMock.order.findFirst as any).mockResolvedValue(null);
+  });
+
+  const attribution = {
+    utmSource: 'meta', utmMedium: 'paid', utmCampaign: '120247881731110375', utmTerm: '120247881731110376', utmContent: '120247881731110377',
+    fbclid: 'clickid', eventSourceUrl: 'https://shop.example.com/p',
+  };
+
+  it('a COD checkout order stores the ad data, the buyer IP and the user agent', async () => {
+    (prismaMock.checkoutForm.findFirst as any).mockResolvedValue(physicalForm());
+    (prismaMock.order.create as any).mockResolvedValue({ id: 55, totalAmount: 250, status: 'pending_confirmation', orderType: 'physical' });
+    (prismaMock.formSubmission.create as any).mockResolvedValue({ id: 1 });
+
+    await createPublicOrder(
+      buildReq({ formData: buyer, selectedPackage: { id: 10 }, paymentMethod: 'cod', totalAmount: 250, fbp: 'fb.1.100.200', attribution }),
+      buildRes(),
+      jest.fn(),
+    );
+
+    const data = (prismaMock.order.create as any).mock.calls[0][0].data;
+    expect(data).toMatchObject({
+      source: 'checkout_form',
+      fbp: 'fb.1.100.200',
+      clientIp: '1.2.3.4', clientUserAgent: 'jest', eventSourceUrl: 'https://shop.example.com/p',
+      utmSource: 'meta', utmMedium: 'paid', utmCampaign: '120247881731110375', utmTerm: '120247881731110376', utmContent: '120247881731110377',
+      metaCampaignId: '120247881731110375', metaAdsetId: '120247881731110376', metaAdId: '120247881731110377',
+      attributionQuality: 'full',
+    });
+    expect(data.fbc).toMatch(/^fb\.1\.\d+\.clickid$/);
+  });
+
+  it('a COD order with no ad data is phone_only', async () => {
+    (prismaMock.checkoutForm.findFirst as any).mockResolvedValue(physicalForm());
+    (prismaMock.order.create as any).mockResolvedValue({ id: 55, totalAmount: 250, status: 'pending_confirmation', orderType: 'physical' });
+    (prismaMock.formSubmission.create as any).mockResolvedValue({ id: 1 });
+
+    await createPublicOrder(
+      buildReq({ formData: buyer, selectedPackage: { id: 10 }, paymentMethod: 'cod', totalAmount: 250 }),
+      buildRes(),
+      jest.fn(),
+    );
+
+    expect((prismaMock.order.create as any).mock.calls[0][0].data).toMatchObject({
+      fbc: null, fbp: null, utmSource: null, attributionQuality: 'phone_only',
+    });
+  });
+
+  it('a Paystack checkout stores the attribution on the PendingCheckout, with fbc built from fbclid', async () => {
+    (prismaMock.checkoutForm.findFirst as any).mockResolvedValue(physicalForm({ codEnabled: false, paystackFullEnabled: true }));
+    (prismaMock.pendingCheckout.create as any).mockResolvedValue({ id: 1 });
+    (mockedPaystack.initializeTransaction as any).mockResolvedValue({ authorization_url: 'https://paystack.co/pay/abc', reference: 'ref_abc123' });
+
+    await createPublicOrder(
+      buildReq({ formData: buyer, selectedPackage: { id: 10 }, paymentMethod: 'paystack_full', totalAmount: 250, attribution }),
+      buildRes(),
+      jest.fn(),
+    );
+
+    const data = (prismaMock.pendingCheckout.create as any).mock.calls[0][0].data;
+    expect(data.attribution).toEqual({
+      fbclid: 'clickid', utmSource: 'meta', utmMedium: 'paid',
+      utmCampaign: '120247881731110375', utmTerm: '120247881731110376', utmContent: '120247881731110377',
+      eventSourceUrl: 'https://shop.example.com/p',
+    });
+    expect(data.fbc).toMatch(/^fb\.1\.\d+\.clickid$/);
+    expect(data.ipAddress).toBe('1.2.3.4');
+  });
+
+  it('ignores a malformed attribution body', async () => {
+    (prismaMock.checkoutForm.findFirst as any).mockResolvedValue(physicalForm());
+    (prismaMock.order.create as any).mockResolvedValue({ id: 55, totalAmount: 250, status: 'pending_confirmation', orderType: 'physical' });
+    (prismaMock.formSubmission.create as any).mockResolvedValue({ id: 1 });
+
+    await createPublicOrder(
+      buildReq({ formData: buyer, selectedPackage: { id: 10 }, paymentMethod: 'cod', totalAmount: 250, attribution: 'oops' }),
+      buildRes(),
+      jest.fn(),
+    );
+
+    expect((prismaMock.order.create as any).mock.calls[0][0].data.attributionQuality).toBe('phone_only');
   });
 });

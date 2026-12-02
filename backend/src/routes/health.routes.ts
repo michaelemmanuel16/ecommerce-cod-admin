@@ -1,11 +1,17 @@
 import { Router, Request, Response } from 'express';
-import { PrismaClient } from '@prisma/client';
 import Redis from 'ioredis';
 import { healthLimiter } from '../middleware/rateLimiter';
 import logger from '../utils/logger';
+import { prismaBase } from '../utils/prisma';
+import { requireSharedSecret } from '../middleware/requireSharedSecret';
 
 const router = Router();
-const prisma = new PrismaClient();
+
+// /metrics and /health/detailed expose internals: they need the shared secret in the
+// x-metrics-token header. With METRICS_TOKEN unset they always answer 401.
+const requireMetricsToken = requireSharedSecret('METRICS_TOKEN', 'x-metrics-token');
+// Health checks are cross-tenant: use the shared base client (no tenant extension, no second pool).
+const prisma = prismaBase;
 
 // Lazy Redis client with proper cleanup
 let redisClient: Redis | null = null;
@@ -97,7 +103,7 @@ router.get('/live', (_req: Request, res: Response) => {
 });
 
 // Detailed health check with all dependencies
-router.get('/health/detailed', healthLimiter, async (_req: Request, res: Response) => {
+router.get('/health/detailed', requireMetricsToken, healthLimiter, async (_req: Request, res: Response) => {
   logger.info('Starting detailed health check...');
 
   const healthStatus = {
@@ -184,7 +190,7 @@ router.get('/health/detailed', healthLimiter, async (_req: Request, res: Respons
 });
 
 // Metrics endpoint (Prometheus format)
-router.get('/metrics', async (_req: Request, res: Response) => {
+router.get('/metrics', requireMetricsToken, async (_req: Request, res: Response) => {
   try {
     const metrics = [];
 

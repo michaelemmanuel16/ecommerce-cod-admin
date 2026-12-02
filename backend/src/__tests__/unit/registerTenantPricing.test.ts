@@ -6,8 +6,13 @@ jest.mock('../../utils/jwt', () => ({
   verifyRefreshToken: jest.fn(),
 }));
 
+// The seed gives the first user the Owner role and signup fails if it throws; the seed has its own integration tests.
+jest.mock('../../services/tenantDefaultsService', () => ({ seedTenantDefaults: jest.fn(async () => ({})) }));
+
 import { prismaMock } from '../mocks/prisma.mock';
 import { registerTenant } from '../../controllers/authController';
+import { generateAccessToken, generateRefreshToken } from '../../utils/jwt';
+import { seedTenantDefaults } from '../../services/tenantDefaultsService';
 
 function mockRes() {
   const res: any = {};
@@ -21,6 +26,9 @@ const next = jest.fn();
 describe('registerTenant — pricing-first plan selection (MAN-61)', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    // The session service hashes the refresh token, so the mocks must return strings
+    (generateAccessToken as any).mockReturnValue('access');
+    (generateRefreshToken as any).mockReturnValue('refresh');
     (prismaMock.$transaction as any).mockImplementation(async (cb: any) => cb(prismaMock));
     (prismaMock.user.findUnique as any).mockResolvedValue(null); // email free
     (prismaMock.tenant.findUnique as any).mockResolvedValue(null); // slug free
@@ -31,6 +39,7 @@ describe('registerTenant — pricing-first plan selection (MAN-61)', () => {
       id: 1, email: 'a@b.c', firstName: 'A', lastName: 'B', role: 'super_admin', tenantId: 'T1', preferences: {},
     });
     (prismaMock.user.update as any).mockResolvedValue({ id: 1 });
+    (prismaMock.userSession.create as any).mockResolvedValue({ id: 's1' });
   });
 
   const baseBody = { companyName: 'Acme', adminEmail: 'a@b.c', adminPassword: 'pw', adminName: 'A B' };
@@ -43,6 +52,7 @@ describe('registerTenant — pricing-first plan selection (MAN-61)', () => {
     await registerTenant(req, res, next);
 
     expect(next).not.toHaveBeenCalled();
+    expect(seedTenantDefaults).toHaveBeenCalledWith('T1', 1);
     const createArg = (prismaMock.tenant.create as any).mock.calls[0][0];
     expect(createArg.data.currentPlanId).toBe('plan-growth');
     expect(createArg.data.subscriptionStatus).toBe('pending');

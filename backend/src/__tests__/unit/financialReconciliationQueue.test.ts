@@ -1,5 +1,4 @@
 import { describe, it, expect, beforeEach, jest } from '@jest/globals';
-import { getTenantId } from '../../utils/tenantContext';
 
 // Mock server module
 jest.mock('../../server', () => ({
@@ -12,7 +11,7 @@ let processCallback: (...args: any[]) => Promise<void>;
 jest.mock('bull', () => {
   return jest.fn().mockImplementation(() => ({
     process: jest.fn((name: string, cb: any) => {
-      processCallback = cb;
+      if (name === 'reconcile-delivered-orders') processCallback = cb;
     }),
     on: jest.fn(),
     add: jest.fn(),
@@ -41,14 +40,19 @@ const mockLogger = {
   info: jest.fn(),
   warn: jest.fn(),
   error: jest.fn(),
+  debug: jest.fn(),
 };
 jest.mock('../../utils/logger', () => ({
   __esModule: true,
   default: mockLogger,
 }));
 
+// tenantContext imports the logger, so it must load after the logger mock exists
+import { getTenantId } from '../../utils/tenantContext';
+
 // Now import the queue — this triggers process() registration
 import '../../queues/financialReconciliationQueue';
+import { clearSystemUserIdCache } from '../../services/systemUserService';
 
 // Restore NODE_ENV
 process.env.NODE_ENV = originalEnv;
@@ -67,6 +71,22 @@ const makeOrder = (id: number) => ({
 describe('financialReconciliationQueue', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    clearSystemUserIdCache(); // ids are cached per tenant
+    (prismaMock.tenant.findMany as any).mockResolvedValue([{ id: 'tenant-1' }]);
+    (prismaMock.user.findFirst as any).mockResolvedValue({ id: 900 }); // the tenant's system user
+  });
+
+  it('runs the processor once per tenant, inside tenantStorage.run', async () => {
+    (prismaMock.tenant.findMany as any).mockResolvedValue([{ id: 'tenant-1' }, { id: 'tenant-2' }]);
+    const seen: Array<string | null> = [];
+    (prismaMock.order.findMany as any).mockImplementation(async () => {
+      seen.push(getTenantId());
+      return [];
+    });
+
+    await processCallback();
+
+    expect(seen).toEqual(['tenant-1', 'tenant-2']);
   });
 
   it('logs no-op when zero unsynced orders found', async () => {
@@ -132,13 +152,32 @@ describe('financialReconciliationQueue', () => {
     expect(seenTenant).toBe('tenant-x');
   });
 
+  it("uses each tenant's own system user as the actor (tenant B gets B's)", async () => {
+    const systemUsers: Record<string, number> = { 'tenant-1': 101, 'tenant-2': 202 };
+    (prismaMock.tenant.findMany as any).mockResolvedValue([{ id: 'tenant-1' }, { id: 'tenant-2' }]);
+    (prismaMock.user.findFirst as any).mockImplementation(async ({ where }: any) =>
+      where.kind === 'system' && systemUsers[where.tenantId] ? { id: systemUsers[where.tenantId] } : null
+    );
+    (prismaMock.order.findMany as any).mockImplementation(async () => [
+      { ...makeOrder(getTenantId() === 'tenant-1' ? 1 : 2), tenantId: getTenantId() },
+    ]);
+    mockSyncOrderFinancialData.mockResolvedValue({ transaction: { id: 1 }, journalEntry: null });
+
+    await processCallback();
+
+    const actors = mockSyncOrderFinancialData.mock.calls.map((c: any[]) => [c[1].id, c[2]]);
+    expect(actors).toEqual([[1, 101], [2, 202]]);
+  });
+
   it('throws when all orders fail for Bull retry', async () => {
     const orders = [makeOrder(1), makeOrder(2)];
     (prismaMock.order.findMany as any).mockResolvedValue(orders);
     mockSyncOrderFinancialData.mockRejectedValue(new Error('DB down'));
 
-    await expect(processCallback()).rejects.toThrow(
-      'All 2 orders failed reconciliation'
+    await expect(processCallback()).rejects.toThrow('failed for 1/1 tenants');
+    expect(mockLogger.error).toHaveBeenCalledWith(
+      expect.stringContaining('failed for tenant tenant-1'),
+      expect.stringContaining('All 2 orders failed reconciliation')
     );
   });
 });

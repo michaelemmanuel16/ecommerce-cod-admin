@@ -1,38 +1,33 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { Wallet, RefreshCw, Send, Clock, CheckCircle, XCircle, Camera, AlertTriangle, FileText } from 'lucide-react';
+import { Wallet, RefreshCw, Send, CheckCircle, XCircle, Camera, AlertTriangle, FileText } from 'lucide-react';
 import { useAuthStore } from '../../stores/authStore';
 import { financialService, CollectionRecord } from '../../services/financial.service';
 import { deliveriesService } from '../../services/deliveries.service';
 import { resizeImage } from '../../utils/imageResize';
-import { formatCurrency } from '../../utils/format';
-import { Skeleton } from '../../components/ui/Skeleton';
+import { currencySymbol, formatCurrency, storeDate, storeDayLabel } from '../../utils/format';
+import { EmptyState, Select, Skeleton, Tag, type TagTone } from '../../components/ui-v2';
+import { DEPOSIT_METHOD_LABELS } from '../financial/collections/model';
+import clsx from 'clsx';
 import toast from 'react-hot-toast';
 
 type Tab = 'collections' | 'deposits' | 'new';
 
-const DEPOSIT_METHODS = [
-  { value: 'mobile_money', label: 'Mobile Money' },
-  { value: 'bank_transfer', label: 'Bank Transfer' },
-  { value: 'cash', label: 'Cash' },
-  { value: 'check', label: 'Check' },
-] as const;
+// One source for the method list and its labels (model.ts), so a new method can never show its raw value
+const DEPOSIT_METHODS = Object.entries(DEPOSIT_METHOD_LABELS).map(([value, label]) => ({ value, label }));
 
-const DEPOSIT_METHOD_LABELS: Record<string, string> = Object.fromEntries(
-  DEPOSIT_METHODS.map(m => [m.value, m.label])
-);
-
-const COLLECTION_STATUS_CONFIG: Record<string, { color: string; label: string }> = {
-  draft: { color: 'bg-gray-100 text-gray-700', label: 'Draft' },
-  verified: { color: 'bg-blue-100 text-blue-700', label: 'Verified' },
-  approved: { color: 'bg-green-100 text-green-700', label: 'Approved' },
-  deposited: { color: 'bg-purple-100 text-purple-700', label: 'Deposited' },
-  reconciled: { color: 'bg-teal-100 text-teal-700', label: 'Reconciled' },
+// Collection and deposit statuses (not order statuses): a Tag tone and a label each
+const COLLECTION_STATUS_CONFIG: Record<string, { tone: TagTone; label: string }> = {
+  draft: { tone: 'n', label: 'Draft' },
+  verified: { tone: 'v', label: 'Verified' },
+  approved: { tone: 'ok', label: 'Approved' },
+  deposited: { tone: 'ok', label: 'Deposited' },
+  reconciled: { tone: 'ok', label: 'Reconciled' },
 };
 
-const DEPOSIT_STATUS_CONFIG: Record<string, { color: string; label: string }> = {
-  pending: { color: 'bg-yellow-100 text-yellow-700', label: 'Pending' },
-  verified: { color: 'bg-green-100 text-green-700', label: 'Verified' },
-  rejected: { color: 'bg-red-100 text-red-700', label: 'Rejected' },
+const DEPOSIT_STATUS_CONFIG: Record<string, { tone: TagTone; label: string }> = {
+  pending: { tone: 'warn', label: 'Pending' },
+  verified: { tone: 'ok', label: 'Verified' },
+  rejected: { tone: 'bad', label: 'Rejected' },
 };
 
 interface AgentBalance {
@@ -124,7 +119,7 @@ export default function MobileCollections() {
   );
 
   const todayStr = useMemo(
-    () => new Date().toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }),
+    () => storeDayLabel(),
     []
   );
 
@@ -252,7 +247,7 @@ export default function MobileCollections() {
     try {
       let receiptUrl: string | undefined;
       if (photo) {
-        const uploadResult = await deliveriesService.uploadImage(photo);
+        const uploadResult = await deliveriesService.uploadImage(photo, 'deposits');
         receiptUrl = uploadResult.imageUrl;
       }
 
@@ -290,43 +285,46 @@ export default function MobileCollections() {
   const tabs = useMemo<{ key: Tab; label: string; count?: number }[]>(() => [
     { key: 'collections', label: 'Collections', count: pendingCollections.length },
     { key: 'deposits', label: 'Deposits', count: depositsLoaded.current ? deposits.length : undefined },
-    { key: 'new', label: 'New Deposit' },
+    { key: 'new', label: 'New deposit' },
   ], [pendingCollections.length, deposits.length]);
 
+  const skeletonCard = (i: number) => (
+    <div key={i} className="card m-card">
+      <div className="m-row"><Skeleton width={96} height={16} /><Skeleton width={64} height={16} /></div>
+      <Skeleton width={160} height={16} />
+      <div className="m-row"><Skeleton width={80} height={20} /><Skeleton width={48} height={16} /></div>
+    </div>
+  );
+
   return (
-    <div className="flex flex-col h-full bg-gray-50">
+    <div className="m-page">
       {/* Header */}
-      <div className="bg-white px-4 pt-3 pb-2 border-b">
-        <div className="flex items-center justify-between mb-3">
-          <h1 className="text-lg font-semibold text-gray-900">Collections</h1>
-          <span className="text-xs text-gray-500">{todayStr}</span>
+      <div className="m-head">
+        <div className="m-headrow">
+          <h1>Collections</h1>
+          <span className="m-date">{todayStr}</span>
         </div>
 
         {/* Outstanding Balance */}
         {collectionsLoading ? (
-          <Skeleton className="h-12 rounded-lg mb-3" />
+          <Skeleton height={56} className="skelgap" />
         ) : (
-          <div className={`rounded-lg px-4 py-3 mb-3 flex items-center justify-between ${outstandingBalance > 0 ? 'bg-orange-50' : 'bg-green-50'}`}>
-            <span className={`text-xs font-medium ${outstandingBalance > 0 ? 'text-orange-600' : 'text-green-600'}`}>
-              {outstandingBalance > 0 ? 'You owe' : 'All settled'}
-            </span>
-            <span className={`text-lg font-bold ${outstandingBalance > 0 ? 'text-orange-900' : 'text-green-900'}`}>
-              {formatCurrency(outstandingBalance)}
-            </span>
+          <div className={clsx('m-owe', outstandingBalance > 0 ? 'due' : 'clear')}>
+            <span>{outstandingBalance > 0 ? 'You owe' : 'All settled'}</span>
+            <b className="num">{formatCurrency(outstandingBalance)}</b>
           </div>
         )}
 
         {/* Tab Bar */}
-        <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1" style={{ scrollbarWidth: 'none' }}>
+        <div className="m-chips" role="tablist" aria-label="Collections">
           {tabs.map(tab => (
             <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === tab.key}
               key={tab.key}
               onClick={() => setActiveTab(tab.key)}
-              className={`flex-shrink-0 px-3 py-1.5 rounded-full text-xs font-medium transition-colors ${
-                activeTab === tab.key
-                  ? 'bg-blue-600 text-white'
-                  : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-              }`}
+              className={clsx('m-chip', activeTab === tab.key && 'on')}
             >
               {tab.label}
               {tab.count != null ? ` (${tab.count})` : ''}
@@ -338,69 +336,52 @@ export default function MobileCollections() {
       {/* Content */}
       <div
         ref={scrollRef}
-        className="flex-1 overflow-y-auto"
-        style={{ overscrollBehaviorY: 'contain' }}
+        className="m-scroll"
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
       >
-        {/* Pull-to-refresh indicator — DOM-driven to avoid per-frame re-renders */}
+        {/* Pull-to-refresh indicator, DOM-driven to avoid per-frame re-renders */}
         <div
           ref={pullIndicatorRef}
-          className="items-center justify-center text-gray-400 transition-all overflow-hidden"
+          className={clsx('m-pull', pullReady && 'ready')}
           style={{ height: 0, display: 'none' }}
         >
-          <RefreshCw size={20} className={pullReady ? 'text-blue-500 animate-spin' : ''} />
+          <RefreshCw aria-hidden="true" />
         </div>
         {refreshing && (
-          <div className="flex items-center justify-center py-3">
-            <RefreshCw size={18} className="text-blue-500 animate-spin" />
-            <span className="ml-2 text-xs text-gray-500">Refreshing...</span>
+          <div className="m-pull" style={{ height: 44 }} role="status">
+            <RefreshCw className="m-spin" aria-hidden="true" />
+            <span>Refreshing...</span>
           </div>
         )}
 
-        <div className="p-4 space-y-3">
+        <div className="m-list">
           {/* Collections Tab */}
           {activeTab === 'collections' && (
             collectionsLoading ? (
-              Array.from({ length: 3 }).map((_, i) => (
-                <div key={i} className="bg-white rounded-xl p-4 shadow-sm space-y-2">
-                  <div className="flex justify-between"><Skeleton className="h-4 w-24" /><Skeleton className="h-4 w-16" /></div>
-                  <Skeleton className="h-4 w-40" />
-                  <div className="flex justify-between"><Skeleton className="h-5 w-20" /><Skeleton className="h-4 w-12" /></div>
-                </div>
-              ))
-            ) : pendingCollections.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-16 text-gray-400">
-                <Wallet size={48} strokeWidth={1.5} />
-                <p className="mt-3 text-sm font-medium">No collections yet</p>
-                <p className="text-xs text-gray-400 mt-1">Collections appear when you deliver orders</p>
+              <div aria-busy="true" aria-label="Loading" className="m-list" style={{ padding: 0 }}>
+                {Array.from({ length: 3 }).map((_, i) => skeletonCard(i))}
               </div>
+            ) : pendingCollections.length === 0 ? (
+              <EmptyState icon={<Wallet />} title="No collections yet" text="Collections appear when you deliver orders" />
             ) : (
               pendingCollections.map((c) => {
-                const statusConfig = COLLECTION_STATUS_CONFIG[c.status] || { color: 'bg-gray-100 text-gray-700', label: c.status };
+                const statusConfig = COLLECTION_STATUS_CONFIG[c.status] || { tone: 'n' as TagTone, label: c.status };
                 return (
-                  <div key={c.id} className="bg-white rounded-xl p-4 shadow-sm">
-                    <div className="flex justify-between items-start mb-1.5">
-                      <span className="text-sm font-semibold text-gray-900">
-                        Order #{c.order?.id || c.orderId}
-                      </span>
-                      <span className="text-sm font-bold text-gray-900">
-                        {formatCurrency(Number(c.amount))}
-                      </span>
+                  <div key={c.id} className="card m-card">
+                    <div className="m-row">
+                      <b>Order #{c.order?.id || c.orderId}</b>
+                      <span className="m-amt num">{formatCurrency(Number(c.amount))}</span>
                     </div>
                     {c.order?.customer && (
-                      <p className="text-xs text-gray-500 mb-2">
+                      <p className="m-sub">
                         {c.order.customer.firstName} {c.order.customer.lastName}
                       </p>
                     )}
-                    <div className="flex items-center justify-between">
-                      <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold ${statusConfig.color}`}>
-                        {statusConfig.label}
-                      </span>
-                      <span className="text-[10px] text-gray-400">
-                        {new Date(c.collectionDate).toLocaleDateString()}
-                      </span>
+                    <div className="m-row">
+                      <Tag tone={statusConfig.tone} dot>{statusConfig.label}</Tag>
+                      <span className="m-time">{storeDate(c.collectionDate)}</span>
                     </div>
                   </div>
                 );
@@ -411,56 +392,32 @@ export default function MobileCollections() {
           {/* Deposits Tab */}
           {activeTab === 'deposits' && (
             depositsLoading ? (
-              Array.from({ length: 3 }).map((_, i) => (
-                <div key={i} className="bg-white rounded-xl p-4 shadow-sm space-y-2">
-                  <div className="flex justify-between"><Skeleton className="h-4 w-28" /><Skeleton className="h-4 w-16" /></div>
-                  <Skeleton className="h-4 w-36" />
-                  <div className="flex justify-between"><Skeleton className="h-5 w-20" /><Skeleton className="h-4 w-12" /></div>
-                </div>
-              ))
-            ) : deposits.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-16 text-gray-400">
-                <Send size={48} strokeWidth={1.5} />
-                <p className="mt-3 text-sm font-medium">No deposits yet</p>
-                <p className="text-xs text-gray-400 mt-1">Submit a deposit to track your payments</p>
+              <div aria-busy="true" aria-label="Loading" className="m-list" style={{ padding: 0 }}>
+                {Array.from({ length: 3 }).map((_, i) => skeletonCard(i))}
               </div>
+            ) : deposits.length === 0 ? (
+              <EmptyState icon={<Send />} title="No deposits yet" text="Submit a deposit to track your payments" />
             ) : (
               deposits.map((d) => {
-                const statusConfig = DEPOSIT_STATUS_CONFIG[d.status] || { color: 'bg-gray-100 text-gray-700', label: d.status };
-                const StatusIcon = d.status === 'verified' ? CheckCircle : d.status === 'rejected' ? XCircle : Clock;
+                const statusConfig = DEPOSIT_STATUS_CONFIG[d.status] || { tone: 'n' as TagTone, label: d.status };
                 return (
-                  <div key={d.id} className="bg-white rounded-xl p-4 shadow-sm">
-                    <div className="flex justify-between items-start mb-1.5">
-                      <div className="flex items-center gap-2">
-                        <StatusIcon size={14} className={
-                          d.status === 'verified' ? 'text-green-500' :
-                          d.status === 'rejected' ? 'text-red-500' :
-                          'text-yellow-500'
-                        } />
-                        <span className="text-sm font-semibold text-gray-900">
-                          Ref: {d.referenceNumber}
-                        </span>
-                      </div>
-                      <span className="text-sm font-bold text-gray-900">
-                        {formatCurrency(Number(d.amount))}
-                      </span>
+                  <div key={d.id} className="card m-card">
+                    <div className="m-row">
+                      <b>Ref: {d.referenceNumber}</b>
+                      <span className="m-amt num">{formatCurrency(Number(d.amount))}</span>
                     </div>
-                    <p className="text-xs text-gray-500 mb-2">
+                    <p className="m-sub">
                       {DEPOSIT_METHOD_LABELS[d.depositMethod] || d.depositMethod}
                     </p>
-                    <div className="flex items-center justify-between">
-                      <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold ${statusConfig.color}`}>
-                        {statusConfig.label}
-                      </span>
-                      <div className="flex items-center gap-2">
+                    <div className="m-row">
+                      <Tag tone={statusConfig.tone} dot>{statusConfig.label}</Tag>
+                      <div className="m-actions">
                         {d.receiptUrl && (
-                          <a href={d.receiptUrl} target="_blank" rel="noopener noreferrer" className="text-blue-500">
-                            <FileText size={14} />
+                          <a href={d.receiptUrl} target="_blank" rel="noopener noreferrer" className="m-receipt" aria-label="Open receipt">
+                            <FileText aria-hidden="true" />
                           </a>
                         )}
-                        <span className="text-[10px] text-gray-400">
-                          {new Date(d.depositDate).toLocaleDateString()}
-                        </span>
+                        <span className="m-time">{storeDate(d.depositDate)}</span>
                       </div>
                     </div>
                   </div>
@@ -471,30 +428,31 @@ export default function MobileCollections() {
 
           {/* New Deposit Tab */}
           {activeTab === 'new' && (
-            <div className="space-y-4">
+            <div className="m-form">
               {outstandingBalance <= 0 && (
-                <div className="bg-green-50 rounded-xl p-4 flex items-center gap-3">
-                  <CheckCircle size={20} className="text-green-600 flex-shrink-0" />
-                  <p className="text-sm text-green-800">No outstanding balance. You're all settled!</p>
+                <div className="m-note ok">
+                  <CheckCircle aria-hidden="true" />
+                  <p>No outstanding balance. You're all settled.</p>
                 </div>
               )}
 
               {outstandingBalance > 0 && (
-                <div className="bg-orange-50 rounded-xl p-4 flex items-center gap-3">
-                  <AlertTriangle size={20} className="text-orange-600 flex-shrink-0" />
+                <div className="m-note warn">
+                  <AlertTriangle aria-hidden="true" />
                   <div>
-                    <p className="text-sm font-medium text-orange-800">Outstanding: {formatCurrency(outstandingBalance)}</p>
-                    <p className="text-xs text-orange-600">Submit a deposit to clear your balance</p>
+                    <b>Outstanding: {formatCurrency(outstandingBalance)}</b>
+                    <small>Submit a deposit to clear your balance</small>
                   </div>
                 </div>
               )}
 
               {/* Amount */}
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Amount</label>
-                <div className="relative">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 text-sm font-medium">GH₵</span>
+              <div className="fl">
+                <label htmlFor="m-dep-amount">Amount</label>
+                <div className="m-money">
+                  <span aria-hidden="true">{currencySymbol()}</span>
                   <input
+                    id="m-dep-amount"
                     type="number"
                     step="0.01"
                     min="0.1"
@@ -502,89 +460,91 @@ export default function MobileCollections() {
                     value={amount}
                     onChange={e => setAmount(e.target.value)}
                     placeholder="0.00"
-                    className="w-full pl-12 pr-4 py-3 bg-white border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
                     disabled={outstandingBalance <= 0}
                   />
                 </div>
               </div>
 
               {/* Deposit Method */}
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Deposit Method</label>
-                <select
-                  value={depositMethod}
-                  onChange={e => setDepositMethod(e.target.value)}
-                  className="w-full px-4 py-3 bg-white border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent appearance-none"
-                  disabled={outstandingBalance <= 0}
-                >
-                  <option value="">Select method...</option>
-                  {DEPOSIT_METHODS.map(m => (
-                    <option key={m.value} value={m.value}>{m.label}</option>
-                  ))}
-                </select>
-              </div>
+              <Select
+                label="Deposit method"
+                value={depositMethod}
+                onChange={e => setDepositMethod(e.target.value)}
+                disabled={outstandingBalance <= 0}
+              >
+                <option value="">Select method...</option>
+                {DEPOSIT_METHODS.map(m => (
+                  <option key={m.value} value={m.value}>{m.label}</option>
+                ))}
+              </Select>
 
               {/* Notes */}
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Notes (optional)</label>
+              <div className="fl">
+                <label htmlFor="m-dep-notes">Notes <span className="opt">(optional)</span></label>
                 <textarea
+                  id="m-dep-notes"
                   value={notes}
                   onChange={e => setNotes(e.target.value)}
                   placeholder="Any additional details..."
                   rows={2}
-                  className="w-full px-4 py-3 bg-white border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent resize-none"
                   disabled={outstandingBalance <= 0}
                 />
               </div>
 
               {/* Receipt Photo */}
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Receipt Photo (optional)</label>
+              <div className="fl">
+                <label>Receipt photo <span className="opt">(optional)</span></label>
                 <input
                   ref={fileInputRef}
                   type="file"
                   accept="image/*"
                   onChange={handlePhotoCapture}
-                  className="hidden"
+                  className="sr-only"
+                  tabIndex={-1}
+                  aria-hidden="true"
                   disabled={outstandingBalance <= 0}
                 />
                 {photoPreview ? (
-                  <div className="relative">
-                    <img src={photoPreview} alt="Receipt" className="w-full h-40 object-cover rounded-xl" />
+                  <div className="m-photo">
+                    <img src={photoPreview} alt="Receipt" />
                     <button
+                      type="button"
                       onClick={() => { setPhoto(null); if (fileInputRef.current) fileInputRef.current.value = ''; }}
-                      className="absolute top-2 right-2 bg-black/50 text-white rounded-full p-1.5"
+                      className="m-photoremove"
+                      aria-label="Remove receipt photo"
                     >
-                      <XCircle size={16} />
+                      <span><XCircle aria-hidden="true" /></span>
                     </button>
                   </div>
                 ) : (
                   <button
+                    type="button"
                     onClick={() => fileInputRef.current?.click()}
                     disabled={outstandingBalance <= 0}
-                    className="w-full py-8 border-2 border-dashed border-gray-200 rounded-xl flex flex-col items-center justify-center text-gray-400 active:bg-gray-50 disabled:opacity-50"
+                    className="m-capture"
                   >
-                    <Camera size={24} />
-                    <span className="text-xs mt-1">Tap to capture receipt</span>
+                    <Camera aria-hidden="true" />
+                    <span>Tap to capture receipt</span>
                   </button>
                 )}
               </div>
 
               {/* Submit Button */}
               <button
+                type="button"
                 onClick={handleSubmitDeposit}
                 disabled={submitting || outstandingBalance <= 0}
-                className="w-full py-3.5 bg-blue-600 text-white font-semibold rounded-xl text-sm active:bg-blue-700 disabled:opacity-50 disabled:active:bg-blue-600 flex items-center justify-center gap-2"
+                className="m-btn pri"
               >
                 {submitting ? (
                   <>
-                    <RefreshCw size={16} className="animate-spin" />
+                    <RefreshCw className="m-spin" aria-hidden="true" />
                     Submitting...
                   </>
                 ) : (
                   <>
-                    <Send size={16} />
-                    Submit Deposit
+                    <Send aria-hidden="true" />
+                    Submit deposit
                   </>
                 )}
               </button>

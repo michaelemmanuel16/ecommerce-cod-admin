@@ -6,33 +6,58 @@ interface ConfigState {
     businessName: string;
     currency: string;
     isLoading: boolean;
-    fetchConfig: () => Promise<void>;
+    /** True once the first fetch has finished (answer or error). The shell shows a skeleton until then, because the money formatter falls back to USD. */
+    loaded: boolean;
+    fetchConfig: (formSlug?: string, retries?: number) => Promise<void>;
+    /** Back to the defaults. Sign out calls it, so the next person never sees the last store's name or currency. */
+    reset: () => void;
 }
 
-export const useConfigStore = create<ConfigState>((set) => ({
+const RETRY_MS = 3000;
+const MAX_RETRIES = 5;
+
+export const useConfigStore = create<ConfigState>((set, get) => ({
     businessName: 'COD Admin',
     currency: 'USD',
     isLoading: false,
+    loaded: false,
 
-    fetchConfig: async () => {
+    reset: () => set({ businessName: 'COD Admin', currency: 'USD', isLoading: false, loaded: false }),
+
+    fetchConfig: async (formSlug, retries = 0) => {
         set({ isLoading: true });
         try {
-            // When signed in, fetch the tenant-scoped config so the dashboard shows
-            // THIS tenant's currency. The public /config route is tenant-blind and
-            // falls back to the global USD row (that mismatch was the "$ everywhere"
-            // bug). Token-less surfaces (iframe/checkout bootstrap) use /config.
+            // Signed in: the tenant-scoped config, so the dashboard shows THIS tenant's
+            // currency. Signed out: the public form page passes its form slug. Other
+            // token-less pages have no tenant and keep the defaults.
             const isAuthenticated = Boolean(useAuthStore.getState().accessToken);
-            const config = isAuthenticated
-                ? await adminService.getTenantConfig()
-                : await adminService.getPublicConfig();
+            let config;
+            if (isAuthenticated) config = await adminService.getTenantConfig();
+            else if (formSlug) config = await adminService.getPublicConfig(formSlug);
+            else {
+                set({ isLoading: false });
+                return;
+            }
             set({
                 businessName: config.businessName || 'COD Admin',
                 currency: config.currency || 'USD',
                 isLoading: false,
+                loaded: true,
             });
         } catch (error) {
             console.error('Failed to fetch config:', error);
-            set({ isLoading: false });
+            // A 429 is a pause, not an answer: keep the name and currency already here, and when there are none yet
+            // ask again shortly instead of settling on "COD Admin" and a dollar sign.
+            if ((error as { response?: { status?: number } })?.response?.status === 429 && !get().loaded && retries < MAX_RETRIES) {
+                set({ isLoading: false });
+                setTimeout(() => {
+                    // Signed out while waiting: the retry would ask the tenant config of nobody.
+                    if (!useAuthStore.getState().accessToken) return;
+                    void get().fetchConfig(formSlug, retries + 1);
+                }, RETRY_MS);
+                return;
+            }
+            set({ isLoading: false, loaded: true });
         }
     },
 }));

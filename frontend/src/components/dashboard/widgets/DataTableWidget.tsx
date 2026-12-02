@@ -7,6 +7,8 @@ import React, { useMemo, useState } from 'react';
 import { ChevronUp, ChevronDown, ChevronRight } from 'lucide-react';
 import { DataTableConfig, WidgetProps } from '../../../config/types/dashboard';
 import { formatValue } from '../../../utils/dashboard/formatters';
+import { FileText } from 'lucide-react';
+import { WidgetCard, WidgetEmpty, WidgetLoading } from './widgetKit';
 
 interface DataTableWidgetProps extends WidgetProps {
   config: DataTableConfig;
@@ -66,105 +68,61 @@ export const DataTableWidget: React.FC<DataTableWidgetProps> = ({
   // Handle empty state
   if (!loading && tableData.length === 0) {
     return (
-      <div className="bg-white rounded-lg border border-gray-200 shadow-sm p-6">
-        <h3 className="text-lg font-semibold mb-4">{config.title}</h3>
-        <div
-          className="flex flex-col items-center justify-center bg-gray-50 rounded-lg"
-          style={{ height: config.height }}
-        >
-          <svg
-            className="w-16 h-16 text-gray-300 mb-4"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2}
-              d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
-            />
-          </svg>
-          <p className="text-gray-500 text-sm">No data available</p>
-        </div>
-      </div>
+      <WidgetCard title={config.title}>
+        <WidgetEmpty icon={<FileText />} title="No data available" height={config.height} />
+      </WidgetCard>
     );
   }
 
   return (
-    <div className="bg-white rounded-lg border border-gray-200 shadow-sm p-6">
-      <h3 className="text-lg font-semibold mb-4">{config.title}</h3>
-
+    <WidgetCard title={config.title}>
       {loading ? (
-        <div
-          className="bg-gray-100 animate-pulse rounded-lg"
-          style={{ height: config.height }}
-        />
+        <WidgetLoading height={config.height} />
       ) : (
-        <div className="overflow-auto" style={{ maxHeight: config.height }}>
-          <table className="w-full text-sm">
-            <thead className="bg-gray-50 border-b border-gray-200 sticky top-0">
+        <div className="tablewrap awtable" style={{ maxHeight: config.height }}>
+          <table aria-label={config.title}>
+            <thead>
               <tr>
                 {config.config.columns.map((column) => (
                   <th
                     key={column.key}
-                    className={`px-4 py-3 text-left font-medium text-gray-700 ${
-                      column.sortable ? 'cursor-pointer hover:bg-gray-100' : ''
-                    }`}
-                    onClick={() => handleSort(column.key, column.sortable)}
+                    scope="col"
+                    aria-sort={column.sortable && sortColumn === column.key ? (sortDirection === 'asc' ? 'ascending' : 'descending') : undefined}
                   >
-                    <div className="flex items-center gap-1">
-                      {column.label}
-                      {column.sortable && sortColumn === column.key && (
-                        <span>
-                          {sortDirection === 'asc' ? (
-                            <ChevronUp className="w-4 h-4" />
-                          ) : (
-                            <ChevronDown className="w-4 h-4" />
-                          )}
-                        </span>
-                      )}
-                    </div>
+                    {column.sortable ? (
+                      <button type="button" className="awsort" onClick={() => handleSort(column.key, column.sortable)}>
+                        {column.label}
+                        {sortColumn === column.key && (sortDirection === 'asc' ? <ChevronUp /> : <ChevronDown />)}
+                      </button>
+                    ) : (
+                      column.label
+                    )}
                   </th>
                 ))}
-                {config.config.onRowClick && <th className="w-8"></th>}
+                {config.config.onRowClick && <th scope="col" aria-label="Open" />}
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-200">
+            <tbody>
               {tableData.map((row, rowIndex) => (
-                <tr
-                  key={rowIndex}
-                  className={`${
-                    config.config.onRowClick ? 'hover:bg-gray-50 cursor-pointer' : ''
-                  }`}
-                >
+                <tr key={rowIndex}>
                   {config.config.columns.map((column) => (
-                    <td key={column.key} className="px-4 py-3 text-gray-900">
+                    <td key={column.key}>
                       {column.format
                         ? formatValue(row[column.key], column.format).formatted
                         : row[column.key]}
                     </td>
                   ))}
                   {config.config.onRowClick && (
-                    <td className="px-2 py-3 text-gray-400">
-                      <ChevronRight className="w-4 h-4" />
+                    <td className="awchev">
+                      <ChevronRight />
                     </td>
                   )}
                 </tr>
               ))}
             </tbody>
           </table>
-
-          {/* Show "View All" if there's more data */}
-          {config.config.maxRows && data && Array.isArray(data) && data.length > config.config.maxRows && (
-            <div className="mt-4 text-center">
-              <button className="text-sm text-blue-600 hover:text-blue-700 font-medium">
-                View all {data.length} items
-              </button>
-            </div>
-          )}
         </div>
       )}
-    </div>
+    </WidgetCard>
   );
 };

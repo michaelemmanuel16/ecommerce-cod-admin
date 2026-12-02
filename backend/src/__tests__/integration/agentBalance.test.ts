@@ -20,6 +20,7 @@ jest.mock('../../utils/socketInstance', () => ({
 describe('Agent Balance and Deposit Integration', () => {
     let testUser: any;
     let testAgent: any;
+    let testTenantId: string;
 
     beforeAll(async () => {
         // Setup GL accounts and users
@@ -28,7 +29,7 @@ describe('Agent Balance and Deposit Integration', () => {
     beforeEach(async () => {
         GLAccountService.clearCache();
         // Unscoped cleanup, then seed + enter tenant context (mirrors a request).
-        await withGlTestTenant(async () => {
+        testTenantId = await withGlTestTenant(async () => {
             // Clean up - Order matters due to foreign keys
             await prisma.accountTransaction.deleteMany({});
             await (prisma as any).agentDeposit.deleteMany({});
@@ -50,10 +51,12 @@ describe('Agent Balance and Deposit Integration', () => {
             { id: parseInt(GL_ACCOUNTS.AR_AGENTS), code: GL_ACCOUNTS.AR_AGENTS, name: 'Agent AR', accountType: AccountType.asset, normalBalance: NormalBalance.debit },
             { id: parseInt(GL_ACCOUNTS.CASH_IN_HAND), code: GL_ACCOUNTS.CASH_IN_HAND, name: 'Cash in Hand', accountType: AccountType.asset, normalBalance: NormalBalance.debit },
             { id: parseInt(GL_ACCOUNTS.CASH_IN_TRANSIT), code: GL_ACCOUNTS.CASH_IN_TRANSIT, name: 'Cash in Transit', accountType: AccountType.asset, normalBalance: NormalBalance.debit },
+            // A deposit with no open collection behind it (the balance here is set by hand) goes to 2040
+            { id: parseInt(GL_ACCOUNTS.UNAPPLIED_PARTNER_RECEIPTS), code: GL_ACCOUNTS.UNAPPLIED_PARTNER_RECEIPTS, name: 'Unapplied Partner Receipts', accountType: AccountType.liability, normalBalance: NormalBalance.credit },
         ];
         for (const a of accounts) {
             await prisma.account.upsert({
-                where: { code: a.code }, // Use code as key for upsert if id is not reliable
+                where: { tenantId_code: { tenantId: testTenantId, code: a.code } }, // Use code as key for upsert if id is not reliable
                 update: a as Prisma.AccountUpdateInput,
                 create: a
             });
@@ -129,6 +132,7 @@ describe('Agent Balance and Deposit Integration', () => {
 
         const collection = await (prisma as any).agentCollection.create({
             data: {
+                tenantId: testTenantId,
                 agentId: testAgent.id,
                 amount: 1000,
                 status: 'draft',

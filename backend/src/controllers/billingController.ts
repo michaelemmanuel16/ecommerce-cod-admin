@@ -10,6 +10,8 @@ import {
 } from '../services/platformPaystackService';
 import { bindSubscription } from '../services/platformBillingService';
 import logger from '../utils/logger';
+import * as Money from '../utils/money';
+import { getStoreTimeZone, localDate, monthRange, parseYmd } from '../services/kpi/dates';
 
 /**
  * GET /api/billing/plans — list all active plans (public)
@@ -40,11 +42,12 @@ export const getSubscription = async (_req: AuthRequest, res: Response, next: Ne
     });
     if (!tenant) throw new AppError('Tenant not found', 404);
 
-    // Current month order count
-    const now = new Date();
-    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+    // Current month order count: the store-zone month, the same range the orders list and reports use
+    const zone = getStoreTimeZone(tenantId);
+    const { year, month } = parseYmd(localDate(new Date(), zone));
+    const { from, to } = monthRange(year, month, zone);
     const orderCount = await prisma.order.count({
-      where: { tenantId, createdAt: { gte: monthStart } },
+      where: { tenantId, createdAt: { gte: from, lt: to } },
     });
 
     const plan = tenant.currentPlan;
@@ -62,9 +65,15 @@ export const getSubscription = async (_req: AuthRequest, res: Response, next: Ne
       // F2: lets the frontend render pricing/billing read-only and hide subscribe
       // CTAs when the platform keys are absent — never a 500.
       billingEnabled: isPlatformBillingConfigured(),
+      // Banner data: the plan a pending or past-due tenant still has to pay for (read from the plans table).
+      pendingPlan:
+        plan && (tenant.subscriptionStatus === SUBSCRIPTION_STATUS.PENDING || tenant.subscriptionStatus === SUBSCRIPTION_STATUS.PAST_DUE)
+          ? { name: plan.name, displayName: plan.displayName, priceNGN: plan.priceNGN, status: tenant.subscriptionStatus }
+          : null,
       usage: {
         ordersThisMonth: orderCount,
         maxOrders: plan?.maxOrders ?? null,
+        maxUsers: plan?.maxUsers ?? null,
       },
     });
   } catch (err) {
@@ -95,7 +104,7 @@ export const startSubscription = async (req: AuthRequest, res: Response, next: N
     if (!email) throw new AppError('User email required', 400);
 
     // Amount is server-computed from the Plan row — never trusted from the client.
-    const amountMinor = Math.round(Number(plan.priceNGN) * 100);
+    const amountMinor = Money.toMinor(plan.priceNGN);
     const callbackUrl = `${process.env.FRONTEND_URL || 'http://localhost:5173'}/settings/billing/callback`;
 
     const result = await platformPaystackService.initializeSubscriptionTransaction(

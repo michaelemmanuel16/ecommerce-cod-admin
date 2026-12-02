@@ -1,11 +1,12 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
+import { Tag } from '../components/ui-v2';
 
 /**
  * Public pricing page (MAN-61) — limits-only tier ladder. Growth and Scale are the
  * same product; the only difference is the ceiling. The design solves the
  * "identical tiers" problem with a difference-first table (the 5 caps + one
- * all-modules row), stacking into per-tier cards below md. NGN, sky-blue accent.
+ * all-modules row), stacking into per-tier cards below md. NGN, pine accent (v2 look).
  */
 
 interface Tier {
@@ -26,13 +27,7 @@ const TIERS: Tier[] = [
 ];
 
 function TierCta({ tier, className = '' }: { tier: Tier; className?: string }) {
-  const cls = `block text-center min-h-[44px] py-2.5 rounded-lg font-semibold ${
-    tier.popular
-      ? 'bg-primary-600 text-white hover:bg-primary-700'
-      : tier.name === 'enterprise'
-        ? 'border border-gray-300 hover:bg-gray-50'
-        : 'bg-gray-900 text-white hover:bg-black'
-  } ${className}`;
+  const cls = `btn prcta ${tier.popular ? 'pri' : ''} ${className}`.trim();
   return tier.external
     ? <a href={tier.ctaLink} className={cls}>{tier.cta}</a>
     : <Link to={tier.ctaLink} className={cls}>{tier.cta}</Link>;
@@ -54,84 +49,75 @@ const INCLUDED_MODULES =
 
 export function Pricing() {
   return (
-    <div className="min-h-screen bg-gray-50 text-gray-900">
+    <div className="v2 pricing">
       {/* Nav */}
-      <nav className="bg-white border-b border-gray-200">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-          <span className="text-xl font-extrabold text-primary-600">CodAdmin</span>
-          <div className="flex items-center gap-4">
-            <Link to="/login" className="text-sm font-medium text-gray-600 hover:text-gray-900">Log in</Link>
-            <Link
-              to="/register?plan=growth"
-              className="text-sm font-semibold bg-primary-600 text-white px-4 py-2 rounded-lg hover:bg-primary-700"
-            >
-              Get started
-            </Link>
+      <nav className="prnav">
+        <div className="prwrap prnavin">
+          <span className="prbrand">CodAdmin</span>
+          <div className="prnavlinks">
+            <Link to="/login" className="prlogin">Log in</Link>
+            <Link to="/register?plan=growth" className="btn pri">Get started</Link>
           </div>
         </div>
       </nav>
 
       {/* Hero */}
-      <header className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-16 pb-8">
-        <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight">One toolkit. Pick your ceiling.</h1>
-        <p className="mt-3 text-gray-600 text-lg max-w-2xl">
+      <header className="prwrap prhero">
+        <h1>One toolkit. Pick your ceiling.</h1>
+        <p>
           Growth and Scale are the same product with every feature. The only difference is how high you can go.
         </p>
       </header>
 
       {/* Difference-first table (md+) */}
-      <section className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pb-8">
-        <div className="hidden md:block overflow-hidden rounded-2xl border border-gray-200 bg-white">
-          <table className="w-full text-left">
+      <section className="prwrap prsec">
+        <div className="card prtable">
+          <table>
             <thead>
-              <tr className="border-b border-gray-200">
-                <th className="p-5 w-1/3" />
+              <tr>
+                <th scope="col" className="prlead"><span className="sr-only">Plan limits</span></th>
                 {TIERS.map((t) => (
-                  <th key={t.name} className="p-5 align-bottom">
-                    <div className="flex items-center gap-2">
-                      <span className="font-bold text-lg">{t.displayName}</span>
-                      {t.popular && (
-                        <span className="px-2 py-0.5 rounded-full bg-primary-600 text-white text-[11px] font-semibold">
-                          Most popular
-                        </span>
-                      )}
+                  <th key={t.name} scope="col">
+                    <div className="prname">
+                      <b>{t.displayName}</b>
+                      {t.popular && <Tag tone="ok">Most popular</Tag>}
                     </div>
-                    <div className="text-2xl font-extrabold mt-1">
+                    <div className="prprice num">
                       {t.price}
-                      {t.name !== 'enterprise' && <span className="text-sm font-normal text-gray-500">/mo</span>}
+                      {t.name !== 'enterprise' && <span>/mo</span>}
                     </div>
                   </th>
                 ))}
               </tr>
             </thead>
-            <tbody className="text-sm">
-              {CAP_ROWS.map((row, i) => (
-                <tr key={row.label} className={`border-b border-gray-100 ${i % 2 ? 'bg-gray-50/50' : ''}`}>
-                  <td className="p-5 font-medium text-gray-700">{row.label}</td>
-                  <td className="p-5 font-bold text-primary-700">{row.values.growth}</td>
-                  <td className="p-5 font-bold">{row.values.scale}</td>
-                  <td className="p-5 font-bold">{row.values.enterprise}</td>
+            <tbody>
+              {CAP_ROWS.map((row) => (
+                <tr key={row.label}>
+                  <th scope="row">{row.label}</th>
+                  <td className="prkey">{row.values.growth}</td>
+                  <td>{row.values.scale}</td>
+                  <td>{row.values.enterprise}</td>
                 </tr>
               ))}
-              <tr className="border-b border-gray-100 bg-gray-50/50">
-                <td className="p-5 font-medium text-gray-700">
+              <tr>
+                <th scope="row">
                   All feature modules
-                  <div className="text-xs text-gray-400 font-normal">CRM, accounting, workflows, marketing, API…</div>
-                </td>
-                <td className="p-5 font-semibold text-primary-700">Included</td>
-                <td className="p-5 font-semibold text-primary-700">Included</td>
-                <td className="p-5 font-semibold text-primary-700">Included</td>
+                  <small>CRM, accounting, workflows, marketing, API…</small>
+                </th>
+                <td className="prkey">Included</td>
+                <td className="prkey">Included</td>
+                <td className="prkey">Included</td>
               </tr>
               <tr>
-                <td className="p-5 font-medium text-gray-700">Custom integrations · manager · SLA</td>
-                <td className="p-5 text-gray-400">—</td>
-                <td className="p-5 text-gray-400">—</td>
-                <td className="p-5 font-semibold text-primary-700">Included</td>
+                <th scope="row">Custom integrations · manager · SLA</th>
+                <td className="mut">—</td>
+                <td className="mut">—</td>
+                <td className="prkey">Included</td>
               </tr>
-              <tr className="border-t border-gray-200">
-                <td className="p-5" />
+              <tr className="prctarow">
+                <td />
                 {TIERS.map((t) => (
-                  <td key={t.name} className="p-5">
+                  <td key={t.name}>
                     <TierCta tier={t} />
                   </td>
                 ))}
@@ -141,51 +127,44 @@ export function Pricing() {
         </div>
 
         {/* Mobile: per-tier cards (no horizontal-scroll table) */}
-        <div className="md:hidden space-y-5">
+        <div className="prcards">
           {TIERS.map((t) => (
-            <div
-              key={t.name}
-              className={`rounded-2xl bg-white p-6 ${t.popular ? 'border-2 border-primary-600 shadow-lg' : 'border border-gray-200'}`}
-            >
-              <div className="flex items-center gap-2">
-                <span className="font-bold text-lg">{t.displayName}</span>
-                {t.popular && (
-                  <span className="px-2 py-0.5 rounded-full bg-primary-600 text-white text-[11px] font-semibold">
-                    Most popular
-                  </span>
-                )}
+            <div key={t.name} className={`card prcard ${t.popular ? 'pop' : ''}`}>
+              <div className="prname">
+                <b>{t.displayName}</b>
+                {t.popular && <Tag tone="ok">Most popular</Tag>}
               </div>
-              <div className="text-2xl font-extrabold mt-1">
+              <div className="prprice num">
                 {t.price}
-                {t.name !== 'enterprise' && <span className="text-sm font-normal text-gray-500">/mo</span>}
+                {t.name !== 'enterprise' && <span>/mo</span>}
               </div>
-              <dl className="mt-4 space-y-1.5 text-sm">
+              <dl>
                 {CAP_ROWS.map((row) => (
-                  <div key={row.label} className="flex justify-between">
-                    <dt className="text-gray-500">{row.label}</dt>
-                    <dd className="font-semibold">{row.values[t.name]}</dd>
+                  <div key={row.label}>
+                    <dt>{row.label}</dt>
+                    <dd>{row.values[t.name]}</dd>
                   </div>
                 ))}
-                <div className="flex justify-between">
-                  <dt className="text-gray-500">All feature modules</dt>
-                  <dd className="font-semibold text-primary-700">Included</dd>
+                <div>
+                  <dt>All feature modules</dt>
+                  <dd>Included</dd>
                 </div>
               </dl>
-              <TierCta tier={t} className="mt-5" />
+              <TierCta tier={t} />
             </div>
           ))}
         </div>
 
-        <p className="mt-4 text-sm text-gray-500">
+        <p className="prnote">
           Not sure? If you do under ~5,000 orders a month, Growth is everything you need. Cross that line and Scale removes every ceiling.
         </p>
       </section>
 
       {/* Shared "everything included" strip */}
-      <section className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pb-20">
-        <div className="rounded-2xl bg-white border border-gray-200 p-6">
-          <div className="text-sm font-semibold text-gray-900">Every plan includes the full toolkit</div>
-          <p className="mt-2 text-sm text-gray-600">{INCLUDED_MODULES}</p>
+      <section className="prwrap prsec prlast">
+        <div className="card prstrip">
+          <b>Every plan includes the full toolkit</b>
+          <p>{INCLUDED_MODULES}</p>
         </div>
       </section>
     </div>

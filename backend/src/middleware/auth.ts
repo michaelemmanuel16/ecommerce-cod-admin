@@ -2,147 +2,14 @@ import { Response, NextFunction } from 'express';
 import { AuthRequest } from '../types';
 import { verifyAccessToken } from '../utils/jwt';
 import { UserRole } from '@prisma/client';
-import prisma from '../utils/prisma';
 import logger from '../utils/logger';
-import { tenantStorage, getTenantId } from '../utils/tenantContext';
+import { enterTenant, withoutTenant } from '../utils/tenantContext';
+import { isPlatformAdmin } from '../utils/platformAdmin';
+import { canSeeCost } from '../utils/costAccess';
+import { getUserPermissions, hasPermission, isUserActive } from '../services/permissionService';
 
-// Per-tenant cache for role permissions to avoid database hits on every request.
-// Keyed by tenantId to prevent cross-tenant permission leakage.
-const permissionsCache = new Map<string, { data: any; timestamp: number }>();
-const CACHE_TTL = 60000; // 1 minute
-
-async function getPermissionsFromDatabase() {
-  const now = Date.now();
-  const tenantId = getTenantId() || '__global__';
-
-  const cached = permissionsCache.get(tenantId);
-  if (cached && (now - cached.timestamp) < CACHE_TTL) {
-    return cached.data;
-  }
-
-  let permissions: any;
-  try {
-    const config = await prisma.systemConfig.findFirst();
-
-    if (!config || !config.rolePermissions) {
-      logger.info('[auth.getPermissionsFromDatabase] No config or rolePermissions found, using defaults');
-      permissions = getDefaultPermissions();
-    } else {
-      logger.info('[auth.getPermissionsFromDatabase] Loaded permissions from database, merging with defaults');
-      // Merge stored permissions with defaults so new resources (e.g. calls, gl)
-      // are available even if the tenant saved permissions before those resources existed.
-      const defaults = getDefaultPermissions();
-      const stored = config.rolePermissions as Record<string, Record<string, string[]>>;
-      permissions = {} as any;
-      for (const role of Object.keys(defaults) as Array<keyof typeof defaults>) {
-        permissions[role] = { ...defaults[role], ...(stored[role] || {}) };
-      }
-    }
-  } catch (error) {
-    logger.error('[auth.getPermissionsFromDatabase] Error fetching from database, using defaults:', error);
-    permissions = getDefaultPermissions();
-  }
-
-  permissionsCache.set(tenantId, { data: permissions, timestamp: now });
-
-  // Evict stale entries to prevent unbounded growth
-  if (permissionsCache.size > 100) {
-    for (const [key, entry] of permissionsCache) {
-      if (now - entry.timestamp > CACHE_TTL) permissionsCache.delete(key);
-    }
-  }
-
-  return permissions;
-}
-
-function getDefaultPermissions() {
-  return {
-    super_admin: {
-      users: ['create', 'view', 'update', 'delete'],
-      orders: ['create', 'view', 'update', 'delete', 'bulk_import', 'assign'],
-      customers: ['create', 'view', 'update', 'delete'],
-      products: ['create', 'view', 'update', 'delete', 'update_stock'],
-      financial: ['view', 'create', 'update', 'delete'],
-      analytics: ['view'],
-      workflows: ['create', 'view', 'update', 'delete', 'execute'],
-      settings: ['view', 'update'],
-      calls: ['create', 'view', 'update', 'delete'],
-      gl: ['create', 'view', 'update', 'delete'],
-    },
-    admin: {
-      users: ['create', 'view', 'update', 'delete'],
-      orders: ['create', 'view', 'update', 'delete', 'bulk_import', 'assign'],
-      customers: ['create', 'view', 'update', 'delete'],
-      products: ['create', 'view', 'update', 'delete'],
-      financial: ['view', 'create'],
-      analytics: ['view'],
-      workflows: ['create', 'view', 'update', 'delete', 'execute'],
-      settings: ['view'],
-      calls: ['create', 'view', 'update', 'delete'],
-      gl: ['create', 'view', 'update', 'delete'],
-    },
-    manager: {
-      users: [],
-      orders: ['view', 'update', 'bulk_import', 'assign'],
-      customers: ['create', 'view', 'update', 'delete'],
-      products: ['view'],
-      financial: ['view'],
-      analytics: ['view'],
-      workflows: ['view', 'execute'],
-      settings: [],
-      calls: ['view'],
-      gl: ['view'],
-    },
-    sales_rep: {
-      users: [],
-      orders: ['create', 'view', 'update'],
-      customers: ['create', 'view', 'update', 'delete'],
-      products: ['view'],
-      financial: [],
-      analytics: ['view'],
-      workflows: [],
-      settings: [],
-      calls: ['create', 'view'],
-      gl: [],
-    },
-    inventory_manager: {
-      users: [],
-      orders: ['view'],
-      customers: ['view'],
-      products: ['create', 'view', 'update', 'delete', 'update_stock'],
-      financial: [],
-      analytics: ['view'],
-      workflows: [],
-      settings: [],
-      calls: [],
-      gl: [],
-    },
-    delivery_agent: {
-      users: [],
-      orders: ['view', 'update'],
-      customers: ['view'],
-      products: ['view'],
-      financial: ['create'],
-      analytics: ['view'],
-      workflows: [],
-      settings: [],
-      calls: ['view'],
-      gl: [],
-    },
-    accountant: {
-      users: [],
-      orders: ['view'],
-      customers: ['view'],
-      products: ['view'],
-      financial: ['view', 'create'],
-      analytics: ['view'],
-      workflows: [],
-      calls: [],
-      settings: [],
-      gl: ['create', 'view', 'update'],
-    },
-  };
-}
+// The permission checks live in permissionService; the middleware keeps the names callers already import.
+export { clearPermissionsCache, getEffectivePermissions, getUserPermissions, hasPermission } from '../services/permissionService';
 
 export const authenticate = (req: AuthRequest, res: Response, next: NextFunction): void => {
   try {
@@ -158,8 +25,36 @@ export const authenticate = (req: AuthRequest, res: Response, next: NextFunction
     try {
       const decoded = verifyAccessToken(token);
       req.user = decoded;
-      // Propagate tenantId into AsyncLocalStorage so Prisma extension can scope queries
-      tenantStorage.run({ tenantId: decoded.tenantId ?? null }, next);
+      if (decoded.tenantId) {
+        // Propagate tenantId into AsyncLocalStorage so Prisma extension can scope queries
+        const tenantId = decoded.tenantId;
+        enterTenant(tenantId, () => {
+          isUserActive(tenantId, decoded.id).then((active) => {
+            if (!active) {
+              res.status(401).json({ error: 'Account is no longer active', code: 'ACCOUNT_INACTIVE' });
+              return;
+            }
+            next();
+          }).catch((err) => {
+            logger.error('[AuthMiddleware] Active-user check failed:', err);
+            res.status(500).json({ error: 'Internal application error' });
+          });
+        });
+        return;
+      }
+      // No tenant in the JWT: only a platform admin may continue (no tenant, on purpose).
+      // Everyone else gets 403 instead of an unscoped context.
+      isPlatformAdmin(decoded.id).then((isAdmin) => {
+        if (!isAdmin) {
+          res.status(403).json({ error: 'Forbidden: account has no tenant' });
+          return;
+        }
+        req.isPlatformAdmin = true;
+        withoutTenant('platform-admin', () => next());
+      }).catch((err) => {
+        logger.error('[AuthMiddleware] Tenant-less user check failed:', err);
+        res.status(500).json({ error: 'Internal application error' });
+      });
     } catch (jwtError: any) {
       logger.info(`[AuthMiddleware] JWT Verification Failed for ${req.method} ${req.path}:`, jwtError.message);
 
@@ -171,12 +66,34 @@ export const authenticate = (req: AuthRequest, res: Response, next: NextFunction
         return;
       }
 
+      // Same status and message as before; the code lets clients tell "expired" from "bad signature"
+      if (jwtError.name === 'TokenExpiredError') {
+        res.status(401).json({ error: 'Invalid token', code: 'TOKEN_EXPIRED' });
+        return;
+      }
+
       res.status(401).json({ error: 'Invalid token' });
     }
   } catch (error: any) {
     logger.error('[AuthMiddleware] Unexpected internal error:', error);
     res.status(500).json({ error: 'Internal application error' });
   }
+};
+
+/**
+ * For public routes that can use a login when there is one: the same token check as `authenticate`, but a missing or
+ * bad token only means no `req.user` and the request goes on. It never answers 401 and does not enter a tenant context.
+ */
+export const optionalAuthenticate = (req: AuthRequest, _res: Response, next: NextFunction): void => {
+  const authHeader = req.headers.authorization;
+  if (authHeader?.startsWith('Bearer ')) {
+    try {
+      req.user = verifyAccessToken(authHeader.substring(7));
+    } catch {
+      // treated as not logged in
+    }
+  }
+  next();
 };
 
 export const requireRole = (...roles: UserRole[]) => {
@@ -213,69 +130,52 @@ export const requirePermission = (allowedRoles: UserRole[]) => {
   };
 };
 
-// New: Resource-action permission middleware that checks SystemConfig.rolePermissions
-export const requireResourcePermission = (resource: string, action: string) => {
+/**
+ * The grids of the roles the user holds now (assignments with no end date): the role's own `permissions`, else the tenant's
+ * matrix for its base role. A role with neither (the Legacy MCP role) gives nothing. Empty when the user holds no role that
+ * gives a grid, or the lookup cannot run (no tenant context).
+ */
+// Resource-action permission middleware (SystemConfig.rolePermissions). Several actions mean "any of them".
+export const requireResourcePermission = (resource: string, ...actions: string[]) => {
   return async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
     try {
       if (!req.user) {
-        logger.info(`[AuthMiddleware] requireResourcePermission(${resource}, ${action}) failed: req.user is missing for ${req.method} ${req.path}`);
+        logger.info(`[AuthMiddleware] requireResourcePermission(${resource}, ${actions.join('|')}) failed: req.user is missing for ${req.method} ${req.path}`);
         res.status(401).json({ error: 'Unauthorized' });
         return;
       }
 
-      // Check permissions from database (or cache)
-      const permissions = await getPermissionsFromDatabase();
-      logger.info(`[AuthMiddleware] Checking ${action} on ${resource} for user ${req.user.id} (${req.user.role})`);
-
-      // Super admin always has all permissions
-      if (req.user.role === 'super_admin') {
-        next();
-        return;
+      for (const action of actions) {
+        if (await hasPermission(req.user, resource, action)) {
+          // Individual ownership checks are handled at the service/controller layer
+          // for efficiency to avoid double-querying.
+          next();
+          return;
+        }
       }
 
-      const rolePermissions = permissions[req.user.role];
-
-      if (!rolePermissions) {
-        logger.info(`[AuthMiddleware] No permissions found for role: ${req.user.role}`);
-        res.status(403).json({
-          error: 'Forbidden: No permissions configured for your role',
-          code: 'NO_ROLE_PERMISSIONS'
-        });
-        return;
-      }
-
-      const resourcePermissions = rolePermissions[resource];
-
-      if (!resourcePermissions || !Array.isArray(resourcePermissions)) {
-        logger.info(`[AuthMiddleware] No resource permissions for: ${resource} for role: ${req.user.role}`);
-        res.status(403).json({
-          error: `Forbidden: No access to ${resource}`,
-          code: 'NO_RESOURCE_ACCESS'
-        });
-        return;
-      }
-
-      if (!resourcePermissions.includes(action)) {
-        logger.info(`[AuthMiddleware] User ${req.user.id} (${req.user.role}) lacks ${action} on ${resource}`);
-        res.status(403).json({
-          error: `Forbidden: Cannot ${action} ${resource}`,
-          code: 'INSUFFICIENT_PERMISSION',
-          required: { resource, action },
-          userRole: req.user.role
-        });
-        return;
-      }
-
-      // User has the base permission. 
-      // Individual ownership checks are handled at the service/controller layer 
-      // for efficiency to avoid double-querying.
-      next();
+      const action = actions.join(' or ');
+      logger.info(`[AuthMiddleware] User ${req.user.id} (${req.user.role}) lacks ${action} on ${resource}`);
+      res.status(403).json({
+        error: `Forbidden: Cannot ${action} ${resource}`,
+        code: 'INSUFFICIENT_PERMISSION',
+        required: { resource, action },
+        userRole: req.user.role
+      });
     } catch (error) {
       logger.error('Error checking permissions:', error);
       res.status(500).json({ error: 'Failed to check permissions' });
     }
   };
 };
+
+// Stock reads (inventory, shipments): products:view, but never for a call rep or a delivery agent. They get no cost and no per-holder stock (F-600).
+const canViewProducts = requireResourcePermission('products', 'view');
+export const requireStockView = (req: AuthRequest, res: Response, next: NextFunction) =>
+  canViewProducts(req, res, (err?: unknown) => {
+    if (err) return next(err);
+    return canSeeCost(req.user?.role) ? next() : res.status(403).json({ error: 'You do not have access to stock figures' });
+  });
 
 /**
  * Middleware to restrict access to the resource owner or an admin.
@@ -318,11 +218,10 @@ export const requireEitherPermission = (checks: Array<{ resource: string, action
         return;
       }
 
-      // Get permissions from database (or cache)
-      const permissions = await getPermissionsFromDatabase();
-      const rolePermissions = permissions[req.user.role];
+      // The union of the roles the user holds (or their base role's matrix)
+      const rolePermissions = await getUserPermissions(req.user);
 
-      if (!rolePermissions) {
+      if (Object.keys(rolePermissions).length === 0) {
         res.status(403).json({
           error: 'Forbidden: No permissions configured for your role',
           code: 'NO_ROLE_PERMISSIONS'
@@ -353,11 +252,6 @@ export const requireEitherPermission = (checks: Array<{ resource: string, action
       res.status(500).json({ error: 'Failed to check permissions' });
     }
   };
-};
-
-// Helper to clear permissions cache (call after updating permissions)
-export const clearPermissionsCache = (): void => {
-  permissionsCache.clear();
 };
 
 export const requireSuperAdmin = (req: AuthRequest, res: Response, next: NextFunction): void => {
