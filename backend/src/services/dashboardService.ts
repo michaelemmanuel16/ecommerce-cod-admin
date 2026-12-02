@@ -21,7 +21,7 @@ import * as Money from '../utils/money';
 import logger from '../utils/logger';
 import { randomUUID } from 'crypto';
 import { AppError } from '../middleware/errorHandler';
-import { getCurrency } from '../utils/currency';
+import { currencyOfTenant } from '../utils/currency';
 import { AppEvent, onOrderEvent } from '../utils/appEvents';
 import { deliveredRevenue, deliveredRevenueByDay, type DeliveredRevenue } from './kpi/revenue';
 import { rates, ratePercent } from './kpi/rates';
@@ -382,7 +382,7 @@ async function build(tenantId: string, range: DashboardRange, asOfDate: string):
   const today = once(() => deliveredRevenue(tenantId, asOfStart, asOfEnd));
   const c: Context = {
     tenantId, zone, asOfDate, range, rangeFrom: days.from, rangeTo: days.to, lead, today,
-    currency: once(() => getCurrency()),
+    currency: once(() => currencyOfTenant(tenantId)),
     // (month target - delivered so far) / days left after today (F-203). On the last day nothing is left after today,
     // so the whole remaining target (before today's deliveries) falls on today.
     todayTarget: once(async () => {

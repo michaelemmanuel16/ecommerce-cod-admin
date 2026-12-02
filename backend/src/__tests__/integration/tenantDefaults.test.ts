@@ -117,7 +117,7 @@ describe('seedTenantDefaults', () => {
   });
 
   it('platform createTenant seeds the new tenant', async () => {
-    const t = await createTenant({ name: `Plat Defaults ${SUFFIX}`, slug: `defaults-plat-${SUFFIX}` });
+    const t = await createTenant({ name: `Plat Defaults ${SUFFIX}`, slug: `defaults-plat-${SUFFIX}`, currency: 'GHS' });
     tenantIds.push(t.id);
     expect(await counts(t.id)).toEqual({ accounts: N, emailTemplates: DEFAULT_EMAIL_TEMPLATES.length, roles: 9, systemUsers: 1 });
   });

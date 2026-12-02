@@ -90,7 +90,7 @@ describe('ladder on the fixture, 17 October (F-202)', () => {
 describe('header (F-201)', () => {
   it('greets by the store-zone hour and states what today still needs, exact and rounded to 100', async () => {
     const { header, ladder } = await dash();
-    expect(header).toMatchObject({ asOfDate: '2026-10-17', timeZone: 'Africa/Accra', greeting: 'afternoon', currency: 'GHS', targetMet: false });
+    expect(header).toMatchObject({ asOfDate: '2026-10-17', timeZone: 'UTC', greeting: 'afternoon', currency: 'GHS', targetMet: false });
     const remaining = Number(ladder.day.target) - Number(ladder.day.actual);
     expect(Number(header.remainingToday)).toBeCloseTo(remaining, 2);
     expect(header.remainingTodayRounded).toBe(`${Math.round(remaining / 100) * 100}.00`);

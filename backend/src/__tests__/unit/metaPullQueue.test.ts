@@ -34,15 +34,15 @@ process.env.NODE_ENV = originalEnv;
 describe('metaPullQueue schedule', () => {
   afterEach(() => jest.useRealTimers());
 
-  it('registers a daily repeat at 05:00 Africa/Accra', async () => {
+  it('registers a daily repeat at 05:00 UTC', async () => {
     (metaPullQueue.getRepeatableJobs as any).mockResolvedValue([]);
     process.env.NODE_ENV = 'production';
     await setupMetaPullCron();
     process.env.NODE_ENV = originalEnv;
-    expect(mockAdd).toHaveBeenCalledWith('pull-meta-insights', {}, { repeat: { cron: '0 5 * * *', tz: 'Africa/Accra' } });
+    expect(mockAdd).toHaveBeenCalledWith('pull-meta-insights', {}, { repeat: { cron: '0 5 * * *', tz: 'UTC' } });
   });
 
-  it('fires at 05:00 Accra time: fake clock just before and just after', () => {
+  it('fires at 05:00 UTC: fake clock just before and just after', () => {
     jest.useFakeTimers();
     jest.setSystemTime(new Date('2026-11-11T04:59:30Z'));
     const next = (from: Date) => parseExpression(META_PULL_REPEAT.cron, { currentDate: from, tz: META_PULL_REPEAT.tz }).next().toDate();
