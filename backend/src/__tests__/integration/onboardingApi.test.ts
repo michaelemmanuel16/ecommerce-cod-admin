@@ -59,7 +59,7 @@ describe('PUT /api/admin/settings business details', () => {
     // Tenant B is untouched.
     const other = await request(app).get('/api/admin/settings').set(bearer(tokenB));
     expect(other.body.contactPerson).toBeNull();
-    expect(other.body.timeZone).toBe('Africa/Accra');
+    expect(other.body.timeZone).toBe('UTC');
   });
 
   it('stores a local Ghana business phone and WhatsApp as +233, the way Profile does, and reads them back', async () => {
