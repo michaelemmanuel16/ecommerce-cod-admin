@@ -2,7 +2,7 @@
  * M5-T27 (COD-52, F-928, F-929): cash position, 30-day forecast and the revenue and expense trend.
  *
  * Cash buckets (F-928): each unit of money sits in one bucket only.
- *   cash at bank and MoMo  = GL 1010
+ *   cash at bank  = GL 1010
  *   cash with partners     = GL 1015 (net of the fees the partners keep)
  *   position               = 1010 + 1015. GL 1020 is not read at all: since M5 it holds 0, and before the fix it counted money twice.
  *   expected               = orders out for delivery. A forecast item, never part of cash.
@@ -215,7 +215,7 @@ export async function getCashForecast(scenarioKey: Scenario = 'pace') {
 }
 
 export interface ForecastSummary {
-  /** Cash at bank and MoMo (1010) on the first day. */
+  /** Cash at bank (1010) on the first day. */
   cashToday: string;
   expectedIn: string;
   expectedOut: string;

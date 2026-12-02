@@ -21,11 +21,9 @@ describe('getRegionsForCountry', () => {
 });
 
 describe('currency list', () => {
-  it('has the 15 codes of F-1232 with no duplicates', () => {
-    expect([...SUPPORTED_CURRENCIES]).toEqual([
-      'USD', 'GHS', 'NGN', 'KES', 'ZAR', 'UGX', 'TZS', 'RWF', 'ETB', 'EUR', 'GBP', 'INR', 'CAD', 'AUD', 'JPY',
-    ]);
-    expect(new Set(SUPPORTED_CURRENCIES).size).toBe(15);
+  it('holds every ISO currency the runtime knows, with no duplicates', () => {
+    expect(SUPPORTED_CURRENCIES).toEqual(expect.arrayContaining(['USD', 'GHS', 'NGN', 'KES', 'ZAR', 'EUR', 'GBP', 'INR', 'BRL', 'JPY']));
+    expect(new Set(SUPPORTED_CURRENCIES).size).toBe(SUPPORTED_CURRENCIES.length);
   });
 
   it('gives every code a name and a symbol', () => {

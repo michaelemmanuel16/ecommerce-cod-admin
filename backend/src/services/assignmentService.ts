@@ -406,6 +406,8 @@ export class AssignmentService {
         event: 'order_assigned',
         subject: { type: 'order', id: orderId },
         recipients: [userId],
+        // Only the assignee hears this; a deactivated assignee does not send it to the owner.
+        ownerFallback: false,
         actorId: actor.userId,
         title: 'Order assigned to you',
         message: `Order #${orderId} was assigned to you by ${actorName}`,

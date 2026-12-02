@@ -1,99 +1,85 @@
-// Unified country utility using country-state-city package
+// Unified country utility using the country-state-city package: every country the library lists, no table of ours.
 import { Country, State, ICountry, IState } from 'country-state-city';
+import { useConfigStore } from '../stores/configStore';
 
-/**
- * Map of supported country names to their ISO2 codes
- * Add more countries here as needed
- */
-const COUNTRY_NAME_TO_CODE: Record<string, string> = {
-  'Ghana': 'GH',
-  'Nigeria': 'NG',
-  'Kenya': 'KE',
-  'South Africa': 'ZA',
-  'Uganda': 'UG',
-  'Tanzania': 'TZ',
-  'Rwanda': 'RW',
-  'Ethiopia': 'ET',
-  'Zambia': 'ZM',
-  'Zimbabwe': 'ZW',
+const COUNTRIES: ICountry[] = Country.getAllCountries();
+const BY_NAME = new Map(COUNTRIES.map((c) => [c.name.toLowerCase(), c]));
+const BY_CODE = new Map(COUNTRIES.map((c) => [c.isoCode.toLowerCase(), c]));
+
+const countryOf = (nameOrCode: string): ICountry | undefined => {
+  const key = (nameOrCode ?? '').trim().toLowerCase();
+  return BY_NAME.get(key) ?? BY_CODE.get(key);
 };
 
 /**
- * Get the ISO2 country code from country name
- * @param countryName - The country name (e.g., 'Ghana', 'Nigeria')
- * @returns ISO2 country code (e.g., 'GH', 'NG')
+ * Get the ISO2 country code from a country name (or a code).
+ * @returns ISO2 country code, or '' when the country is not known
  */
 export function getCountryCode(countryName: string): string {
-  return COUNTRY_NAME_TO_CODE[countryName] || 'GH';
+  return countryOf(countryName)?.isoCode ?? '';
 }
 
 /**
  * Get all regions/states for a given country
  * @param countryName - The country name
- * @returns Array of region/state names
+ * @returns Array of region/state names (empty when the country has none or is not known)
  */
 export function getRegionsForCountry(countryName: string): string[] {
   const countryCode = getCountryCode(countryName);
+  if (!countryCode) return [];
   const states: IState[] = State.getStatesOfCountry(countryCode);
-
-  // Return state names, or empty array if no states found
   return states.map(state => state.name);
 }
 
 /**
  * Get the currency code for a given country
  * @param countryName - The country name
- * @returns Currency code (e.g., 'GHS', 'NGN', 'KES')
+ * @returns Currency code, or '' when the country is not known
  */
 export function getCurrencyForCountry(countryName: string): string {
-  const countryCode = getCountryCode(countryName);
-  const country: ICountry | undefined = Country.getCountryByCode(countryCode);
-
-  // Return currency code, or 'GHS' as fallback
-  return country?.currency || 'GHS';
+  return countryOf(countryName)?.currency ?? '';
 }
 
 /**
- * The one currency list (F-1232). Onboarding and Settings both render from it.
+ * The one currency list (F-1232). Onboarding and Settings both render from it: every ISO currency the runtime knows.
  */
-export const SUPPORTED_CURRENCIES = [
-  'USD', 'GHS', 'NGN', 'KES', 'ZAR', 'UGX', 'TZS', 'RWF', 'ETB', 'EUR', 'GBP', 'INR', 'CAD', 'AUD', 'JPY',
-] as const;
+const currencyCodes = (): string[] => {
+  try {
+    return (Intl as unknown as { supportedValuesOf(key: string): string[] }).supportedValuesOf('currency');
+  } catch {
+    return ['USD', 'EUR', 'GBP'];
+  }
+};
+export const SUPPORTED_CURRENCIES: readonly string[] = [...new Set(currencyCodes())].sort();
 
-type SupportedCurrency = (typeof SUPPORTED_CURRENCIES)[number];
-
-const CURRENCIES: Record<string, { symbol: string; name: string }> = {
-  GHS: { symbol: 'GH₵', name: 'Ghanaian Cedi' },
-  NGN: { symbol: '₦', name: 'Nigerian Naira' },
-  KES: { symbol: 'KSh', name: 'Kenyan Shilling' },
-  ZAR: { symbol: 'R', name: 'South African Rand' },
-  UGX: { symbol: 'USh', name: 'Ugandan Shilling' },
-  TZS: { symbol: 'TSh', name: 'Tanzanian Shilling' },
-  RWF: { symbol: 'FRw', name: 'Rwandan Franc' },
-  ETB: { symbol: 'Br', name: 'Ethiopian Birr' },
-  ZMW: { symbol: 'ZK', name: 'Zambian Kwacha' },
-  ZWL: { symbol: 'Z$', name: 'Zimbabwean Dollar' },
-  USD: { symbol: '$', name: 'US Dollar' },
-  EUR: { symbol: '€', name: 'Euro' },
-  GBP: { symbol: '£', name: 'British Pound' },
-  INR: { symbol: '₹', name: 'Indian Rupee' },
-  CAD: { symbol: '$', name: 'Canadian Dollar' },
-  AUD: { symbol: '$', name: 'Australian Dollar' },
-  JPY: { symbol: '¥', name: 'Japanese Yen' },
+let displayNames: Intl.DisplayNames | null | undefined;
+const currencyName = (code: string): string => {
+  if (displayNames === undefined) {
+    try {
+      displayNames = new Intl.DisplayNames(['en'], { type: 'currency' });
+    } catch {
+      displayNames = null;
+    }
+  }
+  return displayNames?.of(code) || code;
 };
 
 /** Label for a currency picker option, e.g. "NGN - Nigerian Naira (₦)". */
-export function getCurrencyOptionLabel(code: SupportedCurrency): string {
-  return `${code} - ${CURRENCIES[code].name} (${CURRENCIES[code].symbol})`;
+export function getCurrencyOptionLabel(code: string): string {
+  return `${code} - ${currencyName(code)} (${getCurrencySymbol(code)})`;
 }
 
 /**
- * Get the currency symbol for a given currency code
- * @param currencyCode - The currency code (e.g., 'GHS', 'NGN')
- * @returns Currency symbol (e.g., 'GH₵', '₦')
+ * Get the currency symbol for a given currency code, from Intl's narrow symbol (no table of ours).
+ * @returns Currency symbol (e.g., 'GH₵', '₦', 'KSh', 'R$'); the code itself when Intl has none
  */
 export function getCurrencySymbol(currency: string): string {
-  return CURRENCIES[currency]?.symbol || currency;
+  try {
+    const parts = new Intl.NumberFormat('en-US', { style: 'currency', currency, currencyDisplay: 'narrowSymbol' }).formatToParts(0);
+    return parts.find((p) => p.type === 'currency')?.value ?? currency;
+  } catch {
+    return currency;
+  }
 }
 
 /**
@@ -123,21 +109,22 @@ export function formatCurrencyWithSymbol(amount: number, currency: string): stri
 }
 
 /**
- * Get list of all supported countries
+ * Get list of all countries
  * @returns Array of country names
  */
 export function getSupportedCountries(): string[] {
-  return Object.keys(COUNTRY_NAME_TO_CODE);
+  return COUNTRIES.map((c) => c.name);
 }
 
 /**
- * Get the country name for a given currency code
- * @param currency - The currency code
- * @returns Country name (e.g., 'Ghana', 'Nigeria')
+ * The store country name for a currency: the country the owner picked when it uses that currency, else the only country
+ * that uses it; '' when neither says (a shared currency such as USD or EUR with no country picked).
  */
 export function getCountryByCurrency(currency: string): string {
-  const countries = getSupportedCountries();
-  return countries.find(c => getCurrencyForCountry(c) === currency) || 'Ghana';
+  const picked = useConfigStore.getState().country;
+  if (picked && getCurrencyForCountry(picked) === currency) return picked;
+  const users = COUNTRIES.filter((c) => c.currency === currency);
+  return users.length === 1 ? users[0].name : '';
 }
 
 /**
@@ -146,6 +133,5 @@ export function getCountryByCurrency(currency: string): string {
  * @returns Country object with all data
  */
 export function getCountryData(countryName: string): ICountry | undefined {
-  const countryCode = getCountryCode(countryName);
-  return Country.getCountryByCode(countryCode);
+  return countryOf(countryName);
 }

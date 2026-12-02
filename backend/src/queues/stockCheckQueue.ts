@@ -48,7 +48,7 @@ export const setupStockCheckCron = async () => {
         repeat: { cron: '30 2 * * *', tz: DEFAULT_TIME_ZONE },
     });
 
-    logger.info('Stock check cron job scheduled (02:30 Africa/Accra).');
+    logger.info('Stock check cron job scheduled (02:30 UTC).');
 };
 
 stockCheckQueue.on('failed', (job: Bull.Job | undefined, err: Error) => {

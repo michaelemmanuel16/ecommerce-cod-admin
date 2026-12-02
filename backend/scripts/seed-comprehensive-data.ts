@@ -73,6 +73,7 @@ async function seedComprehensiveData() {
     await prisma.systemConfig.create({
       data: {
         businessName: 'COD Admin Pro',
+        timeZone: 'UTC',
         currency: 'GHS',
         rolePermissions: {
           super_admin: {

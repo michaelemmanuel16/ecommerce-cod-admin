@@ -13,7 +13,7 @@ model Tenant {
   slug                      String    @unique
   logo                      String?
   region                    String?
-  currency                  String    @default("GHS")
+  currency                  String
   currentPlanId             String?   @map("current_plan_id")
   subscriptionStatus        String    @default("active") @map("subscription_status")
   trialEndsAt               DateTime? @map("trial_ends_at")
@@ -912,7 +912,7 @@ model SystemConfig {
   businessAddress       String?  @map("business_address")
   supportWhatsapp       String?  @map("support_whatsapp")
   contactPerson         String?  @map("contact_person")
-  timeZone              String   @default("Africa/Accra") @map("time_zone")
+  timeZone              String   @map("time_zone")
   taxId                 String?  @map("tax_id")
   operatingHours        Json?    @map("operating_hours")
   smsProvider           Json?    @map("sms_provider")
@@ -948,7 +948,7 @@ model CheckoutForm {
   isActive               Boolean          @default(true) @map("is_active")
   createdAt              DateTime         @default(now()) @map("created_at")
   updatedAt              DateTime         @updatedAt @map("updated_at")
-  currency               String           @default("GHS")
+  currency               String
   pixelConfig            Json?            @map("pixel_config")
   redirectUrl            String?          @map("redirect_url")
   formType               String           @default("physical") @map("form_type")
@@ -1616,6 +1616,8 @@ enum ExpensePaidFrom {
   momo
   bank
   cash
+  card
+  other
 }
 
 enum PayoutKind {

@@ -8,7 +8,8 @@
  */
 import prisma from '../../utils/prisma';
 import * as Money from '../../utils/money';
-import { GL_ACCOUNTS } from '../../config/glAccounts';
+import { GL_ACCOUNTS, glDisplayName } from '../../config/glAccounts';
+import { getCurrency } from '../../utils/currency';
 import { getTenantId, resolveTenantId } from '../../utils/tenantContext';
 import { daysInMonth, getStoreTimeZone, localDate, parseBound, parseYmd, endOfDay, ymdOfUtc } from '../kpi/dates';
 
@@ -41,7 +42,7 @@ async function loadChart(): Promise<ChartAccount[]> {
     where: { tenantId: resolveTenantId() },
     select: { id: true, code: true, name: true, accountType: true, normalBalance: true, isActive: true },
   });
-  return accounts.map((a) => ({ id: a.id, code: a.code, name: a.name, type: a.accountType as LedgerAccount['type'], isActive: a.isActive, normalBalance: a.normalBalance as 'debit' | 'credit' }));
+  return accounts.map((a) => ({ id: a.id, code: a.code, name: glDisplayName(a.code, a.name), type: a.accountType as LedgerAccount['type'], isActive: a.isActive, normalBalance: a.normalBalance as 'debit' | 'credit' }));
 }
 
 /** Balance of every account over the entries dated in [from, to] (both inclusive instants; no `from` = from the start of the ledger). Voided entries count nothing. */
@@ -178,12 +179,12 @@ function linesOf(rows: LedgerAccount[], type: LedgerAccount['type'], always: str
   const own = rows.filter((a) => a.type === type);
   const fixed = always.map((code) => {
     const a = own.find((x) => x.code === code);
-    return { code, name: a?.name ?? code, amount: Money.toApi(a?.balance ?? Money.ZERO) };
+    return { code, name: a ? glDisplayName(a.code, a.name) : code, amount: Money.toApi(a?.balance ?? Money.ZERO) };
   });
   const rest = own
     .filter((a) => !always.includes(a.code) && Money.isNonZero(a.balance))
     .sort((a, b) => a.code.localeCompare(b.code))
-    .map((a) => ({ code: a.code, name: a.name, amount: Money.toApi(a.balance) }));
+    .map((a) => ({ code: a.code, name: glDisplayName(a.code, a.name), amount: Money.toApi(a.balance) }));
   return [...fixed, ...rest];
 }
 
@@ -241,7 +242,8 @@ export interface PlColumn extends Omit<IncomeStatement, 'repCommission'> {
   repCommission: string | null;
   repCommissionNote: string | null;
   /** The rate Meta spend was converted at in this column. */
-  metaRate: { kind: 'none' | 'single' | 'mixed'; ngnPerGhs: number | null };
+  /** The rate Meta spend was converted at: `perStore` units of the ad account `currency` for 1 unit of the store currency. */
+  metaRate: { kind: 'none' | 'single' | 'mixed'; currency: string | null; perStore: number | null };
 }
 
 export interface MonthlyPl {
@@ -289,18 +291,18 @@ async function firstCommissionDay(zone: string): Promise<string | null> {
   return first ? localDate(first.entryDate, zone) : null;
 }
 
-/** Naira per GH₵1 of a stored rate row (rows are stored either way round). */
-function ngnPerGhs(row: { fromCurrency: string; rate: Money.Money }): number {
-  const perGhs = row.fromCurrency === 'GHS' ? row.rate : Money.div(1, row.rate);
-  return Money.roundHalfUp(perGhs, 0).toNumber();
+/** Units of the ad account currency per 1 unit of the store currency, from a stored rate row (rows are stored either way round). Rounded so two rates of one day read as one: whole numbers from 100, 2 places from 1, else 4. */
+function perStore(row: { fromCurrency: string; rate: Money.Money }, store: string): number {
+  const rate = row.fromCurrency === store ? row.rate : Money.div(1, row.rate);
+  return Money.roundHalfUp(rate, rate.gte(100) ? 0 : rate.gte(1) ? 2 : 4).toNumber();
 }
 
 /**
  * The rate Meta spend was converted at over [from, to]: the rate in force on `from` (the nearest earlier day, else the
  * nearest later one) and every rate that starts inside the range. One value is "single", several are "mixed rates".
- * `history` is every NGN/GHS rate row up to the end of the whole span, read once; a manual rate wins over the automatic one of its day.
+ * `history` is every rate row between the ad account currency and the store currency up to the end of the whole span, read once; a manual rate wins over the automatic one of its day.
  */
-function metaRateOf(history: Array<{ fromCurrency: string; rate: Money.Money; date: string; manual: boolean }>, from: string, to: string): PlColumn['metaRate'] {
+function metaRateOf(history: Array<{ fromCurrency: string; rate: Money.Money; date: string; manual: boolean }>, from: string, to: string, store: string, currency: string | null): PlColumn['metaRate'] {
   const byDay = new Map<string, (typeof history)[number]>();
   for (const r of history) {
     const held = byDay.get(r.date);
@@ -310,9 +312,9 @@ function metaRateOf(history: Array<{ fromCurrency: string; rate: Money.Money; da
   const earlier = days.filter((d) => d <= from).pop();
   const start = earlier ?? days.find((d) => d > from);
   const inRange = days.filter((d) => d > from && d <= to);
-  const rates = new Set([...(start ? [start] : []), ...inRange].map((d) => ngnPerGhs(byDay.get(d)!)));
-  if (rates.size === 0) return { kind: 'none', ngnPerGhs: null };
-  return rates.size === 1 ? { kind: 'single', ngnPerGhs: [...rates][0] } : { kind: 'mixed', ngnPerGhs: null };
+  const rates = new Set([...(start ? [start] : []), ...inRange].map((d) => perStore(byDay.get(d)!, store)));
+  if (rates.size === 0) return { kind: 'none', currency, perStore: null };
+  return rates.size === 1 ? { kind: 'single', currency, perStore: [...rates][0] } : { kind: 'mixed', currency, perStore: null };
 }
 
 /** Column label for the 1st to day N of a month: "1-17 Oct 2026", and "1 Oct 2026" (not "1-1 Oct 2026") on the first day. The caller adds the year to the month name. */
@@ -360,11 +362,17 @@ export async function monthlyPl(opts: { months?: number; compare?: 'to-date' | '
 
   // Rates are read once for the whole span, and only when some column has Meta spend.
   const needsRates = statements.some(({ s }) => Money.isNonZero(s.metaSpend));
-  const history = needsRates && specs.length > 0
+  // The rate shown is the one between the store currency and the currency of the enabled ad account(s): one currency, else none.
+  const store = await getCurrency();
+  const accountCurrencies = needsRates
+    ? (await prisma.metaAdAccount.findMany({ where: { enabled: true }, select: { currency: true }, distinct: ['currency'] })).map((a) => a.currency).filter((c) => c !== store)
+    : [];
+  const accountCurrency = accountCurrencies.length === 1 ? accountCurrencies[0] : null;
+  const history = needsRates && accountCurrency && specs.length > 0
     ? (await prisma.fxRate.findMany({
       where: {
         tenantId: resolveTenantId(), date: { lte: new Date(`${specs[specs.length - 1].to}T00:00:00.000Z`) },
-        OR: [{ fromCurrency: 'NGN', toCurrency: 'GHS' }, { fromCurrency: 'GHS', toCurrency: 'NGN' }],
+        OR: [{ fromCurrency: accountCurrency, toCurrency: store }, { fromCurrency: store, toCurrency: accountCurrency }],
       },
       select: { fromCurrency: true, rate: true, date: true, source: true },
     })).map((r) => ({ fromCurrency: r.fromCurrency, rate: r.rate, date: ymdOfUtc(r.date), manual: r.source === 'manual' }))
@@ -378,7 +386,7 @@ export async function monthlyPl(opts: { months?: number; compare?: 'to-date' | '
       key: spec.key, label: spec.label, kind: spec.kind, note,
       repCommission: notSplit ? null : s.repCommission,
       repCommissionNote: notSplit ? 'not split out' : null,
-      metaRate: Money.isNonZero(s.metaSpend) ? metaRateOf(history, spec.from, spec.to) : { kind: 'none', ngnPerGhs: null },
+      metaRate: Money.isNonZero(s.metaSpend) ? metaRateOf(history, spec.from, spec.to, store, accountCurrency) : { kind: 'none', currency: null, perStore: null },
     };
   });
   return { asOf: today, targetNetMargin: TARGET_NET_MARGIN, columns };

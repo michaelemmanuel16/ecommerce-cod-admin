@@ -6,6 +6,7 @@ import { resolveTenantId, runInTenant, withoutTenant } from '../utils/tenantCont
 import { whatsappService } from './whatsappService';
 import { smsService } from './smsService';
 import { fullName } from '../utils/nameUtils';
+import { currencyOfTenant } from '../utils/currency';
 import { packageLabelFor } from './upsellService';
 import { getAutoConfirmTemplate } from './messaging/templateService';
 
@@ -124,7 +125,7 @@ export async function sendAutoConfirmForOrder(
     const customerName = fullName(order.customer);
     const customerFirstName = order.customer.firstName || 'there';
     const total = Money.toApi(Money.parse(order.totalAmount));
-    const currency = order.currency ?? 'GHS';
+    const currency = order.currency ?? (await currencyOfTenant(tId));
     const formattedTotalWithSign = Money.formatWithSign(order.totalAmount, currency);
 
     // SMS message: plain GSM characters only, no ₵ sign

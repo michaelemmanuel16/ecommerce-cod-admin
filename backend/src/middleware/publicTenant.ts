@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import { enterTenant } from '../utils/tenantContext';
 import { formTenantBySlug, supportWhatsappForTenant } from '../services/tenantLookupService';
 import { AppError } from './errorHandler';
+import { ensureStoreSettings } from '../services/storeSettingsService';
 
 /**
  * Public routes have no JWT. This resolves the tenant from the checkout form slug
@@ -31,5 +32,6 @@ export const resolveFormSlugTenant = async (
     next(notFound);
     return;
   }
+  await ensureStoreSettings(form.tenantId);
   enterTenant(form.tenantId, next);
 };

@@ -15,7 +15,7 @@ let productId: number;
 
 const field = (id: string, label: string, extra: object = {}) => ({ id, label, type: 'state', required: true, enabled: true, standardKey: 'region', ...extra });
 const seed = (slug: string, fields: object[]) =>
-  prisma.checkoutForm.create({ data: { name: slug, slug, productId, fields: fields as never, styling: {}, regions: [] } });
+  prisma.checkoutForm.create({ data: { currency: 'GHS', name: slug, slug, productId, fields: fields as never, styling: {}, regions: [] } });
 const labelsOf = async (slug: string) =>
   ((await prisma.checkoutForm.findFirstOrThrow({ where: { slug } })).fields as Array<{ label: string }>).map((f) => f.label);
 

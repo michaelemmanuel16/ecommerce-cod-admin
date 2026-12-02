@@ -34,11 +34,11 @@ beforeEach(() => {
 });
 
 describe('Cash flow tab (M5-T41)', () => {
-  it('has one cash tile: cash at bank and MoMo today, the 1010 balance, as the start of the forecast', async () => {
+  it('has one cash tile: cash at bank today, the 1010 balance, as the start of the forecast', async () => {
     open(<CashFlowPanel />);
-    await screen.findByText('Cash at bank and MoMo today');
-    expect(tile('Cash at bank and MoMo today')).toHaveTextContent('GH₵41,900');
-    expect(within(tile('Cash at bank and MoMo today')).getByText('Start')).toBeInTheDocument();
+    await screen.findByText('Cash at bank today');
+    expect(tile('Cash at bank today')).toHaveTextContent('GH₵41,900');
+    expect(within(tile('Cash at bank today')).getByText('Start')).toBeInTheDocument();
     // the other cash buckets are not tiles of this tab
     expect(screen.queryByText('Cash with delivery partners')).toBeNull();
     expect(screen.queryByText('Cash in total')).toBeNull();
@@ -83,7 +83,7 @@ describe('Cash flow tab (M5-T41)', () => {
     expect(screen.getByText('At the target, new deliveries bring in 1.25 times as much as today. Nothing else changes.')).toBeInTheDocument();
     // outflows do not change with the scenario, and the money buckets are the same
     expect(tile('Expected out, 30 days')).toHaveTextContent('GH₵51,000');
-    expect(tile('Cash at bank and MoMo today')).toHaveTextContent('GH₵41,900');
+    expect(tile('Cash at bank today')).toHaveTextContent('GH₵41,900');
     await userEvent.click(screen.getByRole('button', { name: "Today's pace, 48% delivery success" }));
     // pace was answered a moment ago: the switch back reuses it and shows its figures without asking again
     await waitFor(() => expect(tile('Expected in, 30 days')).toHaveTextContent('GH₵3,000'));

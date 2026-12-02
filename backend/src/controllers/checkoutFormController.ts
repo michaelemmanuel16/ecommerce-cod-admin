@@ -20,6 +20,7 @@ import { trackingEnabled } from '../utils/trackingEnabled';
 import { redirectUrlError, normalizeAllowedOrigins, pixelConfigError } from '../utils/checkoutFormRules';
 import { missingRequiredLabels, canonicalFields } from '../utils/checkoutLocation';
 import { getRegionsForCountry } from '../utils/regions';
+import { currencyOfTenant } from '../utils/currency';
 import { countryCodeOf, countryNameOfTenant } from '../services/locationService';
 import { getStoreTimeZone, localDate, monthRange } from '../services/kpi/dates';
 import { metaCapiService } from '../services/metaCapiService';
@@ -138,7 +139,7 @@ const validatePaymentConfig = async (
       return fail(`${provider.displayName} disabled until you add keys`, { link: '/settings/integrations' });
     }
     // F-401: the account must be able to take the form's currency.
-    const text = unsupportedCurrencyMessage(config, String(body.currency ?? existing?.currency ?? 'GHS'));
+    const text = unsupportedCurrencyMessage(config, String(body.currency ?? existing?.currency ?? (await currencyOfTenant(tenantId))));
     if (text) return fail(text);
   }
 
@@ -202,7 +203,7 @@ const checkBasics = (body: any): { error: string } | { origins: string[] | undef
  * Regions a form offers must be regions of its country (F-413). Names are stored in the library's spelling, at least one
  * stays. Returns the error text or the value to store.
  */
-const checkRegions = (country: string, regions: any): { error: string } | { value: any } => {
+const checkRegions = (country: string | null, regions: any): { error: string } | { value: any } => {
   const code = countryCodeOf(country);
   const list = code ? getRegionsForCountry(code) : [];
   const given = regions?.available;
@@ -564,8 +565,8 @@ export const createCheckoutForm = async (req: AuthRequest, res: Response): Promi
             fields: canonicalFields(fields),
             styling,
             design: designValidation.value,
-            country: storeCountry,
-            currency: currency || 'GHS',
+            country: storeCountry ?? '',
+            currency: currency || (await currencyOfTenant(resolveTenantId(req))),
             regions: regionsValue,
             formType,
             isActive: willBeActive,

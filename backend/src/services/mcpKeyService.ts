@@ -7,7 +7,8 @@ import { registryToolsOfRole } from '../config/roleToolRules';
 import { getTenantMatrix } from './permissionService';
 import { evictKey, generateMcpKey, hashApiKey } from '../mcp/auth';
 import { createAiAgentUser } from './systemUserService';
-import { holderSelect } from './roleService';
+import { assignmentSelect, holderSelect } from './roleService';
+import { startOfUtcDay } from '../utils/startOfUtcDay';
 
 export const MAX_KEYS_PER_TENANT = 5;
 const DEFAULT_EXPIRY_DAYS = 90;
@@ -18,8 +19,9 @@ type KeyRole = { id: number; name: string; tools: unknown; isSystem: boolean; pe
 /**
  * Make an MCP key for a tenant, inside the caller's transaction `tx` (an un-extended client, so every lookup names the tenant).
  * The role must be the tenant's; `userId`, when given, must be one of its ai_agent users, otherwise the key gets a new ai_agent
- * user named after it. A caller that has read the role passes it as `role` (it must be the tenant's). Returns the raw key
- * (it exists only here) and the agent user the key acts as.
+ * user named after it. A caller that has read the role passes it as `role` (it must be the tenant's). The agent also gets an
+ * active role_assignments row for the role (the roles card and staff list read it), unless it already holds one. Returns the
+ * raw key (it exists only here), the agent user the key acts as and the assignment.
  */
 export async function createKeyIn(tx: Prisma.TransactionClient, p: KeyParams, loaded?: KeyRole) {
   const { tenantId, label } = p;
@@ -47,7 +49,9 @@ export async function createKeyIn(tx: Prisma.TransactionClient, p: KeyParams, lo
   const key = await tx.mcpApiKey.create({
     data: { tenantId, keyHash: hashApiKey(rawKey), keyPrefix: rawKey.substring(0, 12), label, expiresAt, userId: agent.id, roleId: role.id },
   });
-  return { key, rawKey, agent, roleName: role.name, toolCount: registryToolsOfRole(role, await getTenantMatrix(tenantId)).length };
+  const held = await tx.roleAssignment.findFirst({ where: { tenantId, roleId: role.id, holderId: agent.id, toDate: null }, select: assignmentSelect });
+  const assignment = held ?? await tx.roleAssignment.create({ data: { tenantId, roleId: role.id, holderId: agent.id, fromDate: startOfUtcDay() }, select: assignmentSelect });
+  return { key, rawKey, agent, assignment, roleName: role.name, toolCount: registryToolsOfRole(role, await getTenantMatrix(tenantId)).length };
 }
 
 /** Make an MCP key for a tenant (see createKeyIn); the checks, the key limit and the writes share one transaction. */

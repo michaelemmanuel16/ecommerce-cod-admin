@@ -25,7 +25,7 @@ const EMPTY_PREVIEW_BASE: Omit<PublicCheckoutForm, 'isActive' | 'createdAt' | 'u
   fields: [],
   packages: [],
   upsells: [],
-  country: 'GH',
+  country: '',
   currency: '',
   regions: {},
 };

@@ -22,8 +22,9 @@ const statusBadgeVariant = (status: string): 'success' | 'danger' | 'default' | 
 const formatStatus = (status: string) =>
   status.replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
 
-const formatGHS = (value: number) =>
-  `GHS ${value.toLocaleString('en-GH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+/** An amount in the tenant's own currency (the platform admin sees every tenant, each in its own money). */
+const formatTenantMoney = (value: number, currency: string) =>
+  `${currency} ${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 export const PlatformTenantDetail: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -237,7 +238,7 @@ export const PlatformTenantDetail: React.FC = () => {
           />
           <StatCard
             title="Revenue This Month"
-            value={formatGHS(t.usage.revenueThisMonth)}
+            value={formatTenantMoney(t.usage.revenueThisMonth, t.currency)}
             icon={DollarSign}
             iconColor="text-green-600"
           />

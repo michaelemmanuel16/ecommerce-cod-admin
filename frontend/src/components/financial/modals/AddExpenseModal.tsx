@@ -103,6 +103,8 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({ isOpen, onClos
         </Select>
         <Select id="expense-paid-from" label="Paid from" value={formData.paidFrom}
           onChange={(e) => setFormData({ ...formData, paidFrom: e.target.value as ExpensePaidFrom })} required>
+          {/* An old expense paid from mobile money keeps showing it until the person picks another way */}
+          {expense?.paidFrom === 'momo' && <option value="momo">{PAID_FROM_LABELS.momo}</option>}
           {PAID_FROM.map((p) => <option key={p} value={p}>{PAID_FROM_LABELS[p]}</option>)}
         </Select>
         <Input id="expense-description" className="span2" label="Description" type="text" value={formData.description} placeholder="What was it for?"

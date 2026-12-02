@@ -18,7 +18,7 @@ import { getStoreTimeZone, localDate, MONTH_RE, monthRange } from './kpi/dates';
  * from the cash it collects (decision F4), so the input has no fee field and the request body is strict.
  *
  * Save marks the paid entries `paid` and links them to one `Payout`, then posts DR 2020 Commissions payable,
- * CR 1010 Cash at bank and MoMo. Method, reference and recorder are stored on the payout.
+ * CR 1010 Cash at bank. Method, reference and recorder are stored on the payout.
  */
 
 interface OpenEntry {

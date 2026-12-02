@@ -1,9 +1,11 @@
 import { City, Country, State } from 'country-state-city';
-import { currencyOfTenant } from '../utils/currency';
+import { countryCodeOf } from '../utils/storeCountry';
+import { storeCountryOf } from '../utils/storeSettings';
+import { ensureStoreSettings } from './storeSettingsService';
 import { GH_TOWNS } from '../data/towns/GH';
 import { baseState } from '../utils/regions';
 
-// Countries where we keep our own town list; every other country uses country-state-city.
+// Countries where we keep our own town list; every other country uses country-state-city, and a country with no list takes free-text towns.
 const OWN_TOWNS: Record<string, Record<string, string[]>> = { GH: GH_TOWNS };
 
 const norm = (s: string): string => s.trim().toLowerCase();
@@ -13,7 +15,7 @@ export function getTowns(countryCode: string, stateName: string): string[] {
   const code = countryCode.toUpperCase();
   const own = OWN_TOWNS[code];
   if (own) {
-    // Checkout stores some states as "Greater Accra (Tema)"; that is still Greater Accra.
+    // Checkout stores some states with a bracket suffix ("Greater Accra (Tema)"); that is still the base state.
     const key = Object.keys(own).find((k) => norm(k) === norm(baseState(stateName)));
     return key ? own[key] : [];
   }
@@ -30,30 +32,27 @@ function getTownsByState(countryCode: string, stateNames: string[]): Record<stri
   return out;
 }
 
-// Store country of a tenant. Tenant has no country column, so it comes from the store currency
-// (same rule as the frontend's getCountryByCurrency). GHS is the default, as in currencyOfTenant.
-const COUNTRY_CODES = ['GH', 'NG', 'KE', 'ZA', 'UG', 'TZ', 'RW', 'ET', 'ZM', 'ZW'];
-
-export async function countryCodeOfTenant(tenantId: string | null | undefined): Promise<string> {
-  const currency = await currencyOfTenant(tenantId);
-  return COUNTRY_CODES.find((code) => Country.getCountryByCode(code)?.currency === currency) ?? 'GH';
+/**
+ * ISO2 country of a tenant's store (Tenant.region, else the only country that uses its currency), or null when it is not known.
+ * Read through the store settings cache, so it is the same answer the phone helpers use.
+ */
+export async function countryCodeOfTenant(tenantId: string | null | undefined): Promise<string | null> {
+  if (tenantId) await ensureStoreSettings(tenantId);
+  return storeCountryOf(tenantId);
 }
 
-// Lowercased country name and ISO code -> ISO code, built once.
-const COUNTRY_BY_KEY = new Map(Country.getAllCountries().flatMap((c) => [[c.isoCode.toLowerCase(), c.isoCode], [c.name.toLowerCase(), c.isoCode]] as const));
+export { countryCodeOf };
 
-/** ISO2 code of a country given as a name ('Ghana') or a code ('gh'), or null. */
-export const countryCodeOf = (input: string): string | null => COUNTRY_BY_KEY.get(input.trim().toLowerCase()) ?? null;
-
-/** Country name of the store ('Ghana'), the value a new checkout form stores in `country`. */
-export async function countryNameOfTenant(tenantId: string | null | undefined): Promise<string> {
-  return Country.getCountryByCode(await countryCodeOfTenant(tenantId))?.name ?? 'Ghana';
+/** Country name of the store, the value a new checkout form stores in `country`; null when the store country is not known. */
+export async function countryNameOfTenant(tenantId: string | null | undefined): Promise<string | null> {
+  const code = await countryCodeOfTenant(tenantId);
+  return code ? Country.getCountryByCode(code)?.name ?? null : null;
 }
 
-/** Towns for the states a checkout form offers (`regions.available`), for its country name ('Ghana'). */
+/** Towns for the states a checkout form offers (`regions.available`), for its country name. No country, no towns. */
 export function townsForForm(countryName: string | null | undefined, regions: unknown): Record<string, string[]> {
-  const key = (countryName || 'Ghana').trim().toLowerCase();
-  const code = Country.getAllCountries().find((c) => c.name.toLowerCase() === key || c.isoCode.toLowerCase() === key)?.isoCode ?? 'GH';
+  const code = countryCodeOf(countryName);
+  if (!code) return {};
   const available = (regions as { available?: unknown } | null)?.available;
   const states = Array.isArray(available)
     ? available.filter((s): s is string => typeof s === 'string')

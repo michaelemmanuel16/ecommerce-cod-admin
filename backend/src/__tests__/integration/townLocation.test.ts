@@ -44,7 +44,7 @@ const checkout = (slug: string, formData: Record<string, unknown>) =>
 
 async function makeForm(tenantId: string, productId: number, slug: string, fields: unknown[]) {
   const form = await (prismaBase as any).checkoutForm.create({
-    data: { name: slug, slug, productId, fields, styling: {}, regions: { available: ['Ashanti', 'Greater Accra'] }, tenantId, codEnabled: true },
+    data: { currency: 'GHS', name: slug, slug, productId, fields, styling: {}, regions: { available: ['Ashanti', 'Greater Accra'] }, tenantId, codEnabled: true },
   });
   await (prismaBase as any).formPackage.create({ data: { formId: form.id, name: 'One', price: 10, quantity: 1 } });
 }

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { getStoreCurrency } from '../utils/format';
 import axios from 'axios';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Plus, Search, Users } from 'lucide-react';
@@ -82,7 +83,7 @@ export function Staff() {
   // The role an invite starts on, when it was opened from a role card
   const [inviteRole, setInviteRole] = useState<number | undefined>();
 
-  const currency = pay.data?.currency ?? 'GHS';
+  const currency = pay.data?.currency ?? getStoreCurrency();
   const company = pay.data ?? null;
   const rows = list.data?.staff ?? [];
   const counts = list.data?.counts;

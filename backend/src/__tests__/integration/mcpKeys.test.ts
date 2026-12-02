@@ -95,6 +95,8 @@ describe('POST /api/mcp-keys', () => {
     expect(row.keyHash).toBe(hashApiKey(res.body.key));
     expect(row.roleId).toBe(role);
     expect(row.user).toMatchObject({ kind: 'ai_agent', tenantId: pair.a.id, firstName: 'Claude Desktop', role: 'admin' });
+    // the agent holds the role too, so the roles card and staff list show it
+    expect(await prismaBase.roleAssignment.count({ where: { tenantId: pair.a.id, roleId: role, holderId: row.userId, toDate: null } })).toBe(1);
 
     const audit = await prismaBase.auditLog.findMany({ where: { tenantId: pair.a.id, resource: 'mcp_key', resourceId: res.body.id } });
     expect(audit).toHaveLength(1);

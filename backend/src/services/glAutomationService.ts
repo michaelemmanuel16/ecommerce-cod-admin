@@ -902,7 +902,7 @@ export class GLAutomationService {
 
   /**
    * GL entry for a verified agent deposit (F-904). The only place cash moves from the partner to the bank:
-   * - Debit: Cash at bank and MoMo 1010 (the amount received, which is cash collected minus the fees the partner kept)
+   * - Debit: Cash at bank 1010 (the amount received, which is cash collected minus the fees the partner kept)
    * - Credit: Cash in Transit 1015 (`cover.matched`: the part that matched the partner's open collections, FIFO)
    * - Credit: Unapplied Partner Receipts 2040 (`cover.remaining`: any excess), with an `excess_deposit` Finding
    * The caller matches the collections first and passes the result in.

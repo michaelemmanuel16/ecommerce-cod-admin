@@ -59,7 +59,7 @@ describe('PUT /api/admin/settings business details', () => {
     // Tenant B is untouched.
     const other = await request(app).get('/api/admin/settings').set(bearer(tokenB));
     expect(other.body.contactPerson).toBeNull();
-    expect(other.body.timeZone).toBe('Africa/Accra');
+    expect(other.body.timeZone).toBe('UTC');
   });
 
   it('stores a local Ghana business phone and WhatsApp as +233, the way Profile does, and reads them back', async () => {
@@ -118,6 +118,21 @@ describe('onboarding status and setup', () => {
     // Tenant B did not move.
     expect((await prismaBase.tenant.findUnique({ where: { id: pair.b.id } }))!.currency).not.toBe('NGN');
     expect((await status(tokenB)).body.steps[0].done).toBe(false);
+  });
+
+  it('the first country picked also sets the time zone from the country; a later change of country leaves it', async () => {
+    const c = await createTenant('Onb C');
+    const tokenC = await superAdminToken(c.id, c.slug, 'onb-owner-c');
+    try {
+      expect((await setup(tokenC, { step: 1, country: 'Kenya', businessName: 'Onb Store KE' })).status).toBe(200);
+      expect((await prismaBase.systemConfig.findFirst({ where: { tenantId: c.id } }))!.timeZone).toBe('Africa/Nairobi');
+      expect((await prismaBase.tenant.findUnique({ where: { id: c.id } }))).toMatchObject({ region: 'Kenya', currency: 'KES' });
+      await put(tokenC, { timeZone: 'Africa/Kampala' });
+      expect((await setup(tokenC, { step: 1, country: 'Brazil' })).status).toBe(200);
+      expect((await prismaBase.systemConfig.findFirst({ where: { tenantId: c.id } }))!.timeZone).toBe('Africa/Kampala');
+    } finally {
+      await deleteTenantRows([c.id]);
+    }
   });
 
   it('step 1 rejects an unknown country with 400', async () => {

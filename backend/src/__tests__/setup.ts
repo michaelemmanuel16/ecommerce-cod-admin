@@ -2,6 +2,7 @@ import { jest, afterEach, afterAll } from '@jest/globals';
 
 import * as dotenv from 'dotenv';
 import path from 'path';
+import { setStoreSettingsTestDefault } from '../utils/storeSettings';
 
 // Load test environment variables
 dotenv.config({ path: path.join(__dirname, '../../.env.test') });
@@ -38,6 +39,10 @@ if (!process.env.DATABASE_URL) {
     process.exit(1);
   }
 }
+
+// A tenant with no cached settings reads as a Ghana store in tests (the fixtures are Ghana data). Production has no such default:
+// the zone is the tenant's own setting and an unknown country means only international phone numbers parse.
+setStoreSettingsTestDefault({ countryCode: 'GH' });
 
 // Global test timeout
 jest.setTimeout(10000);

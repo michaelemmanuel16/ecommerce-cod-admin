@@ -79,7 +79,7 @@ beforeAll(async () => {
       } as any,
     });
     const form = await (prismaBase as any).checkoutForm.create({
-      data: { name: `Form ${side}`, slug: `pub-form-${side.toLowerCase()}-${SUFFIX}`, productId: product.id, fields: [], styling: {}, regions: [], tenantId },
+      data: { currency: 'GHS', name: `Form ${side}`, slug: `pub-form-${side.toLowerCase()}-${SUFFIX}`, productId: product.id, fields: [], styling: {}, regions: [], tenantId },
     });
     await prismaBase.downloadToken.create({
       data: { orderId: order.id, token: `tok-${side}-${SUFFIX}`, expiresAt: new Date(Date.now() + 3600_000), tenantId },
@@ -91,7 +91,7 @@ beforeAll(async () => {
       data: { tenantId, channel: 'whatsapp', provider: 'whatsapp_cloud', messageBody: 'hi', status: 'sent', providerMessageId: `wamid.${side}.${SUFFIX}` },
     });
     await prismaBase.systemConfig.create({
-      data: {
+      data: { timeZone: 'Africa/Accra',
         tenantId,
         whatsappProvider: {
           isEnabled: true, accessToken: 'tok', phoneNumberId: waPhoneId[side], appSecret: waSecret[side], webhookVerifyToken: `verify-${side}-${SUFFIX}`,

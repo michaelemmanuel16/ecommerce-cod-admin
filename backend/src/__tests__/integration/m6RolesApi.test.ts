@@ -477,7 +477,7 @@ describe('every new staff user gets their position role (T02 carry-forward)', ()
   it('a user that fails to save leaves no assignment; an unseeded tenant still creates the user', async () => {
     const dup = await api.post(ownerA, '/api/staff/invite', { email: pair.a.users.admin.email, name: 'D Up', role: 'sales_rep' });
     expect(dup.status).toBe(409);
-    const bare = await prismaBase.tenant.create({ data: { name: `Bare ${SUFFIX}`, slug: `m6roles-bare-${SUFFIX}` } });
+    const bare = await prismaBase.tenant.create({ data: { currency: 'GHS', name: `Bare ${SUFFIX}`, slug: `m6roles-bare-${SUFFIX}` } });
     extraTenants.push(bare.id);
     const bareOwner = await superAdminToken(bare.id, `bare-${SUFFIX}`);
     const res = await api.post(bareOwner, '/api/staff/invite', { email: mailOf('bare'), name: 'No Roles', role: 'sales_rep' });
@@ -503,13 +503,14 @@ describe('every new staff user gets their position role (T02 carry-forward)', ()
     expect(await heldNames(res.body.user.id)).toEqual(['Owner']);
   });
 
-  it('system, AI agent and role-assign users do not get a second position role', async () => {
+  it('the system user gets no role; a key agent holds only its key role (one row); role-assign users get one position role', async () => {
     const system = await prismaBase.user.findFirstOrThrow({ where: { tenantId: A(), kind: 'system' } });
     expect(await heldNames(system.id)).toEqual([]);
     const role = await roleOf(A(), 'Finance clerk');
     const key = await api.post(ownerA, '/api/mcp-keys', { label: 'Plain key', roleId: role.id });
     expect(key.status).toBe(201);
-    expect(await heldNames(key.body.userId)).toEqual([]);
+    // A key made from Connections gives its agent the key role (one row), so the roles card shows it.
+    expect(await heldNames(key.body.userId)).toEqual(['Finance clerk']);
     await api.del(ownerA, `/api/mcp-keys/${key.body.id}`);
     const invited = await assign(role.id, { type: 'person', name: 'Just One', email: mailOf('one') });
     expect(await heldNames(invited.body.holder.id)).toEqual(['Finance clerk']);
@@ -597,7 +598,7 @@ describe('rank checks on assign and unassign (security review)', () => {
 describe('the Owner role at signup', () => {
   it('seedTenantDefaults(tenantId, ownerUserId) gives the Owner role once, and throws when it cannot', async () => {
     const { seedTenantDefaults } = await import('../../services/tenantDefaultsService');
-    const tenant = await prismaBase.tenant.create({ data: { name: `Seed owner ${SUFFIX}`, slug: `m6roles-seed-${SUFFIX}` } });
+    const tenant = await prismaBase.tenant.create({ data: { currency: 'GHS', name: `Seed owner ${SUFFIX}`, slug: `m6roles-seed-${SUFFIX}` } });
     extraTenants.push(tenant.id);
     const owner = await prismaBase.user.create({ data: { email: mailOf('seedowner'), password: 'x', firstName: 'S', lastName: 'O', role: 'super_admin', tenantId: tenant.id } });
     await seedTenantDefaults(tenant.id, owner.id);

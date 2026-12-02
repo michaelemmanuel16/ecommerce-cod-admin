@@ -58,7 +58,12 @@ describe('Notification bell (M3-T36, M9-T38)', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Notifications' }));
     expect(await screen.findByText('Order assigned')).toBeInTheDocument();
     expect(inboxService.list).toHaveBeenCalledWith({ view: 'all', status: 'open', limit: 10 });
-    expect(screen.getByRole('menuitem', { name: 'Open Inbox' })).toHaveAttribute('href', '/inbox');
+    // the list scrolls inside its own box; the header and the Inbox link sit outside it
+    const list = screen.getByText('Order assigned').closest('.sx-notes') as HTMLElement;
+    expect(list).toBeTruthy();
+    expect(list).not.toContainElement(screen.getByText('Notifications'));
+    expect(list).not.toContainElement(screen.getByRole('menuitem', { name: 'View all in Inbox' }));
+    expect(screen.getByRole('menuitem', { name: 'View all in Inbox' })).toHaveAttribute('href', '/inbox');
   });
 
   it('mark as read and mark all as read go to the API', async () => {

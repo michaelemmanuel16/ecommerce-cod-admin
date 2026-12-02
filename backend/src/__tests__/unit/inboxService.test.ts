@@ -16,7 +16,7 @@ import { runInTenant } from '../../utils/tenantContext';
 import logger from '../../utils/logger';
 
 const T = 'tenant-a';
-const person = (id: number, role = 'sales_rep') => ({ id, role, email: `u${id}@x.test`, phoneNumber: `+23355000000${id}` });
+const person = (id: number, role = 'sales_rep', over: Record<string, unknown> = {}) => ({ id, role, kind: 'person', isActive: true, ...over, email: `u${id}@x.test`, phoneNumber: `+23355000000${id}` });
 const allOn = { inApp: { available: true }, email: { available: true } };
 
 const base = (over: Record<string, unknown> = {}) => ({
@@ -35,7 +35,7 @@ beforeEach(() => {
 describe('event list', () => {
   it('has every event the spec names, each with a kind and channel defaults', () => {
     for (const name of ['customer_reply', 'mention', 'reminder_due', 'team_note', 'order_assigned', 'late_callback', 'overdue_collections', 'queue_wait',
-      'no_assignee_available', 'agent_blocked', 'stock_incoming', 'payout_paid', 'delivery_rescheduled', 'system_problem',
+      'no_assignee_available', 'order_created', 'agent_blocked', 'stock_incoming', 'payout_paid', 'delivery_rescheduled', 'system_problem',
       'finding_assigned', 'target_returned', 'conversation_assigned']) {
       expect(INBOX_EVENT_NAMES).toContain(name);
       expect(INBOX_EVENTS[name].defaults.inApp).toBe(true);
@@ -102,12 +102,47 @@ describe('notify recipients', () => {
 
   it('recipients who are all deactivated go to the owner', async () => {
     (prismaMock.user.findMany as any)
-      .mockResolvedValueOnce([]) // none active among the named
+      .mockResolvedValueOnce([person(1, 'sales_rep', { isActive: false }), person(2, 'sales_rep', { isActive: false })]) // named, none active
       .mockResolvedValueOnce([{ id: 7 }])
       .mockResolvedValueOnce([person(7, 'admin')]);
     const rows = await notify(base({ recipients: [1, 2] }));
     expect(rows.map((r) => r.userId)).toEqual([7]);
-    expect((prismaMock.user.findMany as any).mock.calls[0][0].where).toMatchObject({ isActive: true });
+  });
+
+  it('a 3PL company recipient is dropped: no rows, and no owner fallback', async () => {
+    (prismaMock.user.findMany as any).mockResolvedValueOnce([person(4, 'manager', { kind: 'company' })]);
+    const rows = await notify(base({ recipients: [4] }));
+    expect(rows).toEqual([]);
+    expect(prismaMock.user.findMany).toHaveBeenCalledTimes(1); // the owner lookup never ran
+    expect(prismaMock.notification.create).not.toHaveBeenCalled();
+  });
+
+  it('a company beside an active person: only the person is told', async () => {
+    (prismaMock.user.findMany as any).mockResolvedValueOnce([person(4, 'manager', { kind: 'company' }), person(1)]);
+    const rows = await notify(base({ recipients: [4, 1] }));
+    expect(rows.map((r) => r.userId)).toEqual([1]);
+  });
+
+  it('ownerFallback: false, a deactivated assignee: nobody is told (the owner never gets "Order assigned to you")', async () => {
+    (prismaMock.user.findMany as any).mockResolvedValueOnce([person(1, 'sales_rep', { isActive: false })]);
+    const rows = await notify(base({ recipients: [1], ownerFallback: false, title: 'Order assigned to you' }));
+    expect(rows).toEqual([]);
+    expect(prismaMock.user.findMany).toHaveBeenCalledTimes(1); // the owner lookup never ran
+    expect(prismaMock.notification.create).not.toHaveBeenCalled();
+  });
+
+  it('ownerFallback: false still tells an active assignee', async () => {
+    const rows = await notify(base({ recipients: [1], ownerFallback: false }));
+    expect(rows.map((r) => r.userId)).toEqual([1]);
+  });
+
+  it('a company beside a deactivated person still falls back to the owner', async () => {
+    (prismaMock.user.findMany as any)
+      .mockResolvedValueOnce([person(4, 'manager', { kind: 'company' }), person(1, 'sales_rep', { isActive: false })])
+      .mockResolvedValueOnce([{ id: 7 }])
+      .mockResolvedValueOnce([person(7, 'admin')]);
+    const rows = await notify(base({ recipients: [4, 1] }));
+    expect(rows.map((r) => r.userId)).toEqual([7]);
   });
 
   it('the actor is never notified about their own action, and the owner is not a fallback for that', async () => {

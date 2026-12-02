@@ -29,7 +29,7 @@ export const BULK_ORDER_CONFIG = {
   PHONE_NUMBER: {
     MIN_LENGTH: 10,
     MAX_LENGTH: 20,
-    DIGITS_MIN: 9, // Changed from 10 to support Ghanaian numbers without leading 0
+    DIGITS_MIN: 9, // Changed from 10 to support numbers written without a leading 0
     DIGITS_MAX: 15
   },
 

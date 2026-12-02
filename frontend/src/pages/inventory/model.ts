@@ -3,7 +3,7 @@ import type { TagTone } from '../../components/ui-v2';
 import type {
   AdjustReason, CountReason, CountSource, DisputeReason, ReturnReason, StockLocationType, Transfer, TransferReason, TransferType,
 } from '../../services/inventory.service';
-import { formatDate, STORE_ZONE } from '../../utils/format';
+import { formatDate, getStoreZone } from '../../utils/format';
 import { count } from '../deliveries/model';
 
 export const TYPE_LABEL: Record<StockLocationType, string> = { own_store: 'Own store', partner_3pl: '3PL', agent: 'Agent' };
@@ -111,7 +111,7 @@ export const COUNT_REASONS: CountReason[] = ['physical_count_correction', 'damag
 export const shortDate = (iso: string): string => formatDate(iso.length === 10 ? `${iso}T00:00:00` : iso, 'd MMM');
 /** "15 Oct, 14:02" in store time, as the order timeline shows it (not the browser's zone). */
 export const shortDateTime = (iso: string): string =>
-  new Date(iso).toLocaleString('en-GB', { timeZone: STORE_ZONE, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
+  new Date(iso).toLocaleString('en-GB', { timeZone: getStoreZone(), day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
 
 /**
  * The tag for a count against our records. `difference` is counted minus our records, the sign of a count line: -12 is 12

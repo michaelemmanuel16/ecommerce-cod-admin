@@ -3,6 +3,7 @@ import ExcelJS from 'exceljs';
 import { AppError } from '../middleware/errorHandler';
 import { BULK_ORDER_CONFIG } from '../config/bulkOrderConfig';
 import { formatPhoneLocal } from '../utils/phone';
+import { getStoreTimeZone, localDateTime } from './kpi/dates';
 import * as Money from '../utils/money';
 import logger from '../utils/logger';
 
@@ -40,13 +41,13 @@ export function assertWithinCap(count: number): void {
   }
 }
 
-/** `+233245550103` as it shows in the app: `024 555 0103`. Spaces keep it text in CSV (Excel drops the 0 of a bare number). */
+/** An E.164 phone as it shows in the app: `+233245550103` is `024 555 0103` in a Ghana store. Spaces keep it text in CSV (Excel drops the 0 of a bare number). */
 export const exportPhone = (phone: string | null | undefined) => (phone ? formatPhoneLocal(phone) : '');
 
 export const exportMoney = (value: Money.MoneyInput | null | undefined) => (value == null ? '' : Money.toApi(value));
 
-/** `YYYY-MM-DD HH:mm` Accra time. Accra is UTC all year, so no zone shift is needed. */
-export const exportDate = (date: Date | null | undefined) => (date ? date.toISOString().slice(0, 16).replace('T', ' ') : '');
+/** `YYYY-MM-DD HH:mm` in the store's time zone (Settings > Business), the same clock the app shows. */
+export const exportDate = (date: Date | null | undefined) => (date ? localDateTime(date, getStoreTimeZone()) : '');
 
 /** A text cell that starts with = + - @ is read as a formula by Excel; a leading ' makes it text. */
 export const FORMULA_START = /^[=+\-@\t\r]/;

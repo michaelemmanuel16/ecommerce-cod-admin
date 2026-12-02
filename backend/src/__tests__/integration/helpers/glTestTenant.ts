@@ -23,7 +23,7 @@ export async function withGlTestTenant(cleanup: () => Promise<void>): Promise<st
   const tenant = await prisma.tenant.upsert({
     where: { slug: 'gl-integration-test' },
     update: {},
-    create: { name: 'GL Integration Test', slug: 'gl-integration-test' },
+    create: { currency: 'GHS', name: 'GL Integration Test', slug: 'gl-integration-test' },
   });
   // Cleanup runs inside the suite's own tenant, so the Prisma extension scopes every
   // `deleteMany({})` on a tenant model to this tenant's rows and never wipes another tenant's.

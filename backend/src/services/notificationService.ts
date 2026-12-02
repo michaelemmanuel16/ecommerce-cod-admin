@@ -2,8 +2,11 @@ import { OrderStatus } from '@prisma/client';
 import prisma from '../utils/prisma';
 import { resolveTenantId } from '../utils/tenantContext';
 import * as Money from '../utils/money';
+import { currencyOfTenant } from '../utils/currency';
+import logger from '../utils/logger';
 import { fullName } from '../utils/nameUtils';
 import { notify, findTenantAdmins } from './inbox/inboxService';
+import { getCurrency } from '../utils/currency';
 
 export { findTenantAdmins };
 
@@ -107,13 +110,14 @@ export async function notifyAdminsOverdueCollections(
 ) {
   if (agents.length === 0) return;
 
+  const currency = await getCurrency();
   const agentSummary = agents
-    .map(a => `${a.agentName}: GHS ${Money.toApi(a.totalBalance)} (${a.criticalAmount.gt(0) ? '8+ days' : '4-7 days'})`)
+    .map(a => `${a.agentName}: ${Money.formatWithSign(a.totalBalance, currency)} (${a.criticalAmount.gt(0) ? '8+ days' : '4-7 days'})`)
     .join(', ');
 
   const totalOverdue = Money.sum(agents.map(a => a.totalBalance));
 
-  const message = `${agents.length} agent(s) have overdue collections totaling GHS ${Money.toApi(totalOverdue)}: ${agentSummary}`;
+  const message = `${agents.length} agent(s) have overdue collections totaling ${Money.formatWithSign(totalOverdue, currency)}: ${agentSummary}`;
   const data = {
     agents: agents.map(a => ({
       ...a,
@@ -121,7 +125,8 @@ export async function notifyAdminsOverdueCollections(
       warningAmount: Money.toApi(a.warningAmount),
       criticalAmount: Money.toApi(a.criticalAmount)
     })),
-    totalOverdue: Money.toApi(totalOverdue)
+    totalOverdue: Money.toApi(totalOverdue),
+    currency,
   };
 
   // The job runs daily: refresh the owner's unread alert instead of adding a copy each day (COD-148).
@@ -182,6 +187,33 @@ export async function notifyAdminsNoAssigneeAvailable(scope: string, role: strin
     message: `New orders are waiting: every ${noun} is unavailable or away. Set someone to available so orders can be assigned.`,
     data: { scope, role },
   });
+}
+
+/**
+ * "You have a new order" for the owner, once per order, for the single-order paths (admin, checkout form, webhook, payment).
+ * Never for a bulk import row. Never throws: the order is already saved. The actor (an admin who made it) is not told.
+ */
+export async function notifyOwnerNewOrder(
+  order: { id: number; tenantId?: string | null; totalAmount: Money.MoneyInput; currency?: string | null; customer?: { firstName: string; lastName: string } | null },
+  actorId?: number | null,
+) {
+  try {
+    const tenantId = resolveTenantId(order.tenantId);
+    const currency = order.currency || await currencyOfTenant(tenantId);
+    const name = fullName(order.customer);
+    await notify({
+      tenantId,
+      event: 'order_created',
+      subject: { type: 'order', id: order.id },
+      recipients: 'owner',
+      actorId: actorId ?? null,
+      title: 'You have a new order',
+      message: `Order #${order.id}${name ? ` from ${name}` : ''} · ${Money.formatWithSign(order.totalAmount, currency)}`,
+      data: { orderId: order.id },
+    });
+  } catch (error) {
+    logger.warn('New order notification failed', { orderId: order.id, error: (error as Error).message });
+  }
 }
 
 export { checkQueueWaitAlerts, notifyQueueWaitAlert } from './queueAlertService';

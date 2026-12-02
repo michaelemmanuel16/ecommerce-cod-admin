@@ -154,7 +154,7 @@ export function PersonModal({ row, roles, roleId, company, currency, onClose, on
             </Select>
             <Input label="Vehicle number" value={form.vehicleId} onChange={(e) => set({ vehicleId: e.target.value })} placeholder="e.g. GR 4821-23" optional />
           </div>
-          <Input label="Base town" value={form.city} onChange={(e) => set({ city: e.target.value })} placeholder="Town, e.g. Kumasi" hint="The same town the Deliveries drawer shows." optional />
+          <Input label="Base town" value={form.city} onChange={(e) => set({ city: e.target.value })} placeholder="Town" hint="The same town the Deliveries drawer shows." optional />
         </>
       )}
       {!editing && (

@@ -35,6 +35,9 @@ import { formTenantBySlug } from './tenantLookupService';
 import { clearCheckoutFormConfigCache } from './checkoutFormService';
 import { currencyOfTenant, getCurrency } from '../utils/currency';
 import { changeStoreCurrency } from './fxService';
+import { ensureStoreSettings, refreshStoreSettings } from './storeSettingsService';
+import { storeCountryOf, storeTimeZoneOf } from '../utils/storeSettings';
+import { Country } from 'country-state-city';
 import {
   parseOperatingHours,
   readOperatingSettings,
@@ -159,6 +162,7 @@ export const adminService = {
         data: {
           businessName: tenantDefaults.businessName || null,
           rolePermissions: this.getDefaultPermissions(),
+          timeZone: 'UTC',
           tenantId: tenantId ?? null,
         },
       });
@@ -188,11 +192,18 @@ export const adminService = {
     return result;
   },
 
+  /** The signed-in caller's store: name, currency, time zone and country (the app formats dates, phones and regions from them). */
   async getPublicConfig() {
     const config = await this.getSystemConfig();
+    const tenantId = getTenantId();
+    if (tenantId) await ensureStoreSettings(tenantId);
+    const countryCode = storeCountryOf(tenantId);
     return {
       businessName: config.businessName,
       currency: config.currency,
+      timeZone: storeTimeZoneOf(tenantId),
+      country: countryCode ? Country.getCountryByCode(countryCode)?.name ?? null : null,
+      countryCode,
     };
   },
 
@@ -358,20 +369,20 @@ export const adminService = {
     }
 
     // Business details (M3-T25, F-1230): the business phone and the support WhatsApp are stored the way Profile stores a phone:
-    // a Ghana or Nigeria number (local or international) as +233... / +234..., any other country only in international form.
+    // a number in the store country's local form or in international form, kept as E.164.
     const storedPhone = (value: string) => normalizePhone(value) ?? normalizeInternationalPhone(value);
     if (data.businessPhone) {
       const phone = storedPhone(data.businessPhone);
-      if (!phone) throw new AppError('Business phone must be a valid number, for example 024 555 0103 or +233245550103', 400, 'INVALID_PHONE');
+      if (!phone) throw new AppError('Business phone must be a valid number, in local form or with the country code', 400, 'INVALID_PHONE');
       data.businessPhone = phone;
     }
     if (data.supportWhatsapp) {
       const whatsapp = storedPhone(data.supportWhatsapp);
-      if (!whatsapp) throw new AppError('Support WhatsApp must be a valid number, for example 024 555 0103 or +233245550103', 400, 'INVALID_WHATSAPP');
+      if (!whatsapp) throw new AppError('Support WhatsApp must be a valid number, in local form or with the country code', 400, 'INVALID_WHATSAPP');
       data.supportWhatsapp = whatsapp;
     }
     if (data.timeZone !== undefined && !isValidTimeZone(data.timeZone)) {
-      throw new AppError('Time zone must be an IANA name, for example Africa/Accra', 400, 'INVALID_TIME_ZONE');
+      throw new AppError('Time zone must be a valid IANA time zone name', 400, 'INVALID_TIME_ZONE');
     }
 
     // Tenant feature switches (F-402): only the known boolean keys, merged over what is stored so one switch never wipes another.
@@ -456,6 +467,8 @@ export const adminService = {
     }
     // The public form page caches the support number with the form (5 minutes): a changed number shows at once.
     if (data.supportWhatsapp !== undefined) clearCheckoutFormConfigCache();
+    // The store zone is read synchronously from a cache: a changed zone (or currency, which can give the country) applies at once.
+    if ((data.timeZone !== undefined || currency !== undefined) && config.tenantId) await refreshStoreSettings(config.tenantId);
 
     await this.createAuditLog(requester, 'update', 'system_config', config.id.toString(), { changes: Object.keys(data) });
 

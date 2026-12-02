@@ -272,7 +272,7 @@ export const PlatformTenants: React.FC = () => {
             label="Region (optional)"
             value={form.region}
             onChange={(e) => setForm({ ...form, region: e.target.value })}
-            placeholder="GH"
+            placeholder="Country"
           />
           <Input
             label="Currency"

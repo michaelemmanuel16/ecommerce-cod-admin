@@ -262,12 +262,16 @@ describe('normalizePhone', () => {
     ['2348031234567', 'Nigeria', '2348031234567'],
     ['+234 803 123 4567', ' nigeria ', '2348031234567'],
     ['0244123456', 'GHANA', '233244123456'],
+    ['0712345678', 'Kenya', '254712345678'],
+    ['0712 345 678', 'KE', '254712345678'],
+    ['11912345678', 'Brazil', '5511912345678'],
+    ['+254 712 345 678', 'Ghana', '254712345678'],
   ])('%s (%s) -> %s', (phone, country, expected) => {
     expect(normalizePhone(phone, country)).toBe(expected);
   });
 
   it.each([
-    ['0712345678', 'Kenya'],
+    ['0712345678', 'Atlantis'],
     ['0244123456', ''],
     ['12345', 'Ghana'],
     ['02441234567', 'Ghana'],
@@ -302,11 +306,16 @@ describe('buildUserData', () => {
     expect('fbc' in ud).toBe(false);
   });
 
-  it('sends no ph for a country without a phone rule, but other keys still go', () => {
+  it('hashes a Kenya phone too: any country works, no table per country', () => {
     const ud = buildUserData({ customer: { email: 'a@b.com', phoneNumber: '0712345678' }, country: 'Kenya' });
+    expect(ud.ph).toBe(sha('254712345678'));
+    expect(ud.country).toBe(sha('ke'));
+  });
+
+  it('sends no ph for a country it cannot read, but other keys still go', () => {
+    const ud = buildUserData({ customer: { email: 'a@b.com', phoneNumber: '0712345678' }, country: 'Atlantis' });
     expect('ph' in ud).toBe(false);
     expect(ud.em).toBe(sha('a@b.com'));
-    expect(ud.country).toBe(sha('ke'));
   });
 
   it('omits external_id when none is given', () => {

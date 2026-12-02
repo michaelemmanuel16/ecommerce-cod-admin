@@ -78,7 +78,7 @@ describe('sync from Meta', () => {
     await prismaBase.systemConfig.upsert({
       where: { tenantId },
       update: { whatsappProvider: { accessToken: 'tok', phoneNumberId: '111', wabaId: '222', isEnabled: true } },
-      create: { tenantId, whatsappProvider: { accessToken: 'tok', phoneNumberId: '111', wabaId: '222', isEnabled: true } },
+      create: { timeZone: 'Africa/Accra', tenantId, whatsappProvider: { accessToken: 'tok', phoneNumberId: '111', wabaId: '222', isEnabled: true } },
     });
     clearWhatsAppConfigCache();
   };
@@ -159,7 +159,7 @@ describe('data move from the old places', () => {
       await prismaBase.messageTemplate.create({ data: { tenantId: t, channel: 'sms', name: 'Promo', body: 'already here' } });
       await prismaBase.systemConfig.upsert({
         where: { tenantId: t }, update: {},
-        create: { tenantId: t, notificationTemplates: { orderConfirmation: { sms: 'Order {{1}} confirmed', email: 'Dear customer' }, delivered: { sms: 'Delivered', email: '' } } },
+        create: { timeZone: 'Africa/Accra', tenantId: t, notificationTemplates: { orderConfirmation: { sms: 'Order {{1}} confirmed', email: 'Dear customer' }, delivered: { sms: 'Delivered', email: '' } } },
       });
       await prismaBase.systemConfig.update({ where: { tenantId: t }, data: { notificationTemplates: { orderConfirmation: { sms: 'Order {{1}} confirmed', email: 'Dear customer' }, delivered: { sms: 'Delivered', email: '' } } } });
 
@@ -195,7 +195,7 @@ describe('settings payload', () => {
     const t = (await createTenant('Tpl Settings')).id;
     try {
       const u = await mkUser(t, 'owner', 'super_admin');
-      await prismaBase.systemConfig.upsert({ where: { tenantId: t }, update: {}, create: { tenantId: t, businessName: 'Shop' } });
+      await prismaBase.systemConfig.upsert({ where: { tenantId: t }, update: {}, create: { timeZone: 'Africa/Accra', tenantId: t, businessName: 'Shop' } });
       const get = await request(app).get('/api/admin/settings').set(bearer(u.token));
       expect(get.status).toBe(200);
       expect(get.body).not.toHaveProperty('notificationTemplates');

@@ -163,7 +163,7 @@ export function CardsTab() {
           rows={emailRows} onOpen={() => setDetail('email')}
         />
         <ConnCard
-          icon={CreditCard} tone="pine" title="Paystack" sub="Card and MoMo payments" card={cards.paystack}
+          icon={CreditCard} tone="pine" title="Paystack" sub="Card payments" card={cards.paystack}
           testMode={paystackTest} rows={paystackRows} onOpen={() => setDetail('paystack')}
         />
 
@@ -192,7 +192,7 @@ export function CardsTab() {
         rows={emailRows} onRetry={() => retry('email')} retrying={retrying === 'email'} actions={act(cards.email.status === 'not_connected' ? 'Connect' : 'Edit', 'email')}
       />
       <ConnDetail
-        open={detail === 'paystack'} onClose={close} icon={CreditCard} tone="pine" title="Paystack" sub="Card and MoMo payments" card={cards.paystack} testMode={paystackTest}
+        open={detail === 'paystack'} onClose={close} icon={CreditCard} tone="pine" title="Paystack" sub="Card payments" card={cards.paystack} testMode={paystackTest}
         rows={paystackRows} onRetry={() => retry('paystack')} retrying={retrying === 'paystack'}
         actions={act(cards.paystack.status === 'not_connected' ? 'Add keys' : 'Edit keys', 'paystack')}
       >

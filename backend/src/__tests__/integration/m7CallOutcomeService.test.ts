@@ -478,7 +478,7 @@ describe('M7-T03: Call outcome service rules', () => {
       },
     });
     const form = await prismaBase.checkoutForm.create({
-      data: {
+      data: { currency: 'GHS',
         name: 'Form F2',
         slug: `form-f2-${Date.now()}`,
         productId: product.id,

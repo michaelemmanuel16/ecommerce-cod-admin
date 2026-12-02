@@ -1081,7 +1081,7 @@ describe('9. Call card pay setting (COD-193 M7-R1)', () => {
   it('/api/rep/orders/:id/card returns pay.baseCommission and pay.upsellPercent from stored setting', async () => {
     await prismaBase.systemConfig.upsert({
       where: { tenantId },
-      create: {
+      create: { timeZone: 'Africa/Accra',
         tenantId,
         features: {
           rewards: { baseCommission: '5.00', upsellPercent: '12.50' },

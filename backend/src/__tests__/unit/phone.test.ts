@@ -43,10 +43,40 @@ describe('normalizePhone (M1-T04)', () => {
   });
 });
 
+describe('any country (libphonenumber-js)', () => {
+  it('reads a local number in the given country', () => {
+    expect(normalizePhone('0712 345 678', 'KE')).toBe('+254712345678');
+    expect(normalizePhone('0712345678', 'KE')).toBe('+254712345678');
+    expect(normalizePhone('712345678', 'KE')).toBe('+254712345678');
+    expect(normalizePhone('(11) 91234-5678', 'BR')).toBe('+5511912345678');
+    expect(normalizePhone('4155552671', 'US')).toBe('+14155552671');
+  });
+  it('keeps the country of an international number whatever the default is', () => {
+    expect(normalizePhone('+254 712 345 678', 'GH')).toBe('+254712345678');
+    expect(normalizePhone('00254712345678', 'GH')).toBe('+254712345678');
+    expect(normalizePhone('254712345678', 'GH')).toBe('+254712345678');
+  });
+  it('null means no country: only a number with a plus parses', () => {
+    expect(normalizePhone('0712345678', null)).toBeNull();
+    expect(normalizePhone('+254712345678', null)).toBe('+254712345678');
+  });
+  it('lookup variants cover the local form of a Kenya number', () => {
+    expect(phoneLookupVariants('0712345678', 'KE')).toEqual(expect.arrayContaining(['+254712345678', '0712345678', '254712345678', '712345678']));
+  });
+});
+
 describe('formatPhoneLocal', () => {
   it('formats GH and NG', () => {
     expect(formatPhoneLocal('+233245550103')).toBe('024 555 0103');
-    expect(formatPhoneLocal('+2347058824150')).toBe('0705 882 4150');
+    expect(formatPhoneLocal('+2347058824150', 'NG')).toBe('0705 882 4150');
+  });
+  it('shows a number of another country in full', () => {
+    expect(formatPhoneLocal('+2347058824150')).toBe('+2347058824150'); // the test store is GH
+    expect(formatPhoneLocal('+254712345678')).toBe('+254712345678');
+  });
+  it('formats Kenya and Brazil by the store country', () => {
+    expect(formatPhoneLocal('+254712345678', 'KE')).toBe('0712 345678');
+    expect(formatPhoneLocal('+5511912345678', 'BR')).toBe('(11) 91234-5678');
   });
   it('returns unknown input unchanged', () => {
     expect(formatPhoneLocal('Hallo die Conny')).toBe('Hallo die Conny');

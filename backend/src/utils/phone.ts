@@ -1,61 +1,44 @@
+import { parsePhoneNumberFromString, type CountryCode, type PhoneNumber } from 'libphonenumber-js/min';
+import { storeCountryOf } from './storeSettings';
+
 /**
- * Phone number normalization (M1-T04). Hand-written rules for Ghana and Nigeria only.
- * Stored form is E.164 (`+233245550103`). Customers saved before this existed are in
- * old forms (`0245550103`, `233245550103`, ...), so lookups use `phoneLookupVariants`.
+ * Phone number normalization (M1-T04) for any country, with libphonenumber-js (no table of ours).
+ * Stored form is E.164 (`+254712345678`). Customers saved before this existed are in
+ * old forms (`0712345678`, `254712345678`, ...), so lookups use `phoneLookupVariants`.
+ * A number typed the local way is read in `defaultCountry`, which is the store country when not given.
+ * A number with a plus (or 00) keeps its own country. With no country known, only international numbers parse.
  */
-
-type PhoneCountry = 'GH' | 'NG';
-
-// cc = calling code, nationalLength = digits after the country code and the trunk 0.
-const COUNTRIES: Record<PhoneCountry, { cc: string; nationalLength: number }> = {
-  GH: { cc: '233', nationalLength: 9 },
-  NG: { cc: '234', nationalLength: 10 },
-};
-
-function nationalToE164(country: PhoneCountry, national: string): string {
-  return `+${COUNTRIES[country].cc}${national}`;
-}
 
 // Digits plus the usual separators. A plus is allowed once, at the start.
 const PHONE_CHARS = /^\+?[\d\s\-().]+$/;
 
-/** Country and national digits (no trunk 0) of a valid GH/NG number, or null. */
-function parse(
-  input: string | null | undefined,
-  defaultCountry: PhoneCountry
-): { country: PhoneCountry; national: string } | null {
+type Region = CountryCode | string | null | undefined;
+/** `undefined` reads a local number in the store country; `null` or '' means no country, so only international numbers parse. */
+const regionOf = (defaultCountry: Region): CountryCode | undefined => ((defaultCountry === undefined ? storeCountryOf() : defaultCountry) || undefined) as CountryCode | undefined;
+
+/** The parsed number of a valid-looking phone, or null. International form wins when the local reading is not a real number. */
+function parse(input: string | null | undefined, defaultCountry?: Region): PhoneNumber | null {
   if (input == null) return null;
   const trimmed = String(input).trim();
   if (!trimmed || !PHONE_CHARS.test(trimmed)) return null;
 
   let digits = trimmed.replace(/\D/g, '');
-  if (digits.startsWith('00')) digits = digits.slice(2); // 00233... international prefix
-
-  const tryNational = (country: PhoneCountry, rest: string) => {
-    let national = rest;
-    if (national.length === COUNTRIES[country].nationalLength + 1 && national.startsWith('0')) national = national.slice(1); // +233 0245...
-    return national.length === COUNTRIES[country].nationalLength && national[0] !== '0' ? { country, national } : null;
-  };
-
-  for (const country of Object.keys(COUNTRIES) as PhoneCountry[]) {
-    const { cc } = COUNTRIES[country];
-    if (!digits.startsWith(cc)) continue;
-    const parsed = tryNational(country, digits.slice(cc.length));
-    if (parsed) return parsed;
+  const international = trimmed.startsWith('+') || digits.startsWith('00'); // 00254... is the same as +254...
+  if (digits.startsWith('00') && !trimmed.startsWith('+')) digits = digits.slice(2);
+  if (international) {
+    const number = parsePhoneNumberFromString(`+${digits}`);
+    return number?.isPossible() ? number : null;
   }
-  return tryNational(defaultCountry, digits);
+  const region = regionOf(defaultCountry);
+  const local = region ? parsePhoneNumberFromString(digits, region) : undefined;
+  if (local?.isValid()) return local;
+  const typedWithoutPlus = parsePhoneNumberFromString(`+${digits}`); // 254712345678 typed without the plus
+  return typedWithoutPlus?.isValid() ? typedWithoutPlus : null;
 }
 
-/**
- * Returns the E.164 number, or null when the input is not a valid GH/NG number.
- * Numbers that already carry a +233 / +234 code keep their own country; local forms use `defaultCountry`.
- */
-export function normalizePhone(
-  input: string | null | undefined,
-  defaultCountry: PhoneCountry = 'GH'
-): string | null {
-  const parsed = parse(input, defaultCountry);
-  return parsed ? nationalToE164(parsed.country, parsed.national) : null;
+/** Returns the E.164 number, or null when the input is not a phone number of the store country or an international one. */
+export function normalizePhone(input: string | null | undefined, defaultCountry?: Region): string | null {
+  return parse(input, defaultCountry)?.number ?? null;
 }
 
 /**
@@ -63,26 +46,27 @@ export function normalizePhone(
  * Orders must never fail on odd phone input (prod holds values like "Hallo die Conny").
  * null, undefined and '' pass through unchanged, so callers need no guard.
  */
-export function normalizePhoneForStorage(input: string, defaultCountry?: PhoneCountry): string;
+export function normalizePhoneForStorage(input: string, defaultCountry?: Region): string;
 export function normalizePhoneForStorage(
   input: string | null | undefined,
-  defaultCountry?: PhoneCountry
+  defaultCountry?: Region
 ): string | null | undefined;
 export function normalizePhoneForStorage(
   input: string | null | undefined,
-  defaultCountry: PhoneCountry = 'GH'
+  defaultCountry?: Region
 ): string | null | undefined {
   if (!input) return input;
   return normalizePhone(input, defaultCountry) ?? String(input).trim();
 }
 
-/** `+233245550103` -> `024 555 0103`; `+2347058824150` -> `0705 882 4150`. Anything else comes back unchanged. */
-export function formatPhoneLocal(e164: string): string {
-  const gh = /^\+233(\d{2})(\d{3})(\d{4})$/.exec(e164);
-  if (gh) return `0${gh[1]} ${gh[2]} ${gh[3]}`;
-  const ng = /^\+234(\d{3})(\d{3})(\d{4})$/.exec(e164);
-  if (ng) return `0${ng[1]} ${ng[2]} ${ng[3]}`;
-  return e164;
+/**
+ * An E.164 number of the store country the way people write it there: `+233245550103` -> `024 555 0103`,
+ * `+254712345678` -> `0712 345678`. A number of another country, or anything else, comes back unchanged.
+ */
+export function formatPhoneLocal(e164: string, country?: Region): string {
+  const region = regionOf(country);
+  const number = region && e164.startsWith('+') ? parsePhoneNumberFromString(e164) : undefined;
+  return number && number.country === region && number.isPossible() ? number.formatNational() : e164;
 }
 
 /**
@@ -92,14 +76,15 @@ export function formatPhoneLocal(e164: string): string {
  */
 export function phoneLookupVariants(
   input: string | null | undefined,
-  defaultCountry: PhoneCountry = 'GH'
+  defaultCountry?: Region
 ): string[] {
   const raw = String(input ?? '').trim();
   if (!raw) return [];
   const parsed = parse(raw, defaultCountry);
   if (!parsed) return [raw];
-  const e164 = nationalToE164(parsed.country, parsed.national);
-  return [...new Set([e164, `0${parsed.national}`, e164.slice(1), parsed.national, raw])];
+  const e164 = parsed.number;
+  const local = parsed.formatNational().replace(/\D/g, ''); // 0245550103 in Ghana, 11912345678 in Brazil
+  return [...new Set([e164, `0${parsed.nationalNumber}`, local, e164.slice(1), parsed.nationalNumber, raw])];
 }
 
 /** True when a search term is only digits and phone separators (so it can be matched as a phone). */
@@ -167,10 +152,10 @@ export function phoneForms(phone: string): string[] {
   return Array.from(new Set([...phoneLookupVariants(phone), ...(digits ? phoneLookupVariants(`+${digits}`) : [])]));
 }
 
-/** F-355: a phone with letters is an error; fewer than 9 digits is too short. Spaces, + and dashes are fine (F-362). */
+/** F-355: a phone with letters is an error; fewer than 9 digits is too short unless it is a real number of the store country. Spaces, + and dashes are fine (F-362). */
 export const customerPhoneError = (field: string, v: unknown): string | null => {
   const text = String(v ?? '');
   if (/[a-z]/i.test(text)) return `${field} can only have digits, spaces, + and dashes`;
-  if (text.replace(/\D/g, '').length < 9) return `${field} needs at least 9 digits`;
+  if (text.replace(/\D/g, '').length < 9 && !normalizePhone(text)) return `${field} needs at least 9 digits`;
   return null;
 };

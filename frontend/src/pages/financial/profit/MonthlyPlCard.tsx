@@ -12,7 +12,7 @@ const anyColumn = (columns: PlColumn[], pick: (c: PlColumn) => unknown): boolean
 
 /** The rate Meta spend was converted at: "₦112 = GH₵1", "Mixed rates", or nothing when no spend. */
 function rateText(c: PlColumn): string | null {
-  if (c.metaRate.kind === 'single' && c.metaRate.ngnPerGhs !== null) return formatRateUsed('NGN', c.metaRate.ngnPerGhs);
+  if (c.metaRate.kind === 'single' && c.metaRate.perStore !== null && c.metaRate.currency) return formatRateUsed(c.metaRate.currency, c.metaRate.perStore);
   return c.metaRate.kind === 'mixed' ? 'Mixed rates' : null;
 }
 

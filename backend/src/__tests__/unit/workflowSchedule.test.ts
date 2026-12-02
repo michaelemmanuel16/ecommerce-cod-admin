@@ -37,8 +37,8 @@ function fakeQueue(existing: any[] = []) {
 }
 
 describe('schedule validation', () => {
-  it('reads cron and time zone, the zone defaulting to Africa/Accra', () => {
-    expect(readSchedule({ cron: ' 0 9 * * * ' })).toEqual({ cron: '0 9 * * *', timeZone: 'Africa/Accra' });
+  it('reads cron and time zone, the zone defaulting to UTC', () => {
+    expect(readSchedule({ cron: ' 0 9 * * * ' })).toEqual({ cron: '0 9 * * *', timeZone: 'UTC' });
     expect(readSchedule({})).toBeNull();
     expect(readSchedule({ cron: '' })).toBeNull();
   });

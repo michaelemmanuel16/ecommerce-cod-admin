@@ -16,7 +16,7 @@ const FINDING = { bad: { cls: 'coral', Icon: AlertTriangle }, warn: { cls: 'gold
 const STATUS = { safe: { tone: 'ok', text: 'Safe' }, tight: { tone: 'warn', text: 'Tight' }, runs_out: { tone: 'bad', text: 'Runs out' } } as const;
 
 /**
- * The cash flow tab (F-928, F-929, M5-T41). Each unit of money sits in one bucket: cash at bank and MoMo (1010) and cash with
+ * The cash flow tab (F-928, F-929, M5-T41). Each unit of money sits in one bucket: cash at bank (1010) and cash with
  * partners (1015) add up to the cash total; what orders out for delivery will bring is shown apart as expected, never added.
  * The scenario switch shows the server answer of that scenario; the figures, the chart, the weeks and the words all come from its answer.
  */
@@ -58,7 +58,7 @@ function Forecast({ r }: { r: CashFlowForecastReport }) {
   return (
     <div className="fin">
       <div className="grid kpis">
-        <Tile icon={<Wallet />} tone="pine" value={money(kpis.cashInHand)} label="Cash at bank and MoMo today" footer={<><span>{shortDay(todayYmd())}</span><Tag>Start</Tag></>} />
+        <Tile icon={<Wallet />} tone="pine" value={money(kpis.cashInHand)} label="Cash at bank today" footer={<><span>{shortDay(todayYmd())}</span><Tag>Start</Tag></>} />
         <Tile icon={<ArrowDownToLine />} tone="mint" value={money(summary.expectedIn)} label="Expected in, 30 days" footer={<><span>Partner payouts and new deliveries</span><Tag>Forecast</Tag></>} />
         <Tile icon={<ArrowUpFromLine />} tone="coral" value={money(summary.expectedOut)} label="Expected out, 30 days" footer={<><span>Expenses and supplier payables</span><Tag>Forecast</Tag></>} />
         <Tile

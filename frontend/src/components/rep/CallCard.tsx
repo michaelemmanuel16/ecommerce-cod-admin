@@ -348,7 +348,7 @@ export function CallCard({ orderId, onDone, onBack, readOnly = false }: CallCard
             <div className="sub" style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 3 }}>
               <span>{formatOrderNumber(card.order.id)}</span>
               <span>·</span>
-              <span>{card.customer.area || card.customer.state || 'Accra'}</span>
+              <span>{card.customer.area || card.customer.state || 'No area'}</span>
               <Tag tone={STATUS_TONE[card.order.status as OrderStatus] ?? 'warn'}>
                 {getOrderStatusLabel(card.order.status)}
               </Tag>

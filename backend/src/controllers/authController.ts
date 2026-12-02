@@ -369,7 +369,8 @@ export const registerTenant = async (req: AuthRequest, res: Response, next: Next
       }
 
       const tenant = await tx.tenant.create({
-        data: { name: companyName, slug, ...planFields }
+        // USD is the neutral placeholder until onboarding picks the country (currencyOfTenant falls back to it too).
+        data: { name: companyName, slug, currency: 'USD', ...planFields }
       });
 
       // The new tenant's first user is created inside that tenant

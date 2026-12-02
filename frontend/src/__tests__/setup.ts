@@ -1,9 +1,17 @@
-import { expect, afterEach, vi } from 'vitest';
+import { expect, afterEach, beforeEach, vi } from 'vitest';
 import { cleanup } from '@testing-library/react';
 import * as matchers from '@testing-library/jest-dom/matchers';
 
 // Extend Vitest's expect method with methods from react-testing-library
 expect.extend(matchers);
+
+// The fixtures are Ghana data: a test store has a country (the app reads it from the tenant's config), so local phones read as
+// 024 555 0103. A test that needs another store sets its own country; none ever falls back to a country in the app code.
+beforeEach(async () => {
+  // Imported here, not at the top: the stores read localStorage, which the shim below sets up first.
+  const { useConfigStore } = await import('../stores/configStore');
+  useConfigStore.setState({ country: 'Ghana', countryCode: 'GH' });
+});
 
 // Cleanup after each test case
 afterEach(() => {

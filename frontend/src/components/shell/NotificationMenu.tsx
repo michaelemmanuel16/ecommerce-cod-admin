@@ -39,6 +39,7 @@ export function NotificationMenu() {
             <b>Notifications</b>
             <button type="button" className="mini" onClick={() => void markAllRead()}>Mark all as read</button>
           </div>
+          <div className="sx-notes">
           {recent.length === 0 ? (
             <div className="sx-empty">No notifications</div>
           ) : (
@@ -58,8 +59,9 @@ export function NotificationMenu() {
               );
             })
           )}
-          <Link to="/inbox" role="menuitem" className="sx-note" onClick={close}>
-            <b>Open Inbox</b>
+          </div>
+          <Link to="/inbox" role="menuitem" className="sx-note sx-all" onClick={close}>
+            <small>View all in Inbox</small>
           </Link>
         </div>
       )}

@@ -193,10 +193,18 @@ describe('createTenant', () => {
     };
     prismaMock.tenant.create.mockResolvedValueOnce(createdTenant as any);
 
-    const result = await createTenant({ name: 'New Corp', slug: 'new-corp' });
+    const result = await createTenant({ name: 'New Corp', slug: 'new-corp', currency: 'KES' });
 
     expect(result.id).toBe('new-tenant');
     expect(result.slug).toBe('new-corp');
+  });
+
+  it('takes the currency of the country given, and refuses when neither is given (no default store currency)', async () => {
+    prismaMock.tenant.findUnique.mockResolvedValue(null);
+    prismaMock.tenant.create.mockResolvedValueOnce({ id: 't', slug: 'br', currency: 'BRL' } as any);
+    await createTenant({ name: 'Br Corp', slug: 'br', region: 'Brazil' });
+    expect(prismaMock.tenant.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ currency: 'BRL' }) }));
+    await expect(createTenant({ name: 'No Money', slug: 'no-money' })).rejects.toMatchObject({ statusCode: 400 });
   });
 
   it('should throw AppError 409 when slug already exists', async () => {

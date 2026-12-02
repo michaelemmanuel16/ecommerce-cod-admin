@@ -20,7 +20,7 @@ export function FinanceOverview() {
   const { data } = block;
   // The card reads the overview's own answer (the one the Cash outstanding tile uses): no second aging request on this tab
   const unpaid = data && 'basis' in data.unpaidByAge ? data.unpaidByAge : null;
-  const currency = data?.currency ?? storeCurrency ?? 'GHS';
+  const currency = data?.currency ?? storeCurrency;
 
   return (
     <div className={`fov vstack${block.status === 'loading' && data ? ' busy' : ''}`} aria-busy={block.status === 'loading'}>

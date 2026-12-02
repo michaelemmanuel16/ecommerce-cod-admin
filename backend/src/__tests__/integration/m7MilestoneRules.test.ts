@@ -223,7 +223,7 @@ describe('COD-69, M7-T22: Milestone Integration Tests', () => {
       });
 
       const form = await prismaBase.checkoutForm.create({
-        data: {
+        data: { currency: 'GHS',
           tenantId: fixTenant,
           productId: baseProduct.id,
           name: 'Hero Form',
@@ -497,7 +497,7 @@ describe('COD-69, M7-T22: Milestone Integration Tests', () => {
 
       await prismaBase.systemConfig.upsert({
         where: { tenantId: tenant },
-        create: {
+        create: { timeZone: 'Africa/Accra',
           tenantId: tenant,
           whatsappProvider: {
             isEnabled: true,
@@ -689,7 +689,7 @@ describe('COD-69, M7-T22: Milestone Integration Tests', () => {
 
       await prismaBase.systemConfig.upsert({
         where: { tenantId: tenant },
-        create: {
+        create: { timeZone: 'Africa/Accra',
           tenantId: tenant,
           whatsappProvider: {
             isEnabled: true,

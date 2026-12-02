@@ -90,7 +90,7 @@ export async function giveFixtureReturnDestination(prisma: PrismaClient, tenantI
   const stored = (config?.rolePermissions ?? {}) as Record<string, Record<string, string[]>>;
   const rolePermissions = { ...stored, admin: { ...stored.admin, orders: ADMIN_ORDERS } };
   if (config) await prisma.systemConfig.update({ where: { id: config.id }, data: { rolePermissions } });
-  else await prisma.systemConfig.create({ data: { tenantId, rolePermissions } });
+  else await prisma.systemConfig.create({ data: { tenantId, rolePermissions, timeZone: 'UTC' } });
   return `${returns.count} disputed return(s) now go to ${store.name}; admin has orders:force_status.`;
 }
 

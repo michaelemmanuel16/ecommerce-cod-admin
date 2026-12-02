@@ -75,7 +75,7 @@ describe('M5 settlement schema', () => {
     const { a } = pair;
     const notes = { '2026-08': 'Booked with the older cost per set.' };
     const config = await prismaBase.systemConfig.upsert({
-      where: { tenantId: a.id }, create: { tenantId: a.id, periodNotes: notes }, update: { periodNotes: notes },
+      where: { tenantId: a.id }, create: { timeZone: 'Africa/Accra', tenantId: a.id, periodNotes: notes }, update: { periodNotes: notes },
     });
     expect(config.periodNotes).toEqual(notes);
   });

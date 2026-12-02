@@ -71,6 +71,9 @@ services:
       R2_BUCKET: ${R2_BUCKET:-}
       R2_PUBLIC_URL: ${R2_PUBLIC_URL:-}
       ARKESEL_CALLBACK_TOKEN: ${ARKESEL_CALLBACK_TOKEN:-}
+      # Email: staging-only Resend key from the RESEND_API_KEY_STAGING secret (owner asked for invite emails on staging, 2 Dec 2026)
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      PLATFORM_EMAIL_API_KEY: ${PLATFORM_EMAIL_API_KEY:-}
       BACKEND_URL: ${BACKEND_URL:-https://staging.codadminpro.com}
     volumes:
       - backend_uploads_staging:/app/uploads

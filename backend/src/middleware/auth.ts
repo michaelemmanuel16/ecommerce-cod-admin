@@ -7,6 +7,7 @@ import { enterTenant, withoutTenant } from '../utils/tenantContext';
 import { isPlatformAdmin } from '../utils/platformAdmin';
 import { canSeeCost } from '../utils/costAccess';
 import { getUserPermissions, hasPermission, isUserActive } from '../services/permissionService';
+import { ensureStoreSettings } from '../services/storeSettingsService';
 
 // The permission checks live in permissionService; the middleware keeps the names callers already import.
 export { clearPermissionsCache, getEffectivePermissions, getUserPermissions, hasPermission } from '../services/permissionService';
@@ -29,7 +30,8 @@ export const authenticate = (req: AuthRequest, res: Response, next: NextFunction
         // Propagate tenantId into AsyncLocalStorage so Prisma extension can scope queries
         const tenantId = decoded.tenantId;
         enterTenant(tenantId, () => {
-          isUserActive(tenantId, decoded.id).then((active) => {
+          // The store zone and country are cached before the handler runs: date and phone helpers read them synchronously.
+          Promise.all([isUserActive(tenantId, decoded.id), ensureStoreSettings(tenantId)]).then(([active]) => {
             if (!active) {
               res.status(401).json({ error: 'Account is no longer active', code: 'ACCOUNT_INACTIVE' });
               return;
