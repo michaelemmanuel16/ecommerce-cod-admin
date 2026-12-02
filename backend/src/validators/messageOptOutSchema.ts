@@ -23,5 +23,5 @@ export const optOutWriteSchema = z.object({
     return;
   }
   if (!v.phone) ctx.addIssue({ code: 'custom', path: ['phone'], message: 'Enter a phone number' });
-  else if (!normalizePhone(v.phone) && !normalizeInternationalPhone(v.phone)) ctx.addIssue({ code: 'custom', path: ['phone'], message: 'That phone number is not valid. Use the full number, for example 024 555 0182 or +233 24 555 0182.' });
+  else if (!normalizePhone(v.phone) && !normalizeInternationalPhone(v.phone)) ctx.addIssue({ code: 'custom', path: ['phone'], message: 'That phone number is not valid. Use the full number, with the country code if it is not a local number.' });
 });

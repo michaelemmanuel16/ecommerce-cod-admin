@@ -105,7 +105,7 @@ export function AddPartnerModal({ open, onClose, onAdded }: AddPartnerModalProps
         {!company && <Input label="Last name" optional value={fields.lastName} autoComplete="off" onChange={(e) => set('lastName', e.target.value)} />}
         <Input label="Email" type="email" value={fields.email} error={errors.email} autoComplete="off" onChange={(e) => set('email', e.target.value)} />
         <Input label="Phone" optional type="tel" value={fields.phoneNumber} autoComplete="off" onChange={(e) => set('phoneNumber', e.target.value)} />
-        <Input label="Base town" optional placeholder="Kumasi" value={fields.baseTown} autoComplete="off" onChange={(e) => set('baseTown', e.target.value)} />
+        <Input label="Base town" optional placeholder="Town" value={fields.baseTown} autoComplete="off" onChange={(e) => set('baseTown', e.target.value)} />
         <Input label="Days to pay" type="number" min={0} max={365} value={fields.daysToPay} error={errors.daysToPay} onChange={(e) => set('daysToPay', e.target.value)} />
         {!company && (
           <>

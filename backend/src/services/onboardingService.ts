@@ -2,6 +2,8 @@ import prisma from '../utils/prisma';
 import { AppError } from '../middleware/errorHandler';
 import { Requester } from '../utils/authUtils';
 import { currencyForCountry } from '../utils/currency';
+import { countryCodeOf, defaultZoneOfCountry } from '../utils/storeCountry';
+import { refreshStoreSettings } from './storeSettingsService';
 import { changeStoreCurrency } from './fxService';
 import { adminService } from './adminService';
 import { normalizeInternationalPhone } from '../utils/phone';
@@ -36,6 +38,7 @@ export async function saveStore(tenantId: string, input: StoreInput) {
     storeCurrency = storeCurrency ?? countryCurrency;
   }
 
+  const before = country ? await prisma.tenant.findUnique({ where: { id: tenantId }, select: { region: true } }) : null;
   const tenant = await prisma.tenant.update({
     where: { id: tenantId },
     data: { ...(country && { region: country }), ...(businessName && { name: businessName }) },
@@ -50,11 +53,15 @@ export async function saveStore(tenantId: string, input: StoreInput) {
     ...(str(input.businessAddress) && { businessAddress: str(input.businessAddress) }),
     ...(str(input.taxId) && { taxId: str(input.taxId) }),
   };
+  // The first time a country is picked, it also sets the time zone (the owner changes it in Settings > Business later).
+  const zone = country && !before?.region ? defaultZoneOfCountry(countryCodeOf(country) ?? '') : null;
+  const withZone = { ...details, ...(zone && { timeZone: zone }) };
   await prisma.systemConfig.upsert({
     where: { tenantId },
-    update: details,
-    create: { ...details, tenantId },
+    update: withZone,
+    create: { ...withZone, tenantId },
   });
+  await refreshStoreSettings(tenantId);
   return tenant;
 }
 

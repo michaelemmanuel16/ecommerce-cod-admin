@@ -127,7 +127,7 @@ export function BulkSendTab() {
         <div className="fld">
           <span className="lab">Who gets it</span>
           <div className="two2">
-            <Input label="Region" placeholder="e.g. Greater Accra" value={state} onChange={(e) => { setState(e.target.value); stale(); }} />
+            <Input label="Region" placeholder="Region" value={state} onChange={(e) => { setState(e.target.value); stale(); }} />
             <Select label="Bought" value={productId} onChange={(e) => { setProductId(e.target.value); stale(); }}>
               <option value="">Any product</option>
               {products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}

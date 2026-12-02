@@ -6,7 +6,7 @@ import { usePermissions } from '../hooks/usePermissions';
 import { useV2Page } from '../components/shell/useV2Page';
 import { useFinancialStore } from '../stores/financialStore';
 import { targetsService, type DailyProgress, type RoleRow } from '../services/targets.service';
-import { todayYmd } from '../utils/format';
+import { getStoreCurrency, todayYmd } from '../utils/format';
 import { apiMessage } from './orders/importText';
 import { BlockError } from './dashboard/blocks/Frame';
 import { useBlock } from './financial/profit/useBlock';
@@ -54,7 +54,7 @@ export function Targets() {
   const [pending, setPending] = useState<Pending | null>(null);
 
   const data = tree.data;
-  const currency = data?.currency ?? 'GHS';
+  const currency = data?.currency ?? getStoreCurrency();
   const roles = data?.roles ?? NO_ROLES;
   const groups = useMemo(
     () => buildGroups(roles, started ? attainment.data ?? null : null, settings.data ?? null, currency),

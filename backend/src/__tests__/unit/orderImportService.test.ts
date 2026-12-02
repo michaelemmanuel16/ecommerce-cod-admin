@@ -9,7 +9,6 @@ import {
 const REGIONS = ['Ahafo', 'Ashanti', 'Bono', 'Greater Accra', 'Western'];
 const ctx: CheckContext = {
   regions: REGIONS,
-  countryName: 'Ghana',
   products: [{ id: 1, name: 'Copybook Set', sku: 'MG-01' }, { id: 2, name: 'Pen Pack', sku: 'PEN-1' }, { id: 3, name: 'Pen Refill', sku: 'PEN-2' }],
   reps: [{ id: 10, name: 'Adwoa Darko' }],
   agents: [{ id: 20, name: 'Kofi Mensah' }],
@@ -54,7 +53,7 @@ describe('checkRows', () => {
   });
 
   it('region: no near match, and missing', () => {
-    expect(problem({ region: 'Lagos' })).toEqual(['State "Lagos" is not one of Ghana\'s states']);
+    expect(problem({ region: 'Lagos' })).toEqual(['State "Lagos" is not one of the store\'s states']);
     expect(problem({ region: '' })).toEqual(['State is missing']);
   });
 
@@ -122,7 +121,7 @@ describe('matchRegion and editDistance', () => {
     expect(editDistance('same', 'same')).toBe(0);
   });
   it('no region list: any non-empty region passes', () => {
-    expect(matchRegion('Anywhere', [], 'x')).toEqual({ region: 'Anywhere' });
+    expect(matchRegion('Anywhere', [])).toEqual({ region: 'Anywhere' });
   });
 });
 

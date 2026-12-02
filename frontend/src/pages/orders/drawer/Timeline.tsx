@@ -1,7 +1,7 @@
 import { Tag } from '../../../components/ui-v2';
 import type { OrderStatus } from '../../../types';
 import type { TimelineEntry } from '../../../services/orders.service';
-import { accraTime } from './model';
+import { storeTime } from './model';
 
 const BAD: OrderStatus[] = ['failed_delivery', 'returned', 'cancelled', 'payment_failed'];
 
@@ -50,7 +50,7 @@ export function Timeline({ entries, sourceLabel }: { entries: TimelineEntry[] | 
               </div>
               <small>
                 {e.kind === 'placed' && sourceLabel ? `${sourceLabel}, ` : ''}
-                {accraTime(e.at)}
+                {storeTime(e.at)}
                 {e.actor && e.actor.kind !== 'person' && e.kind !== 'status' ? `, ${who(e.actor)}` : ''}
               </small>
               {e.override && e.reason && <small>Reason: {e.reason}</small>}

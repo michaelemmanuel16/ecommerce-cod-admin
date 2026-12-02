@@ -31,7 +31,7 @@ export const metaPullQueue = process.env.NODE_ENV === 'test'
         }
     });
 
-// Daily at 05:00 in the store zone (Africa/Accra)
+// Daily at 05:00 UTC
 export const META_PULL_REPEAT = { cron: '0 5 * * *', tz: DEFAULT_TIME_ZONE };
 
 // M8-T06 (COD-71): once per tenant. Token health first, then the last 3 days of every enabled, connected ad account.
@@ -68,7 +68,7 @@ export const setupMetaPullCron = async () => {
 
     await metaPullQueue.add('pull-meta-insights', {}, { repeat: META_PULL_REPEAT });
 
-    logger.info('Meta Ads pull cron job scheduled (05:00 Africa/Accra).');
+    logger.info('Meta Ads pull cron job scheduled (05:00 UTC).');
 };
 
 metaPullQueue.on('failed', (job: Bull.Job | undefined, err: Error) => {

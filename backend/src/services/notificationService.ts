@@ -4,6 +4,7 @@ import { resolveTenantId } from '../utils/tenantContext';
 import * as Money from '../utils/money';
 import { fullName } from '../utils/nameUtils';
 import { notify, findTenantAdmins } from './inbox/inboxService';
+import { getCurrency } from '../utils/currency';
 
 export { findTenantAdmins };
 
@@ -107,13 +108,14 @@ export async function notifyAdminsOverdueCollections(
 ) {
   if (agents.length === 0) return;
 
+  const currency = await getCurrency();
   const agentSummary = agents
-    .map(a => `${a.agentName}: GHS ${Money.toApi(a.totalBalance)} (${a.criticalAmount.gt(0) ? '8+ days' : '4-7 days'})`)
+    .map(a => `${a.agentName}: ${Money.formatWithSign(a.totalBalance, currency)} (${a.criticalAmount.gt(0) ? '8+ days' : '4-7 days'})`)
     .join(', ');
 
   const totalOverdue = Money.sum(agents.map(a => a.totalBalance));
 
-  const message = `${agents.length} agent(s) have overdue collections totaling GHS ${Money.toApi(totalOverdue)}: ${agentSummary}`;
+  const message = `${agents.length} agent(s) have overdue collections totaling ${Money.formatWithSign(totalOverdue, currency)}: ${agentSummary}`;
   const data = {
     agents: agents.map(a => ({
       ...a,
@@ -121,7 +123,8 @@ export async function notifyAdminsOverdueCollections(
       warningAmount: Money.toApi(a.warningAmount),
       criticalAmount: Money.toApi(a.criticalAmount)
     })),
-    totalOverdue: Money.toApi(totalOverdue)
+    totalOverdue: Money.toApi(totalOverdue),
+    currency,
   };
 
   // The job runs daily: refresh the owner's unread alert instead of adding a copy each day (COD-148).

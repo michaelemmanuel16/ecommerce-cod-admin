@@ -5,7 +5,7 @@ import logger from '../utils/logger';
 import { Requester } from '../utils/authUtils';
 import { getTenantId, resolveTenantId } from '../utils/tenantContext';
 import * as Money from '../utils/money';
-import { BALANCE_TOLERANCE } from '../config/glAccounts';
+import { BALANCE_TOLERANCE, glDisplayName } from '../config/glAccounts';
 import { getStoreTimeZone, parseInclusiveBound } from './kpi/dates';
 
 
@@ -458,6 +458,7 @@ export class GLService {
 
     const accountsWithActivity = accounts.map(acc => ({
       ...acc,
+      name: glDisplayName(acc.code, acc.name),
       periodActivity: periodActivityMap
         ? (periodActivityMap.get(acc.id) ?? { debits: Money.ZERO, credits: Money.ZERO })
         : null
@@ -1264,7 +1265,7 @@ export class GLService {
     const transactions = await this.withRunningBalance(account, rows);
 
     return {
-      account,
+      account: { ...account, name: glDisplayName(account.code, account.name) },
       transactions: transactions.map((t) => Object.assign(t, { journalEntry: withVoidRule(t.journalEntry) })),
       pagination: {
         page,

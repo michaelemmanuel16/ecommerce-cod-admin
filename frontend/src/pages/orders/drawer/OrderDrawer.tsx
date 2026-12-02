@@ -22,7 +22,7 @@ import { useOrderActions } from '../useOrderActions';
 import { CallsBlock } from './CallsBlock';
 import { CustomerEdit, ItemsEdit, PaymentEdit } from './EditBlocks';
 import { personName } from '../../../utils/people';
-import { buildEdit, accraTime, draftOf, type EditDraft } from './model';
+import { buildEdit, storeTime, draftOf, type EditDraft } from './model';
 import { Timeline } from './Timeline';
 import { CustomerView, ItemsView, PaymentView, ProofView } from './ViewBlocks';
 
@@ -192,7 +192,7 @@ export function OrderDrawer({ id, onClose }: OrderDrawerProps) {
         wide
         onClose={requestClose}
         title={id === null ? '' : orderNumber(id)}
-        description={order ? `${accraTime(order.createdAt)} · ${order.sourceLabel}` : undefined}
+        description={order ? `${storeTime(order.createdAt)} · ${order.sourceLabel}` : undefined}
         headerExtra={headerExtra}
         footer={id === null ? undefined : footer}
       >

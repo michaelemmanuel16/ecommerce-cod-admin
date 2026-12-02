@@ -3,6 +3,7 @@ import type { TagTone } from '../../components/ui-v2';
 import type { OrderCounts, OrderListRow } from '../../services/orders.service';
 import { ORDER_STATUS_LABELS } from '../../utils/orderStatus';
 import { personName } from '../../utils/people';
+import { getStoreZone } from '../../utils/format';
 
 /** Tab ids are the URL values of `?status=`: a status, `payment_issues` (two statuses) or `all`. */
 export type StatusTabId = 'all' | OrderStatus | 'payment_issues' | 'unpaid_by_agent';
@@ -86,11 +87,11 @@ export function productSummary(row: OrderListRow): string {
   return `${name} × ${first.quantity}${rest.length ? ` + ${rest.length} more` : ''}`;
 }
 
-/** "17 Oct, 14:02", in store time (Africa/Accra, as the order drawer), not the browser's zone. */
+/** "17 Oct, 14:02", in store time (the Settings > Business zone, as the order drawer), not the browser's zone. */
 export function shortDate(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleString('en-GB', { timeZone: 'Africa/Accra', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
+  return d.toLocaleString('en-GB', { timeZone: getStoreZone(), day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
 }
 
 /** Orders that can be deleted (F-316). The others have money or stock effects. */

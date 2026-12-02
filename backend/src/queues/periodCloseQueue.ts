@@ -47,7 +47,7 @@ export const setupPeriodCloseCron = async () => {
         repeat: { cron: '0 3 1 * *', tz: DEFAULT_TIME_ZONE },
     });
 
-    logger.info('Month close cron job scheduled (day 1, 03:00 Africa/Accra).');
+    logger.info('Month close cron job scheduled (day 1, 03:00 UTC).');
 };
 
 periodCloseQueue.on('failed', (job: Bull.Job | undefined, err: Error) => {

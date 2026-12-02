@@ -90,7 +90,7 @@ export function CollectionActionModal({ deposit, cashHeld, onClose, onChanged }:
                 <div>
                   {pending ? <FileX className="warn" /> : <ImageIcon />}
                   <b>No receipt attached</b>
-                  {pending && <small>Ask for a MoMo screenshot before you verify.</small>}
+                  {pending && <small>Ask for a payment screenshot before you verify.</small>}
                 </div>
               )}
             </div>

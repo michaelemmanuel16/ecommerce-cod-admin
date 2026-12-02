@@ -1,6 +1,5 @@
 import ExcelJS from 'exceljs';
 import { parse as parseCsv } from 'csv-parse/sync';
-import { Country } from 'country-state-city';
 import { OrderStatus } from '@prisma/client';
 import prisma, { prismaBase } from '../utils/prisma';
 import { AppError } from '../middleware/errorHandler';
@@ -8,7 +7,7 @@ import { BULK_ORDER_CONFIG } from '../config/bulkOrderConfig';
 import { sanitizeAddress, sanitizeName, sanitizePhoneNumber, sanitizeString } from '../utils/sanitizer';
 import { phoneLookupVariants } from '../utils/phone';
 import { getRegionsForCountry } from '../utils/regions';
-import { currencyOfTenant } from '../utils/currency';
+import { countryCodeOfTenant } from './locationService';
 import { resolveTenantId } from '../utils/tenantContext';
 import { withSoftDeleted } from '../utils/prismaExtensions';
 import { csvCell } from './exportStream';
@@ -170,7 +169,7 @@ const regionKey = (s: string) => s.toLowerCase().replace(/\bregion\b/g, '').repl
 type RegionMatch = { region: string } | { problem: string };
 
 /** An exact match (case, spaces and a trailing "Region" ignored) is accepted. A near match is a hint and is not applied. */
-export function matchRegion(input: string, regions: string[], countryName: string): RegionMatch {
+export function matchRegion(input: string, regions: string[]): RegionMatch {
   if (!input) return { problem: 'State is missing' };
   if (!regions.length) return { region: input };
   const key = regionKey(input);
@@ -182,7 +181,7 @@ export function matchRegion(input: string, regions: string[], countryName: strin
     .sort((a, b) => a.d - b.d)[0];
   return near
     ? { problem: `State "${input}" is not in the list. Did you mean ${near.r}?` }
-    : { problem: `State "${input}" is not one of ${countryName}'s states` };
+    : { problem: `State "${input}" is not one of the store's states` };
 }
 
 function parseDate(text: string): Date | null | undefined {
@@ -199,15 +198,14 @@ function parseDate(text: string): Date | null | undefined {
   return date;
 }
 
-/** "GH₵ 1,200.50" to "1200.50". */
-const moneyText = (s: string) => s.replace(/[,\s]/g, '').replace(/^(GH₵|GHS|₦|NGN|\$)/i, '');
+/** "GH₵ 1,200.50" or "KSh 1,200.50" to "1200.50": any leading currency sign or code goes. */
+const moneyText = (s: string) => s.replace(/[,\s]/g, '').replace(/^[^\d.-]+/, '');
 
 interface ImportProduct { id: number; name: string; sku: string }
 interface ImportUser { id: number; name: string }
 
 export interface CheckContext {
   regions: string[];
-  countryName: string;
   products: ImportProduct[];
   reps: ImportUser[];
   agents: ImportUser[];
@@ -258,7 +256,7 @@ export function checkRows(sheetRows: SheetRow[], ctx: CheckContext): CheckedRow[
     const address = sanitizeAddress(v.address, BULK_ORDER_CONFIG.ADDRESS.MAX_LENGTH);
     if (address.length < BULK_ORDER_CONFIG.ADDRESS.MIN_LENGTH) problems.push(v.address ? 'Address is too short' : 'Address is missing');
 
-    const region = matchRegion(sanitizeString(v.region, BULK_ORDER_CONFIG.NAME.MAX_LENGTH), ctx.regions, ctx.countryName);
+    const region = matchRegion(sanitizeString(v.region, BULK_ORDER_CONFIG.NAME.MAX_LENGTH), ctx.regions);
     if ('problem' in region) problems.push(region.problem);
 
     let productId: number | undefined;
@@ -398,16 +396,14 @@ export interface PreparedImport {
   agentMap: Map<string, number>;
 }
 
-/** Regions of the store's country. The country comes from the store currency (GHS is Ghana). */
-async function storeRegions(): Promise<{ regions: string[]; countryName: string }> {
-  const currency = await currencyOfTenant(resolveTenantId());
-  const country = Country.getAllCountries().find((c) => c.currency === currency);
-  return country ? { regions: getRegionsForCountry(country.isoCode), countryName: country.name } : { regions: [], countryName: 'the store country' };
+/** Regions of the store's country (the one the owner picked, else the only country that uses the store currency). Empty when the country is not known. */
+async function storeRegions(): Promise<{ regions: string[] }> {
+  return { regions: getRegionsForCountry(await countryCodeOfTenant(resolveTenantId())) };
 }
 
 export async function prepareImport(file: { originalname: string; buffer: Buffer }): Promise<PreparedImport> {
   const sheet = await readSheet(file);
-  const [{ regions, countryName }, products, users] = await Promise.all([
+  const [{ regions }, products, users] = await Promise.all([
     storeRegions(),
     prisma.product.findMany({ where: { isActive: true }, select: { id: true, name: true, sku: true } }),
     prisma.user.findMany({
@@ -419,7 +415,7 @@ export async function prepareImport(file: { originalname: string; buffer: Buffer
   const reps = named('sales_rep');
   const agents = named('delivery_agent');
 
-  const checked = checkRows(sheet.rows, { regions, countryName, products, reps, agents });
+  const checked = checkRows(sheet.rows, { regions, products, reps, agents });
   const problems = checked.filter((r) => r.problems.length);
   const clean = checked.filter((r) => !r.problems.length);
 

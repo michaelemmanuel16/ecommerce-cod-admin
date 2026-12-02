@@ -20,7 +20,7 @@ import { getTenantId, resolveTenantId } from '../utils/tenantContext';
 import * as Money from '../utils/money';
 import { roleScope } from '../utils/kpiRequest';
 import { isUploadedFileUrl } from '../utils/uploadedFileUrl';
-import { EXPENSE_PAID_FROM, matchExpenseCategory, EXPENSE_CATEGORIES } from '../config/expenseCategories';
+import { EXPENSE_PAID_FROM, LEGACY_PAID_FROM, matchExpenseCategory, EXPENSE_CATEGORIES } from '../config/expenseCategories';
 import { getStoreTimeZone, kpiWindow, localDate, parseInclusiveBound } from './kpi/dates';
 import { deliveredRevenue, revenueScope } from './kpi/revenue';
 import { OPEN_COLLECTION_STATUSES, outstandingOf } from '../utils/collectionCash';
@@ -63,13 +63,13 @@ function receiptUrlOrThrow(input: unknown): string | null {
   throw new AppError('Receipt must be a file uploaded through the receipt upload (JPEG, PNG, WebP, GIF or PDF)', 400, 'EXPENSE_RECEIPT_INVALID');
 }
 
-/** `momo`, `bank` or `cash`; null and undefined mean "not given". */
-function paidFromOrThrow(input: unknown): (typeof EXPENSE_PAID_FROM)[number] | null {
+/** One of EXPENSE_PAID_FROM (the legacy `momo` is still accepted from an older client); null and undefined mean "not given". */
+function paidFromOrThrow(input: unknown): (typeof EXPENSE_PAID_FROM)[number] | (typeof LEGACY_PAID_FROM)[number] | null {
   if (input === undefined || input === null || input === '') return null;
-  if (!(EXPENSE_PAID_FROM as readonly unknown[]).includes(input)) {
+  if (!(EXPENSE_PAID_FROM as readonly unknown[]).includes(input) && !(LEGACY_PAID_FROM as readonly unknown[]).includes(input)) {
     throw new AppError(`Paid from must be one of: ${EXPENSE_PAID_FROM.join(', ')}`, 400, 'EXPENSE_PAID_FROM_INVALID');
   }
-  return input as (typeof EXPENSE_PAID_FROM)[number];
+  return input as (typeof EXPENSE_PAID_FROM)[number] | (typeof LEGACY_PAID_FROM)[number];
 }
 
 /** First day of the current store-zone month as YYYY-MM-DD. A date before it is in a closed month. */
@@ -328,7 +328,7 @@ export class FinancialService {
 
   /**
    * Create expense record. A manual expense posts DR 5100, CR 1010 dated by the expense date, and keeps the entry id.
-   * Every way of paying (cash, bank, MoMo) credits 1010, the one cash account. The result carries `notice` when the
+   * Every way of paying (cash, bank, card) credits 1010, the one cash account. The result carries `notice` when the
    * date is in a closed month.
    */
   async recordExpense(data: CreateExpenseData, requester?: Requester) {

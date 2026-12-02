@@ -235,7 +235,7 @@ export class CheckoutFormService {
           description: data.description,
           fields: data.fields,
           styling: data.styling,
-          country: data.country || 'Ghana',
+          country: data.country || '',
           regions: data.regions,
                     packages: {
             create: data.packages.map((pkg) => ({

@@ -1,14 +1,14 @@
 import { describe, it, expect } from 'vitest';
 import { storeClock, storeDate, storeDateTime, storeDay, storeDayLabel } from '../../utils/format';
 import { shortDateTime } from '../../pages/inventory/model';
-import { accraTime } from '../../pages/orders/drawer/model';
+import { storeTime } from '../../pages/orders/drawer/model';
 
 describe('store time on agent screens', () => {
   it('shows the same minute as the order timeline, whatever the browser zone', () => {
     const iso = '2026-12-01T04:46:00.000Z';
     expect(storeClock(iso)).toBe('04:46');
     expect(storeDateTime(iso)).toBe('1 Dec 2026, 04:46');
-    expect(shortDateTime(iso)).toBe(accraTime(iso));
+    expect(shortDateTime(iso)).toBe(storeTime(iso));
     expect(storeDate(iso)).toBe('1 Dec 2026');
   });
 

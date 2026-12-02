@@ -78,7 +78,7 @@ describe('chart seed', () => {
       expect(a.isActive).toBe(true);
     }
     expect(second.find((a) => a.code === '3010')!.accountType).toBe('equity');
-    expect(second.find((a) => a.code === '1010')!.name).toBe('Cash at bank and MoMo');
+    expect(second.find((a) => a.code === '1010')!.name).toBe('Cash at bank');
     for (const code of RETIRED_GL_CODES) expect(second.find((a) => a.code === code)!.isActive).toBe(false);
     expect(second.find((a) => a.code === '2030')).toBeUndefined();
   });
@@ -94,7 +94,7 @@ describe('chart migration SQL', () => {
     await runMigration();
     const first = await accountsOf(id);
     for (const code of NEW_CODES) expect(first.filter((a) => a.code === code)).toHaveLength(1);
-    expect(first.find((a) => a.code === '1010')!.name).toBe('Cash at bank and MoMo');
+    expect(first.find((a) => a.code === '1010')!.name).toBe('Cash at bank and MoMo'); // the old migration's label; screens show the code's label
     for (const code of RETIRED_GL_CODES) expect(first.find((a) => a.code === code)!.isActive).toBe(false);
 
     await runMigration();

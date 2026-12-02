@@ -5,14 +5,14 @@ import { getRegionsForCountry } from '../utils/regions';
 import { countryCodeOf, countryCodeOfTenant } from '../services/locationService';
 
 /**
- * GET /api/reference/regions[?country=GH|Ghana] — static reference data, no tenant data, no login needed.
+ * GET /api/reference/regions[?country=KE|Kenya] — static reference data, no tenant data, no login needed.
  * `country` wins; without it a valid token gives the store's country; with neither it is a 400.
  */
 export const getRegions = async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
   try {
     const asked = typeof req.query.country === 'string' ? req.query.country.trim() : '';
     let country: string | null = asked ? countryCodeOf(asked) : null;
-    if (asked && !country) throw new AppError('country must be a country name or a 2-letter ISO code, for example GH', 400);
+    if (asked && !country) throw new AppError('country must be a country name or a 2-letter ISO code', 400);
     // No country asked for: the store country of a logged-in caller.
     const tenantId = req.user?.tenantId;
     if (!country && tenantId) country = await countryCodeOfTenant(tenantId);

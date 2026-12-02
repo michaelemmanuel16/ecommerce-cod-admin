@@ -2,7 +2,7 @@ import { whatsappUrl as whatsappLink } from '../../../utils/whatsapp';
 import type { TagTone } from '../../../components/ui-v2';
 import type { OrderDetail, OrderEditBody, PaymentTagCode } from '../../../services/orders.service';
 import type { OrderStatus } from '../../../types';
-import { formatPhoneLocal } from '../../../utils/format';
+import { formatPhoneLocal, getStoreZone } from '../../../utils/format';
 import { personName } from '../../../utils/people';
 
 /** Which fields an edit may change, by status group (F-318). The server enforces the same table. */
@@ -41,11 +41,11 @@ export const telUrl = (e164: string): string => `tel:${e164.replace(/\s/g, '')}`
 /** The WhatsApp button: `https://wa.me/<number>` with the E.164 number and no "+". */
 export const whatsappUrl = (e164: string): string => whatsappLink(e164) ?? '';
 
-/** "17 Oct, 14:02" in Accra time (F-322). */
-export function accraTime(iso: string): string {
+/** "17 Oct, 14:02" in the store's time zone (F-322). */
+export function storeTime(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleString('en-GB', { timeZone: 'Africa/Accra', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
+  return d.toLocaleString('en-GB', { timeZone: getStoreZone(), day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
 }
 
 /** Call outcomes the Log call form offers (the existing enum, F-324 renames them in M7). */

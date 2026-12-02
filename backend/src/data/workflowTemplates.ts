@@ -160,7 +160,7 @@ export const workflowTemplates: WorkflowTemplate[] = [
         {
           field: 'region',
           operator: 'is',
-          value: 'Greater Accra'
+          value: '' // the region is picked when the workflow is set up
         }
       ]
     },

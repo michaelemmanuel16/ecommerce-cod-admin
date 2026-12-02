@@ -7,11 +7,12 @@ import { adminService } from '../services/admin.service';
 import { onboardingService, OnboardingStatus } from '../services/onboarding.service';
 import { useAuthStore } from '../stores/authStore';
 import { Button, Input, Select } from '../components/ui-v2';
-import { getSupportedCountries, getCurrencyForCountry, getCurrencySymbol } from '../utils/countries';
+import { getSupportedCountries, getCurrencyForCountry, getCurrencySymbol, getCountryCode } from '../utils/countries';
+import { phonePlaceholder } from '../utils/phone';
 import { StepNorthStar } from './northStar/StepNorthStar';
 import { StepDrivers } from './northStar/StepDrivers';
 import { startStep } from './northStar/model';
-import { todayYmd } from '../utils/format';
+import { getStoreCurrency, todayYmd } from '../utils/format';
 
 const COUNTRIES = getSupportedCountries();
 
@@ -328,7 +329,7 @@ export const Onboarding: React.FC = () => {
                     label="Business phone"
                     optional
                     type="tel"
-                    placeholder="+233 XX XXX XXXX"
+                    placeholder={phonePlaceholder(getCountryCode(store.country))}
                     value={store.businessPhone}
                     onChange={(e) => setStore({ ...store, businessPhone: e.target.value })}
                   />
@@ -412,7 +413,7 @@ export const Onboarding: React.FC = () => {
             )}
 
             {view === 3 && <StepNorthStar year={year} onBack={() => goto(2)} onSaved={() => moveTo(4)} />}
-            {view === 4 && <StepDrivers year={year} month={todayYmd().slice(0, 7)} currency={currency || 'GHS'} onBack={() => goto(3)} onNext={() => moveTo(5)} />}
+            {view === 4 && <StepDrivers year={year} month={todayYmd().slice(0, 7)} currency={currency || getStoreCurrency()} onBack={() => goto(3)} onNext={() => moveTo(5)} />}
 
             {view === 5 && (
               <div className="nsstack">

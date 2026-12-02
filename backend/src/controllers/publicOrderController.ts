@@ -19,6 +19,7 @@ import orderService from '../services/orderService';
 import { createCodCheckoutOrder } from '../services/publicOrderService';
 import { metaCapiService } from '../services/metaCapiService';
 import { fullName } from '../utils/nameUtils';
+import { currencyOfTenant } from '../utils/currency';
 import { buildAttribution, clampTracking, cleanFbc, cleanFbp } from '../utils/attribution';
 
 // Buyer-selectable payment methods (F-402). `cod` settles on delivery; the two online methods charge through the
@@ -411,7 +412,7 @@ export const createPublicOrder = async (req: Request, res: Response, next: NextF
       }
     }
 
-    // Money is in major units (GH₵) everywhere in the database, including
+    // Money is in major units (the store currency) everywhere in the database, including
     // Order.depositPaid/balanceDue (F-405). Only Paystack's own charge is in minor
     // units (pesewas/kobo): PendingCheckout.paystackChargeMinor, converted at this
     // boundary. For a deposit, the buyer pays `depositPercent` of the total online
@@ -475,7 +476,7 @@ export const createPublicOrder = async (req: Request, res: Response, next: NextF
     // Paystack order never appears as "payment pending".
     if (isOnline) {
       // formTenantId guaranteed non-null here — guarded at the top before any DB write.
-      const currency = form.currency || 'GHS';
+      const currency = form.currency || (await currencyOfTenant(formTenantId));
       // Paystack requires an email; synthesize a stable one from the phone when
       // the buyer left it blank (physical Paystack orders don't require email).
       const buyerEmail =
@@ -747,7 +748,7 @@ export const getConfirmOrder = async (req: Request, res: Response, next: NextFun
       deliveryArea: order.deliveryArea,
       deliveryState: order.deliveryState,
       totalAmount: Money.toApi(Money.parse(order.totalAmount)),
-      currency: order.currency ?? 'GHS',
+      currency: order.currency ?? (await currencyOfTenant(order.tenantId)),
       items: order.orderItems.map((item) => ({
         id: item.id,
         name: item.product?.name ?? 'Item',

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import clsx from 'clsx';
 import { ChevronDown, Globe, Mail, MessageCircle, MessageSquare, Phone, RefreshCw, Timer, Trash2, UserCheck, type LucideIcon } from 'lucide-react';
 import { Input, Select } from '../../../components/ui-v2';
+import { phonePlaceholder } from '../../../utils/phone';
 import { ORDER_STATUS_LABELS } from '../../../utils/orderStatus';
 import type { Option } from '../../orders/useFilterOptions';
 import { ACTIONS, actionChoice, newAction, PRIORITIES, summariseAction, WAIT_UNITS, WHATSAPP_TEMPLATES, type ActionDraft, type ActionType, type Form } from '../model';
@@ -33,7 +34,7 @@ function Editor({ action, onChange, ...people }: { action: ActionDraft; onChange
     case 'send_sms':
       return (
         <div className="stack">
-          <Input label="Phone number" value={c.phoneNumber ?? ''} placeholder="+233201234567" onChange={(e) => put({ phoneNumber: e.target.value })} />
+          <Input label="Phone number" value={c.phoneNumber ?? ''} placeholder={phonePlaceholder()} onChange={(e) => put({ phoneNumber: e.target.value })} />
           <Area label="Message" value={c.message ?? ''} onChange={(e) => put({ message: e.target.value })} />
         </div>
       );

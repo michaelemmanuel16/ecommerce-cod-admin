@@ -1616,6 +1616,8 @@ enum ExpensePaidFrom {
   momo
   bank
   cash
+  card
+  other
 }
 
 enum PayoutKind {

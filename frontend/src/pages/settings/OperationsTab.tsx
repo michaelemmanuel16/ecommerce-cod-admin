@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Button, Card, Input, useToast } from '../../components/ui-v2';
+import { useConfigStore } from '../../stores/configStore';
 import {
   adminService,
   type DayHours,
@@ -45,7 +46,7 @@ export function OperationsTab({ editable = true }: OperationsTabProps) {
   const [error, setError] = useState<string | null>(null);
 
   const [days, setDays] = useState<Record<DayKey, DayHours>>(DEFAULT_DAYS);
-  const [storeZone, setStoreZone] = useState('Africa/Accra');
+  const [storeZone, setStoreZone] = useState(() => useConfigStore.getState().timeZone || 'UTC');
   const [queueWaitAlertMinutes, setQueueWaitAlertMinutes] = useState('30');
   const [firstCallTargetMinutes, setFirstCallTargetMinutes] = useState('15');
   const [defaultDaysToPay, setDefaultDaysToPay] = useState('7');

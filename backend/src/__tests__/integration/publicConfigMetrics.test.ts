@@ -82,7 +82,8 @@ describe('GET /api/admin/config (public)', () => {
     const token = generateAccessToken({ id: userId, email: `cfg-${SUFFIX}@codadmin.test`, role: 'admin', tenantId: T.B.tenantId });
     const res = await request(app).get('/api/admin/config/me').set('Authorization', `Bearer ${token}`);
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ businessName: `Biz B ${SUFFIX}`, currency: 'NGN' });
+    expect(res.body).toMatchObject({ businessName: `Biz B ${SUFFIX}`, currency: 'NGN', countryCode: 'NG' });
+    expect(typeof res.body.timeZone).toBe('string');
   });
 });
 

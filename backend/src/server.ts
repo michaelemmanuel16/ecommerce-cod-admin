@@ -149,6 +149,7 @@ import { setupAiActionCron } from './queues/aiActionQueue';
 import { setupReminderCron } from './queues/reminderQueue';
 import { setupPendingCheckoutCleanupCron } from './queues/pendingCheckoutCleanupQueue';
 import * as Money from './utils/money';
+import { primeStoreSettings } from './services/storeSettingsService';
 
 // Validate environment variables before starting server
 try {
@@ -409,6 +410,10 @@ if (process.env.NODE_ENV !== 'test') {
     logger.info(`Server running on port ${PORT}`);
     logger.info(`Environment: ${process.env.NODE_ENV || 'development'}`);
 
+    // Every tenant's own time zone and country, before any job runs; refreshed every 5 minutes (a settings change on another instance).
+    await primeStoreSettings();
+    setInterval(() => { void primeStoreSettings(); }, 5 * 60 * 1000).unref();
+
     // Book settled online payments to the ledger (F-406). Registered once.
     registerLedgerPoster();
 
@@ -439,7 +444,7 @@ if (process.env.NODE_ENV !== 'test') {
     // Setup nightly product-total versus stock-levels check (M4-T17)
     await setupStockCheckCron();
 
-    // Setup month close: day 1 at 03:00 Accra, the month that ended (M6-T10)
+    // Setup month close: day 1 at 03:00 UTC, the month that ended (M6-T10)
     await setupPeriodCloseCron();
 
     // Setup Message Log Cleanup Cron Job

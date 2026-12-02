@@ -10,7 +10,7 @@ const col = (over: Partial<PlColumn>): PlColumn => ({
   revenue: '92000.00', productCost: '12000.00', grossProfit: '80000.00', grossMarginPct: 87, deliveryFees: '12200.00', deliveryFeesOldAccount: '0.00',
   metaSpend: '76200.00', paystackFees: '0.00', otherExpenses: '3100.00', totalExpenses: '94268.00',
   netProfit: '-14268.00', netMarginPct: -15.5, hasData: true, note: null, repCommission: '2768.00', repCommissionNote: null,
-  metaRate: { kind: 'single', ngnPerGhs: 112 },
+  metaRate: { kind: 'single', currency: 'NGN', perStore: 112 },
   ...over,
 });
 

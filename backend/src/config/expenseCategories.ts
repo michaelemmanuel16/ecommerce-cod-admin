@@ -24,5 +24,8 @@ export function matchExpenseCategory(input: unknown): ExpenseCategory | null {
   return EXPENSE_CATEGORIES.find((c) => c.toLowerCase() === key) ?? null;
 }
 
-/** Where an expense was paid from (F-917). All three credit account 1010, the one cash account. */
-export const EXPENSE_PAID_FROM = ['momo', 'bank', 'cash'] as const;
+/** Where an expense was paid from (F-917), for a new entry. Every one credits account 1010, the one cash account. */
+export const EXPENSE_PAID_FROM = ['bank', 'cash', 'card', 'other'] as const;
+
+/** Stored on older expenses and still shown ("Mobile money"); not offered for a new entry, but an older client that still sends it is accepted. */
+export const LEGACY_PAID_FROM = ['momo'] as const;

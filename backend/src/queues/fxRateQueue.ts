@@ -50,7 +50,7 @@ export const setupFxRateCron = async () => {
         await fxRateQueue.removeRepeatableByKey(job.key);
     }
 
-    // Daily at 06:00 in the store zone (Africa/Accra)
+    // Daily at 06:00 UTC
     await fxRateQueue.add('refresh-fx-rates', {}, {
         repeat: {
             cron: '0 6 * * *',
@@ -58,7 +58,7 @@ export const setupFxRateCron = async () => {
         }
     });
 
-    logger.info('FX rate cron job scheduled (06:00 Africa/Accra).');
+    logger.info('FX rate cron job scheduled (06:00 UTC).');
 };
 
 fxRateQueue.on('failed', (job: Bull.Job | undefined, err: Error) => {

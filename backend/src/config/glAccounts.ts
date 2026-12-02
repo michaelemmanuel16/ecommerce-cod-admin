@@ -17,7 +17,7 @@ import { Prisma } from '@prisma/client';
 export const GL_ACCOUNTS = {
   // Asset Accounts (1000-1999)
   CASH_IN_TRANSIT: '1015',           // Cash from delivered orders (with delivery agents)
-  CASH_IN_HAND: '1010',              // Cash at bank and MoMo (the one cash account)
+  CASH_IN_HAND: '1010',              // Cash at bank (the one cash account)
   AR_AGENTS: '1020',                 // Accounts Receivable - Delivery Agents (inactive since M5; cash held by partners is 1015)
   INVENTORY: '1200',                 // Product inventory value
 
@@ -123,7 +123,7 @@ type DefaultGLAccount = {
  * Created per tenant by seedTenantDefaults.
  */
 export const DEFAULT_GL_ACCOUNTS: readonly DefaultGLAccount[] = [
-  { code: GL_ACCOUNTS.CASH_IN_HAND, name: 'Cash at bank and MoMo', accountType: 'asset', normalBalance: 'debit' },
+  { code: GL_ACCOUNTS.CASH_IN_HAND, name: 'Cash at bank', accountType: 'asset', normalBalance: 'debit' },
   { code: GL_ACCOUNTS.CASH_IN_TRANSIT, name: 'Cash in Transit', accountType: 'asset', normalBalance: 'debit' },
   { code: GL_ACCOUNTS.AR_AGENTS, name: 'Accounts Receivable - Agents', accountType: 'asset', normalBalance: 'debit' },
   { code: GL_ACCOUNTS.INVENTORY, name: 'Inventory', accountType: 'asset', normalBalance: 'debit' },
@@ -145,3 +145,9 @@ export const DEFAULT_GL_ACCOUNTS: readonly DefaultGLAccount[] = [
   { code: GL_ACCOUNTS.DELIVERY_FEES, name: 'Delivery Fees', accountType: 'expense', normalBalance: 'debit', isSystem: true },
   { code: GL_ACCOUNTS.META_AD_SPEND, name: 'Meta Ad Spend', accountType: 'expense', normalBalance: 'debit', isSystem: true },
 ];
+
+/**
+ * The name a screen or export shows for an account. A tenant created before the label changed still stores 1010 as
+ * "Cash at bank and MoMo": the code decides, the stored name is not touched.
+ */
+export const glDisplayName = (code: string, storedName: string): string => (code === GL_ACCOUNTS.CASH_IN_HAND ? 'Cash at bank' : storedName);

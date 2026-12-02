@@ -7,7 +7,8 @@ const regionsByCountry = new Map<string, string[]>();
  * Mirrors `getRegionsForCountry` in frontend/src/utils/countries.ts (which takes the country name).
  * Both sides must pin the same library version; each side has a test that pins the GH and NG counts.
  */
-export function getRegionsForCountry(countryCode: string): string[] {
+export function getRegionsForCountry(countryCode: string | null | undefined): string[] {
+  if (!countryCode) return [];
   const code = countryCode.toUpperCase();
   let regions = regionsByCountry.get(code);
   if (!regions) {

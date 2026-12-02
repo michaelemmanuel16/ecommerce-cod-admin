@@ -10,9 +10,9 @@ import {
 
 interface Row { id: number; order: string; customer: string; status: ReactNode; amount: string }
 const rows: Row[] = [
-  { id: 1, order: '#1042', customer: 'Abena Owusu', status: <Tag tone="ok">Delivered</Tag>, amount: 'GH₵249.00' },
-  { id: 2, order: '#1043', customer: 'Kofi Mensah', status: <Tag tone="warn">Pending</Tag>, amount: 'GH₵449.00' },
-  { id: 3, order: '#1044', customer: 'Esi Badu', status: <Tag tone="bad">Failed</Tag>, amount: 'GH₵629.00' },
+  { id: 1, order: '#1042', customer: 'Abena Owusu', status: <Tag tone="ok">Delivered</Tag>, amount: '249.00' },
+  { id: 2, order: '#1043', customer: 'Kofi Mensah', status: <Tag tone="warn">Pending</Tag>, amount: '449.00' },
+  { id: 3, order: '#1044', customer: 'Esi Badu', status: <Tag tone="bad">Failed</Tag>, amount: '629.00' },
 ];
 const columns: Column<Row>[] = [
   { key: 'order', header: 'Order', render: (r) => <b>{r.order}</b> },
@@ -88,7 +88,7 @@ function Body() {
             <Tile tone="pine" icon={<ShoppingCart />} value="64" label="Orders today" footer={<><span>Target 56</span><Tag tone="ok">▲ 18% vs last Fri</Tag></>} />
             <Tile tone="mint" icon={<Phone />} value="71%" label="Confirmation rate" footer={<><span>Target 70%</span><Tag tone="ok">On track</Tag></>} />
             <Tile tone="coral" icon={<Truck />} value="48%" label="Delivery success rate" footer={<><span>Target 60% · yield 34%</span><Tag tone="bad">▼ 12 pts</Tag></>} />
-            <Tile tone="gold" icon={<Wallet />} value="GH₵23.4k" label="Cash with agents" footer={<><span>38 unpaid over 8 days</span><Tag tone="warn">Chase</Tag></>} />
+            <Tile tone="gold" icon={<Wallet />} value="23.4k" label="Cash with agents" footer={<><span>38 unpaid over 8 days</span><Tag tone="warn">Chase</Tag></>} />
             <Tile tone="violet" icon={<Clock />} value="4h" label="Oldest waiting order" />
           </div>
         </Section>
@@ -113,7 +113,7 @@ function Body() {
             <Input label="Customer name" placeholder="Abena Owusu" />
             <Input label="Email" optional hint="We send the receipt here" placeholder="abena@example.com" />
             <Input label="Phone" error="Enter a valid phone number" defaultValue="024" />
-            <Select label="Region" hint="Used for delivery fees"><option>Greater Accra</option><option>Ashanti</option></Select>
+            <Select label="Region" hint="Used for delivery fees"><option>Region one</option><option>Region two</option></Select>
             <Select label="Status" error="Pick a status"><option>Pending</option></Select>
             <div className="fl"><label htmlFor="g-compact">Compact select</label><Select compact label="Period" id="g-compact"><option>Today</option><option>This week</option><option>This month</option></Select></div>
           </div>
@@ -145,7 +145,7 @@ function Body() {
       <ConfirmDialog open={confirm} onClose={() => setConfirm(false)} onConfirm={() => { setConfirm(false); say('3 orders deleted'); }} action="Delete" count={3} noun="order">
         The 3 selected orders are removed from the list. You cannot undo this.
       </ConfirmDialog>
-      <Drawer open={drawer} onClose={() => setDrawer(false)} title="Order #1042" description="Abena Owusu · Accra"
+      <Drawer open={drawer} onClose={() => setDrawer(false)} title="Order #1042" description="Abena Owusu · Town"
         footer={<><Button onClick={() => setDrawer(false)}>Close</Button><Button variant="primary" onClick={() => setDrawer(false)}>Save</Button></>}>
         <Input label="Delivery address" defaultValue="12 Ring Road, Osu" />
         <Select label="Delivery agent"><option>Kofi Appiah</option><option>Esi Badu</option></Select>

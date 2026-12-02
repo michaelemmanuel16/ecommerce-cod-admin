@@ -1,3 +1,4 @@
+import { Country } from 'country-state-city';
 import prisma from '../utils/prisma';
 import { AppError } from '../middleware/errorHandler';
 import { Prisma } from '@prisma/client';
@@ -35,9 +36,12 @@ interface CreateCustomerData {
   reactivate?: boolean;
 }
 
-/** A town as the filter shows it: no region id after "|", no ", Ghana" suffix, one space between words. The stored value is not changed. */
+// A ", <country>" tail of an address line, for any country the library knows.
+const COUNTRY_TAIL = new RegExp(`,\\s*(?:${Country.getAllCountries().map((c) => c.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})\\s*$`, 'i');
+
+/** A town as the filter shows it: no region id after "|", no ", <country>" suffix, one space between words. The stored value is not changed. */
 export const cleanTown = (area: string): string =>
-  area.split('|')[0].replace(/,\s*ghana\s*$/i, '').replace(/\s+/g, ' ').trim();
+  area.split('|')[0].replace(COUNTRY_TAIL, '').replace(/\s+/g, ' ').trim();
 
 export const CUSTOMER_SEGMENTS = ['all', 'repeat', 'first_time', 'refused_before', 'not_reachable'] as const;
 export type CustomerSegment = typeof CUSTOMER_SEGMENTS[number];
@@ -501,7 +505,7 @@ export class CustomerService {
     // The phone is required, so a blank or null one always fails (the form sends only changed fields). The alternate phone is optional, so blank clears it.
     const checkPhone = (field: 'phoneNumber' | 'alternatePhone', label: string, required: boolean) => {
       // Normalise on touch: the sent phone is normalised first and compared with the stored one, so the same number typed in
-      // local form (0245...) when +233245... is stored is unchanged: no validation, and the normalised value is stored.
+      // local form (0245...) when its E.164 form is stored is unchanged: no validation, and the normalised value is stored.
       if (!(field in changes)) return;
       const value = changes[field];
       const blank = value === null || value === undefined || String(value).trim() === '';

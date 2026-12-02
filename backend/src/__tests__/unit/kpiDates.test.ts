@@ -7,8 +7,8 @@ import {
 const ZONES = ['Africa/Accra', 'Pacific/Auckland', 'America/New_York'];
 
 describe('kpi dates', () => {
-  it('defaults to Africa/Accra', () => {
-    expect(DEFAULT_TIME_ZONE).toBe('Africa/Accra');
+  it('falls back to UTC, never a country zone', () => {
+    expect(DEFAULT_TIME_ZONE).toBe('UTC');
   });
 
   it('day boundary in Accra is UTC midnight', () => {

@@ -2,7 +2,7 @@ import { Prisma } from '@prisma/client';
 
 /**
  * Money helper (M0-T20). Every money value is a Prisma.Decimal (decimal.js).
- * Never do money arithmetic on `number`. Units are major units (GH₵ 249 = 249).
+ * Never do money arithmetic on `number`. Units are major units (249.00 = 249 cedis, naira, shillings).
  *
  * API rule: money in a response is a string with 2 decimals, for example "249.00".
  * Use toApi() to write it and parse() to read it.
@@ -139,12 +139,28 @@ export function format(a: MoneyInput, currency: string, opts: { symbol?: string;
   return opts.wholeIfZero && /^0+$/.test(decimals) ? `${sign}${prefix}${grouped}` : `${sign}${prefix}${grouped}.${decimals}`;
 }
 
-/** The sign shown for a store currency in text ("GH₵2,034"); a currency not listed shows its code. */
-const CURRENCY_SIGN: Readonly<Record<string, string>> = { GHS: 'GH₵', NGN: '₦' };
+const signs = new Map<string, string>();
 
-/** `format` with the currency sign and a whole amount without decimals: "GH₵2,034", "GH₵8.50". */
-export const formatWithSign = (a: MoneyInput, currency: string): string =>
-  format(a, currency, { symbol: CURRENCY_SIGN[currency], wholeIfZero: true });
+/** The sign of any ISO currency in text, from Intl's narrow symbol ("GH₵", "₦", "KSh", "R$"); an unknown code shows itself. */
+export function currencySign(currency: string): string {
+  let sign = signs.get(currency);
+  if (sign === undefined) {
+    try {
+      const parts = new Intl.NumberFormat('en-US', { style: 'currency', currency, currencyDisplay: 'narrowSymbol' }).formatToParts(0);
+      sign = parts.find((p) => p.type === 'currency')?.value ?? currency;
+    } catch {
+      sign = currency;
+    }
+    signs.set(currency, sign);
+  }
+  return sign;
+}
+
+/** `format` with the currency sign and a whole amount without decimals: "GH₵2,034", "GH₵8.50". A code with no sign keeps its code and a space. */
+export const formatWithSign = (a: MoneyInput, currency: string): string => {
+  const sign = currencySign(currency);
+  return format(a, currency, { symbol: sign === currency ? `${currency} ` : sign, wholeIfZero: true });
+};
 
 /**
  * JSON.stringify replacer for API output (M0-T24): every Prisma.Decimal becomes its toApi() string.

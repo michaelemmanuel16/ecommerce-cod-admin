@@ -47,7 +47,7 @@ export function OwnStoreModal({ onClose, onCreated }: OwnStoreModalProps) {
       }
     >
       <form noValidate onSubmit={(e) => { e.preventDefault(); void save(); }} className="stockform">
-        <Input label="Store name" placeholder="Accra shop" value={name} error={error} autoComplete="off" onChange={(e) => { setName(e.target.value); setError(undefined); }} />
+        <Input label="Store name" placeholder="Main shop" value={name} error={error} autoComplete="off" onChange={(e) => { setName(e.target.value); setError(undefined); }} />
         <Input label="Town or address" optional value={address} autoComplete="off" onChange={(e) => setAddress(e.target.value)} />
         <button type="submit" hidden />
       </form>
