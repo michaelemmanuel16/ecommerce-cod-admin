@@ -44,9 +44,8 @@ module.exports = async function globalSetup(globalConfig) {
     for (let k = 1; k <= globalConfig.maxWorkers; k++) {
       const name = dbNameOf(workerDatabaseUrl(baseUrl, k));
       if (!/^[A-Za-z0-9_]+$/.test(name)) throw new Error(`testDb: unsafe database name ${name}`);
-      const rows = await db.$queryRawUnsafe(
-        `SELECT shobj_description(oid, 'pg_database') AS comment FROM pg_database WHERE datname = '${name}'`,
-      );
+      const rows =
+        await db.$queryRaw`SELECT shobj_description(oid, 'pg_database') AS comment FROM pg_database WHERE datname = ${name}`;
       if (rows.length > 0 && rows[0].comment === migrationCount) continue;
       await db.$executeRawUnsafe(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
       await db.$executeRawUnsafe(`CREATE DATABASE "${name}" TEMPLATE "${templateName}"`);

@@ -10,14 +10,11 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { createRequire } = require('module');
 const { createCoverageMap } = require('istanbul-lib-coverage');
 const { coverageThreshold } = require('../jest.config');
 
-// istanbul-lib-report and istanbul-reports come with Jest (nested under @jest/reporters), not as our own dependency.
-const fromJest = createRequire(require.resolve('@jest/reporters'));
-const libReport = fromJest('istanbul-lib-report');
-const reports = fromJest('istanbul-reports');
+const libReport = require('istanbul-lib-report');
+const reports = require('istanbul-reports');
 
 const [dir, lcovOut] = process.argv.slice(2);
 if (!dir || !lcovOut) {

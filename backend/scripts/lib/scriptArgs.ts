@@ -42,6 +42,8 @@ export function groupByTenant<T extends { tenantId: string | null }>(rows: T[]):
  * The main() of a per-tenant data script: production guard, `--dry-run` and `--tenant <id>` flags, a banner, one try/catch per
  * tenant, exit code 1 when any tenant fails (or `fn` returns false), and the disconnect. An unknown `--tenant` is an error.
  * `fn` gets the tenant id and the dry-run flag; the tenants are read with the base client in id order.
+ * A failed tenant does not stop the run: the next tenant still runs. Check the output for the failure banner lines,
+ * and check the exit code of the process (1 when any tenant failed).
  */
 export async function runPerTenant(fn: (tenantId: string, dryRun: boolean) => Promise<boolean | void>): Promise<void> {
   try {
