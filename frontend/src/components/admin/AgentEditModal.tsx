@@ -134,7 +134,7 @@ export const AgentEditModal: React.FC<AgentEditModalProps> = ({
           {VEHICLE_TYPES.map((v) => <option key={v} value={v}>{v}</option>)}
         </Select>
         <Input label="Vehicle ID" name="vehicleId" value={formData.vehicleId} onChange={handleChange} placeholder="e.g., NG456789" />
-        <Input label="Base town" name="baseTown" value={formData.baseTown} onChange={handleChange} placeholder="e.g., Accra" />
+        <Input label="Base town" name="baseTown" value={formData.baseTown} onChange={handleChange} placeholder="Town" />
         <label className="chk span2">
           <input type="checkbox" name="isActive" checked={formData.isActive} onChange={handleChange} />
           Active

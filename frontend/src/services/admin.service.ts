@@ -10,6 +10,9 @@ export interface SystemConfig {
   supportWhatsapp?: string | null;
   contactPerson?: string | null;
   timeZone?: string;
+  /** The store country (name and ISO2 code) the config endpoint adds for the signed-in caller; null when not known. */
+  country?: string | null;
+  countryCode?: string | null;
   taxId?: string;
   currency: string;
   operatingHours?: {
@@ -82,7 +85,7 @@ export const adminService = {
     return response.data;
   },
 
-  async getPublicConfig(formSlug: string): Promise<Pick<SystemConfig, 'businessName' | 'currency'>> {
+  async getPublicConfig(formSlug: string): Promise<Pick<SystemConfig, 'businessName' | 'currency'> & Partial<Pick<SystemConfig, 'timeZone' | 'country' | 'countryCode'>>> {
     // Use publicClient (no auth interceptor) since this endpoint doesn't require auth.
     // Using apiClient here caused iframe embedding to break: stale tokens triggered
     // 401 → redirect to /login → X-Frame-Options blocked the iframe.
@@ -94,7 +97,7 @@ export const adminService = {
   // Same shape as getPublicConfig, but authenticated so the backend resolves the
   // caller's tenant from the JWT and returns THEIR currency/business name.
   // Signed-in surfaces use this; the token-less public form page uses /config?form=<slug>.
-  async getTenantConfig(): Promise<Pick<SystemConfig, 'businessName' | 'currency'>> {
+  async getTenantConfig(): Promise<Pick<SystemConfig, 'businessName' | 'currency' | 'timeZone' | 'country' | 'countryCode'>> {
     const response = await apiClient.get('/api/admin/config/me');
     return response.data;
   },

@@ -56,7 +56,7 @@ beforeAll(async () => {
   managerToken = token(manager, 'manager');
   repToken = token(rep, 'sales_rep');
   agentToken = token(agent, 'delivery_agent');
-  if (!(await prismaBase.systemConfig.findFirst({ where: { tenantId } }))) await prismaBase.systemConfig.create({ data: { tenantId } });
+  if (!(await prismaBase.systemConfig.findFirst({ where: { tenantId } }))) await prismaBase.systemConfig.create({ data: { timeZone: 'Africa/Accra', tenantId } });
   jest.useFakeTimers({
     now: FIXTURE_NOW,
     doNotFake: ['hrtime', 'nextTick', 'performance', 'queueMicrotask', 'requestAnimationFrame', 'cancelAnimationFrame',

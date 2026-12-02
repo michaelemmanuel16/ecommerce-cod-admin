@@ -1,6 +1,7 @@
 import type { OrderListParams } from '../../services/orders.service';
 import type { FailureReason } from '../../types';
 import { positive } from '../../utils/urlState';
+import { storeDayParts } from '../../utils/format';
 import { FAILURE_REASONS } from './reasons';
 import { isTabId, isViewTab, tabStatuses, type StatusTabId } from './model';
 import type { SortField, SortState } from './columns';
@@ -111,7 +112,7 @@ export function writeView(view: ListView): URLSearchParams {
   return out;
 }
 
-/* ---- the date range (F-311). Africa/Accra is UTC, so every date here is a UTC date. ---- */
+/* ---- the date range (F-311). "Today" is the store's calendar day (Settings > Business zone); the dates are plain calendar days. ---- */
 
 const iso = (d: Date): string => d.toISOString().slice(0, 10);
 const utc = (y: number, m: number, d: number): Date => new Date(Date.UTC(y, m, d));
@@ -123,9 +124,8 @@ export const ALL_TIME_TO = '2099-12-31';
 const ALL_TIME = { from: ALL_TIME_FROM, to: ALL_TIME_TO };
 
 export function presetRange(preset: Exclude<RangePreset, 'custom'>, now: Date = new Date()): { from: string; to: string } {
-  const y = now.getUTCFullYear();
-  const m = now.getUTCMonth();
-  const today = utc(y, m, now.getUTCDate());
+  const { y, m, d } = storeDayParts(now);
+  const today = utc(y, m, d);
   switch (preset) {
     case 'today': return { from: iso(today), to: iso(today) };
     case 'yesterday': return { from: iso(new Date(+today - DAY)), to: iso(new Date(+today - DAY)) };

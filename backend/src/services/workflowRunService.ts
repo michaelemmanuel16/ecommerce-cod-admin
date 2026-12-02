@@ -9,7 +9,7 @@ import { getTenantId, resolveTenantId, runJobInTenant } from '../utils/tenantCon
 import { workflowQueue, MANUAL_RUN_JOB, actionsHash } from '../queues/workflowQueue';
 import { enqueueWorkflowRun } from '../queues/workflowEnqueue';
 import workflowService from './workflowService';
-import { localDate, startOfDay } from './kpi/dates';
+import { getStoreTimeZone, localDate, startOfDay } from './kpi/dates';
 import { DAY_MS } from './kpi/dates';
 
 /**
@@ -255,7 +255,8 @@ export async function listWorkflowsWithStats(filters: Parameters<typeof workflow
   const workflows = await workflowService.getAllWorkflows(filters);
   const now = new Date();
   const config = await prisma.systemConfig.findFirst({ select: { timeZone: true } });
-  const dayStart = startOfDay(localDate(now, config?.timeZone || 'Africa/Accra'), config?.timeZone || 'Africa/Accra');
+  const zone = config?.timeZone || getStoreTimeZone();
+  const dayStart = startOfDay(localDate(now, zone), zone);
   const since = new Date(now.getTime() - STATS_DAYS * DAY_MS);
   const ids = workflows.map((w) => w.id);
   const base = { workflowId: { in: ids }, mode: 'live' as const, status: { not: 'skipped' } };

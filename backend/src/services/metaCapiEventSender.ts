@@ -73,7 +73,7 @@ function buildEvent(row: Pending, order: SendOrder, config: MetaConfig): Record<
     custom_data: {
       // Meta needs a JSON number (a Decimal serializes as a string): external boundary, display value only
       value: Money.parse(order.totalAmount).toNumber(),
-      currency: config.currency || 'GHS',
+      currency: config.currency,
       content_ids: [config.productId],
       content_type: 'product',
       order_id: String(order.id),

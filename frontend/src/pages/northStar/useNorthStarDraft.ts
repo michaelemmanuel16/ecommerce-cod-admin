@@ -52,7 +52,7 @@ export interface NorthStarDraft {
  * the tree and the drivers. Nothing here works out a quarter or an orders-a-day figure.
  */
 export function useNorthStarDraft(year: number): NorthStarDraft {
-  const currency = useConfigStore((s) => s.currency) || 'GHS';
+  const currency = useConfigStore((s) => s.currency);
   const today = todayYmd();
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);

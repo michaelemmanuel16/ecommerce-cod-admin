@@ -78,7 +78,7 @@ describe('add expense', () => {
     expect(lines[0].date.toISOString().slice(0, 10)).toBe(today());
   });
 
-  it.each(['momo', 'bank', 'cash'])('paid from %s credits 1010', async (paidFrom) => {
+  it.each(['bank', 'cash', 'card', 'other', 'momo'])('paid from %s credits 1010', async (paidFrom) => {
     const res = await add({ paidFrom, amount: 10 });
     expect(res.status).toBe(201);
     expect((await liveLines(res.body.expense.id)).find((l) => l.cr === '10.00')!.code).toBe('1010');
@@ -106,7 +106,7 @@ describe('categories', () => {
     expect(res.status).toBe(200);
     expect(res.body.categories).toEqual([...EXPENSE_CATEGORIES]);
     expect(res.body.categories).not.toContain('Airtime and rewards');
-    expect(res.body.paidFrom).toEqual(['momo', 'bank', 'cash']);
+    expect(res.body.paidFrom).toEqual(['bank', 'cash', 'card', 'other']); // momo is not offered for a new expense
     expect(res.body.closedBefore).toBe(today().slice(0, 7) + '-01');
     expect(res.body.closedNotice).toBe('This month is closed; the P&L changes');
     expect(res.body.receipt).toEqual({ maxBytes: 15 * 1024 * 1024, mimeTypes: expect.arrayContaining(['application/pdf', 'image/png']) });

@@ -130,7 +130,7 @@ describe('overdue notifications are per tenant', () => {
     await notify(700);
     let rows = await rowsOfA();
     expect(rows).toHaveLength(1);
-    expect(rows[0].message).toContain('GHS 700');
+    expect(rows[0].message).toContain('GH₵700'); // the store currency sign (this tenant sells in GHS)
 
     await withoutTenant('test', () => prisma.notification.update({ where: { id: rows[0].id }, data: { isRead: true } }));
     await notify(800);

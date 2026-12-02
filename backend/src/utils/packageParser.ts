@@ -5,7 +5,7 @@
  * combined product package, quantity, and price information.
  *
  * Supported patterns:
- * - "BUY ONE SET - GH₵250" / "BUY TWO SETS - GH₵450"
+ * - "BUY ONE SET - GH₵250" / "BUY TWO SETS - GH₵450" (any currency sign or code)
  * - "BUY ONE: GHC250" / "BUY TWO: GHC450"
  * - "BUY 1 GET 1 (2PCS): GHC250" / "BUY 2 GET 2 (4PCS): GHC450"
  */
@@ -89,15 +89,17 @@ function extractQuantity(str: string): number {
 
 /**
  * Extract price from package string
- * Supports formats: GH₵450, GHC450, GHS450, GHC 450
+ * Supports any currency: a sign or an ISO code before the number (GH₵450, GHS450, KES 450, $45, €45).
+ * The old three-letter form of the cedi (GHC) is read too.
  */
-function extractPrice(str: string): number {
-  // Match various Ghana Cedi formats
-  // GH₵450, GHC450, GHS450, GHC 450
-  const priceMatch = str.match(/GH[C₵S]?\s*(\d+)/i);
+const CURRENCY_CODES = new Set<string>([...(Intl as unknown as { supportedValuesOf(key: string): string[] }).supportedValuesOf('currency'), 'GHC']);
 
-  if (priceMatch) {
-    return parseInt(priceMatch[1], 10);
+function extractPrice(str: string): number {
+  const signed = str.match(/\p{Sc}\s*(\d+)/u);
+  if (signed) return parseInt(signed[1], 10);
+
+  for (const m of str.matchAll(/([A-Za-z]{3})\s*(\d+)/g)) {
+    if (CURRENCY_CODES.has(m[1].toUpperCase())) return parseInt(m[2], 10);
   }
 
   // Fallback: try to find a number that looks like a price (2-4 digits)

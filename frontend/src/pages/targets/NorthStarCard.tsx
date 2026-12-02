@@ -1,6 +1,7 @@
 import { Card, EmptyState, Tag } from '../../components/ui-v2';
 import type { Tree, TreeNode } from '../../services/targets.service';
 import { compactMoney } from '../dashboard/format';
+import { getStoreCurrency } from '../../utils/format';
 import { STATUS_TONE, marginText, marginTone, monthClass, monthName, northStarTag, northStarTitle, progressLine, shortMonth } from './model';
 
 interface Props {
@@ -15,7 +16,7 @@ interface Props {
  * month, and the selected one has the outline. A future month shows its target only.
  */
 export function NorthStarCard({ tree, selected, onSelect }: Props) {
-  const currency = tree.currency ?? 'GHS';
+  const currency = tree.currency ?? getStoreCurrency();
   const ns = tree.northStar;
 
   if (!ns) {

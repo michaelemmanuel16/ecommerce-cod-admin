@@ -204,7 +204,8 @@ describe('add expense modal', () => {
     render(<AddExpenseModal isOpen onClose={() => {}} />);
     await screen.findByRole('option', { name: 'Packaging' });
     expect(screen.queryByRole('option', { name: 'COGS' })).toBeNull();
-    expect(screen.getByRole('option', { name: 'MoMo' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Card' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /mobile money|momo/i })).toBeNull(); // not offered for a new expense
     expect(screen.getByText('Posts to account 5100 Operating Expenses.')).toBeInTheDocument();
   });
 

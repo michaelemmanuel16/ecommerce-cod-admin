@@ -3,6 +3,7 @@ import { Button, Input, Modal, Select } from '../../components/ui-v2';
 import type { StatusMoveExtras } from '../../services/orders.service';
 import type { DeclineReason, FailureReason, OrderStatus } from '../../types';
 import { ORDER_STATUS_LABELS } from '../../utils/orderStatus';
+import { storeDay } from '../../utils/format';
 import { DECLINE_REASONS, FAILURE_REASONS, reasonKind } from './reasons';
 
 interface ReasonDialogProps {
@@ -12,7 +13,7 @@ interface ReasonDialogProps {
   onSubmit: (extras: StatusMoveExtras) => void;
 }
 
-const tomorrow = (): string => new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+const tomorrow = (): string => storeDay(new Date(Date.now() + 86_400_000));
 
 /**
  * The small dialog a move can ask for (F-306, F-313): the decline reason for a cancel, the failure reason and the next

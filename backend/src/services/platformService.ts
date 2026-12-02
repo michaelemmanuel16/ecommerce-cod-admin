@@ -5,6 +5,7 @@ import { SUBSCRIPTION_STATUS, PLAN_NAMES } from '../config/billing';
 import { seedTenantDefaults } from './tenantDefaultsService';
 import logger from '../utils/logger';
 import * as Money from '../utils/money';
+import { currencyForCountry } from '../utils/currency';
 
 // ── Metrics ──────────────────────────────────────────────
 
@@ -164,12 +165,16 @@ export async function createTenant(data: {
     currentPlanId = plan.id;
   }
 
+  // The store currency is the one given, else the currency of the country given. Neither: the caller must say.
+  const currency = data.currency || (data.region ? currencyForCountry(data.region) : null);
+  if (!currency) throw new AppError('Give a currency, or a country to take it from', 400, 'CURRENCY_REQUIRED');
+
   const tenant = await prisma.tenant.create({
     data: {
       name: data.name,
       slug: data.slug,
       region: data.region,
-      currency: data.currency || 'GHS',
+      currency,
       currentPlanId,
       subscriptionStatus: 'active',
     },

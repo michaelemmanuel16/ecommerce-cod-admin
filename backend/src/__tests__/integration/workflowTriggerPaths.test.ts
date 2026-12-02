@@ -178,7 +178,7 @@ describe('order created fires once, from every path', () => {
     const wf = await mkWorkflow('order_created', {});
     const slug = `t21-form-${SUFFIX}`;
     const form = await prismaBase.checkoutForm.create({
-      data: { name: slug, slug, productId: pair.a.ids.product, fields: [], styling: {}, regions: { available: ['Greater Accra'] }, tenantId } as never,
+      data: { currency: 'GHS', name: slug, slug, productId: pair.a.ids.product, fields: [], styling: {}, regions: { available: ['Greater Accra'] }, tenantId } as never,
     });
     await prismaBase.formPackage.create({ data: { formId: form.id, name: 'One', price: 10, quantity: 1 } });
     const res = await request(app).post(`/api/public/forms/${slug}/orders`).set('X-Forwarded-For', ip()).send({

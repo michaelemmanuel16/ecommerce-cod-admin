@@ -52,7 +52,7 @@ export async function seedRepCallFlow(): Promise<SeedResult> {
     update: {
       features: { repApp: true },
     },
-    create: {
+    create: { timeZone: 'Africa/Accra',
       tenantId: tenant.id,
       features: { repApp: true },
     },
@@ -111,7 +111,7 @@ export async function seedRepCallFlow(): Promise<SeedResult> {
   });
 
   const form = await prismaBase.checkoutForm.create({
-    data: {
+    data: { currency: 'GHS',
       name: 'Magic Writing Set Form',
       slug: `magic-set-${stamp}`,
       productId: product.id,

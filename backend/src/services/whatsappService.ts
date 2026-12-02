@@ -6,6 +6,7 @@ import { getTenantId, withoutTenant } from '../utils/tenantContext';
 import * as Money from '../utils/money';
 import { getStoreTimeZone, parseInclusiveBound } from './kpi/dates';
 import { formatOrderNumber } from '../utils/orderNumber';
+import { normalizePhone } from '../utils/phone';
 import { messageSender, throwIfFailed } from './messaging/messageSender';
 
 // The WhatsApp Cloud adapter owns the provider call and its config
@@ -215,15 +216,18 @@ interface SendTextOptions {
 
 /**
  * Format phone number for WhatsApp API.
- * WhatsApp expects international format without + prefix (e.g. "233241234567").
+ * WhatsApp expects international format without + prefix (e.g. "254712345678").
  *
- * Handles:
- * - Already international with + prefix: "+233241234567" → "233241234567"
- * - Already international without +: "233241234567" → "233241234567"
- * - Ghana local: "0241234567" (10 digits, starts with 0) → "233241234567"
+ * Handles, for any country:
+ * - Already international with + prefix: "+254712345678" → "254712345678"
+ * - Already international without +: "254712345678" → "254712345678"
+ * - A local number of the store country: "0712345678" → "254712345678"
  * - Unknown formats: passed through as-is after cleaning
  */
 export function formatPhoneNumber(phone: string): string {
+  const e164 = normalizePhone(phone);
+  if (e164) return e164.slice(1);
+
   let cleaned = phone.replace(/[\s\-()]/g, '');
 
   // Remove leading +
@@ -234,11 +238,6 @@ export function formatPhoneNumber(phone: string): string {
   // Already in international format (starts with country code, typically 10+ digits)
   if (cleaned.length >= 11 && !cleaned.startsWith('0')) {
     return cleaned;
-  }
-
-  // Ghana local number: 10 digits starting with 0 → prefix with 233
-  if (cleaned.startsWith('0') && cleaned.length === 10) {
-    return '233' + cleaned.substring(1);
   }
 
   // Pass through — may already be correct or in an unknown format

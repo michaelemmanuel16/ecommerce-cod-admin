@@ -1,9 +1,9 @@
 /** Client-side rules for the expense screen (F-917, F-919). The server sends the numbers; it checks the same things again. */
 
-/** Where an expense was paid from. All three post to the one cash account. */
-export const PAID_FROM = ['momo', 'bank', 'cash'] as const;
-export type ExpensePaidFrom = (typeof PAID_FROM)[number];
-export const PAID_FROM_LABELS: Record<ExpensePaidFrom, string> = { momo: 'MoMo', bank: 'Bank', cash: 'Cash' };
+/** Where a new expense is paid from. `momo` is on older expenses only: it reads "Mobile money" but is not offered. */
+export const PAID_FROM = ['bank', 'cash', 'card', 'other'] as const;
+export type ExpensePaidFrom = (typeof PAID_FROM)[number] | 'momo';
+export const PAID_FROM_LABELS: Record<ExpensePaidFrom, string> = { bank: 'Bank transfer', cash: 'Cash', card: 'Card', other: 'Other', momo: 'Mobile money' };
 
 /** GET /api/financial/expense-categories: what the Add expense form needs. */
 export interface ExpenseFormRules {

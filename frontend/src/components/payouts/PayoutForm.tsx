@@ -11,7 +11,9 @@ import { formatOrderNumber } from '../../utils/orderNumber';
 
 const KIND_LABEL: Record<CommissionKind, string> = { base: 'Commission', upsell: 'Upsell reward', reward: 'Target reward' };
 // The mockup's words (the server takes any text). Not the deposit methods of the mobile collections page: those are snake_case values.
-const PAYOUT_METHODS = ['MoMo', 'Bank transfer', 'Cash'];
+const PAYOUT_METHODS = ['Bank transfer', 'Cash', 'Card', 'Other'];
+/** Payouts saved before the list changed hold "MoMo": they still read "Mobile money". */
+const methodLabel = (m: string): string => (m.trim().toLowerCase() === 'momo' ? 'Mobile money' : m);
 
 interface PayoutFormProps {
   /** The person to pay. Finance passes a rep; Staff (M6) passes any person, with no other change. */
@@ -149,7 +151,7 @@ export const PayoutForm: React.FC<PayoutFormProps> = ({ personId, personName, on
               </div>
               <div className="row2">
                 <Input id="payout-date" label="Date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-                <Input id="payout-reference" label="Reference" optional placeholder="MoMo ref" value={reference} onChange={(e) => { setReference(e.target.value); setSaveError(null); }} />
+                <Input id="payout-reference" label="Reference" optional placeholder="Reference" value={reference} onChange={(e) => { setReference(e.target.value); setSaveError(null); }} />
               </div>
               <Input id="payout-note" label="Note" optional placeholder="Optional" value={notes} onChange={(e) => setNotes(e.target.value)} />
             </form>
@@ -206,7 +208,7 @@ export const PayoutForm: React.FC<PayoutFormProps> = ({ personId, personName, on
                         <tr key={p.id}>
                           <td>{formatDate(p.payoutDate, 'd MMM')}</td>
                           <td className="r num">{formatCurrency(p.amount)}</td>
-                          <td>{p.method}</td>
+                          <td>{methodLabel(p.method)}</td>
                           <td>{p.reference ?? '—'}</td>
                           <td>{p.notes ?? '—'}</td>
                           <td>{p.recordedBy ? `${p.recordedBy.firstName} ${p.recordedBy.lastName}` : '—'}</td>

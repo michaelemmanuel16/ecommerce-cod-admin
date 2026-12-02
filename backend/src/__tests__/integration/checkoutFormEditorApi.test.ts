@@ -100,7 +100,7 @@ describe('GET /payment-options', () => {
     await prismaBase.systemConfig.upsert({
       where: { tenantId: pair.a.id },
       update: { features: { prepaidPhysical: true } },
-      create: { tenantId: pair.a.id, features: { prepaidPhysical: true } } as never,
+      create: { timeZone: 'Africa/Accra', tenantId: pair.a.id, features: { prepaidPhysical: true } } as never,
     });
     clearTenantFeaturesCache(pair.a.id);
     const checked = new Date('2026-10-01T10:00:00.000Z');

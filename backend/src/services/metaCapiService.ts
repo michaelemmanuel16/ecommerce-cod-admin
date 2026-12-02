@@ -9,6 +9,8 @@ import { redactSecrets } from '../utils/safeError';
 import { CONFIG_FORM_SELECT, META_CONFIG_ORDER_SELECT } from './metaConfigSelect';
 import { isPixelId } from '../utils/checkoutFormRules';
 import { trackingEnabled } from '../utils/trackingEnabled';
+import { normalizePhone as normalizeToE164 } from '../utils/phone';
+import { countryCodeOf } from '../utils/storeCountry';
 
 // Meta Conversion API (server-side Purchase events). Restores conversion signal
 // that iOS / in-app-browser blockers eat from the client-side Pixel. Events
@@ -17,16 +19,6 @@ import { trackingEnabled } from '../utils/trackingEnabled';
 // Best-effort by contract: a CAPI failure NEVER breaks the order flow. The
 // caller fires this and ignores the result; everything here is wrapped so it
 // can't throw into the order path.
-
-// Minimal full-name → ISO-3166 alpha-2 map for the markets CodAdmin serves.
-// Meta wants a lowercased 2-letter country code; unknown names are omitted
-// rather than sent wrong.
-const COUNTRY_ISO: Record<string, string> = {
-  ghana: 'gh',
-  nigeria: 'ng',
-  kenya: 'ke',
-  'south africa': 'za',
-};
 
 // Same Graph version as the M8 ads/insights calls (defined once in metaOAuthService).
 const GRAPH_URL = (pixelId: string, accessToken: string): string =>
@@ -48,27 +40,15 @@ function hash(value: string | null | undefined): string | undefined {
   return normalized ? sha256(normalized) : undefined;
 }
 
-// Country calling code + national number length (without the trunk 0), keyed by the
-// form's country text lowercased with spaces removed. Other markets send no phone.
-const PHONE_RULES: Record<string, { code: string; national: number }> = {
-  ghana: { code: '233', national: 9 },
-  nigeria: { code: '234', national: 10 },
-};
-
 /**
- * Turn a phone into E.164 digits (no '+') for Meta, or undefined when it fits no rule.
- * Strips non-digits, then per country: `0` + national → code + national; national alone →
- * code + national; code + national → kept. Unknown country or odd length → undefined.
+ * Turn a phone into E.164 digits (no '+') for Meta, or undefined when it is not a valid number. `country` is the form's
+ * country text (a name or an ISO2 code, any country): a local number is read in it, a number with a plus keeps its own.
+ * With no usable country only a number with a plus parses.
  */
 export function normalizePhone(phone: string | null | undefined, country: string | null | undefined): string | undefined {
-  const digits = phone?.replace(/\D/g, '');
-  const rule = PHONE_RULES[(country || '').toLowerCase().replace(/\s+/g, '')];
-  if (!digits || !rule) return undefined;
-  const { code, national } = rule;
-  if (digits.length === code.length + national && digits.startsWith(code)) return digits;
-  if (digits.length === national + 1 && digits.startsWith('0')) return code + digits.slice(1);
-  if (digits.length === national) return code + digits;
-  return undefined;
+  const iso = countryCodeOf(country);
+  if (!phone?.replace(/\D/g, '')) return undefined;
+  return normalizeToE164(phone, iso)?.slice(1);
 }
 
 // Hash the normalized phone; undefined (key dropped) when it can't be normalized.
@@ -132,7 +112,7 @@ export function buildUserData(params: {
     fn: hash(customer?.firstName),
     ln: hash(customer?.lastName),
     ct: hash(customer?.area || customer?.state),
-    country: hash(COUNTRY_ISO[(country || '').trim().toLowerCase()]),
+    country: hash(countryCodeOf(country) ?? undefined),
     external_id: params.externalId != null ? hash(String(params.externalId)) : undefined,
     // Un-hashed match keys — Meta requires these RAW, never SHA-256'd. fbp/fbc
     // are the strongest signals when PII (email) is fake/blank, as it often is for COD.
@@ -346,7 +326,7 @@ async function fireCapiPurchaseEvent(orderId: number): Promise<void> {
       custom_data: {
         // Meta needs a JSON number here (a Decimal serializes as a string): external boundary, display value only
         value: Money.parse(order.totalAmount).toNumber(),
-        currency: config.currency || 'GHS',
+        currency: config.currency,
         content_ids: [config.productId],
         content_type: 'product',
       },
@@ -428,7 +408,7 @@ async function fireCapiInitiateCheckoutEvent(params: {
       ...(eventSourceUrl ? { event_source_url: eventSourceUrl } : {}),
       user_data: userData,
       custom_data: {
-        currency: form.currency || 'GHS',
+        currency: form.currency,
         content_ids: [form.productId],
         content_type: 'product',
       },
@@ -451,7 +431,7 @@ async function sendTestEvent(params: {
   pixelId: string;
   accessToken: string;
   testEventCode: string;
-  currency: string | null;
+  currency: string;
   productId: number;
 }): Promise<{ ok: boolean; status: number; metaResponse: unknown }> {
   const event = {
@@ -459,8 +439,8 @@ async function sendTestEvent(params: {
     event_time: Math.floor(Date.now() / 1000),
     action_source: 'website',
     event_id: `test-${Date.now()}`,
-    user_data: compact({ em: hash('test@example.com'), ph: hashPhone('233200000000', 'Ghana') }),
-    custom_data: { value: 1, currency: params.currency || 'GHS', content_ids: [params.productId], content_type: 'product' },
+    user_data: compact({ em: hash('test@example.com') }),
+    custom_data: { value: 1, currency: params.currency, content_ids: [params.productId], content_type: 'product' },
   };
   if (!isPixelId(params.pixelId)) {
     return { ok: false, status: 0, metaResponse: { error: { message: 'The Facebook Pixel ID must be digits only.' } } };

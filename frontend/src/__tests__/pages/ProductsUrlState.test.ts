@@ -95,12 +95,12 @@ describe('formulas that mirror the server (M4-T22, M4-T23)', () => {
     expect(defaultLocation([locations[0]], [RECEIVED])).toBeNull();
   });
 
-  it('days and months: one formatter, local today', () => {
+  it('days and months: one formatter, store today', () => {
     expect(shortDay('2026-10-15')).toBe('15 Oct');
     expect(shortDay('2026-10-22T00:00:00.000Z')).toBe('22 Oct');
     expect(shortDay(null)).toBe('—');
     expect(monthShort('2026-10')).toBe('Oct');
-    // 23:30 on 24 October in the viewer's zone is still the 24th (toISOString would roll over in zones ahead of UTC)
-    expect(todayYmd(new Date(2026, 9, 24, 23, 30))).toBe('2026-10-24');
+    // 23:30 UTC on 24 October is still the 24th in the store zone (UTC until the config loads)
+    expect(todayYmd(new Date('2026-10-24T23:30:00Z'))).toBe('2026-10-24');
   });
 });

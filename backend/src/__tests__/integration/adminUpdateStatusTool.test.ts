@@ -51,7 +51,7 @@ describe('Admin role and orders_update_status', () => {
   it('the backfill adds the cell to older stored permissions once and removes nothing; a normal seed does not add it', async () => {
     const stored = { admin: { orders: ['view', 'update'], users: ['view'] }, manager: { orders: ['view'] } };
     await prismaBase.systemConfig.upsert({
-      where: { tenantId: pair.b.id }, update: { rolePermissions: stored }, create: { tenantId: pair.b.id, rolePermissions: stored },
+      where: { tenantId: pair.b.id }, update: { rolePermissions: stored }, create: { timeZone: 'Africa/Accra', tenantId: pair.b.id, rolePermissions: stored },
     });
     const read = async () => (await prismaBase.systemConfig.findUniqueOrThrow({ where: { tenantId: pair.b.id } })).rolePermissions as any;
 

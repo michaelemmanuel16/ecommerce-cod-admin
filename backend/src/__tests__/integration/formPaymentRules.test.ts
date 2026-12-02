@@ -60,7 +60,7 @@ beforeAll(async () => {
   });
   digitalFormSlug = `digital-${pair.a.slug}`;
   const form = await prismaBase.checkoutForm.create({
-    data: { name: 'Digital', slug: digitalFormSlug, productId: product.id, fields: [], styling: {}, regions: [], formType: 'digital', codEnabled: false, paystackFullEnabled: true, tenantId },
+    data: { currency: 'GHS', name: 'Digital', slug: digitalFormSlug, productId: product.id, fields: [], styling: {}, regions: [], formType: 'digital', codEnabled: false, paystackFullEnabled: true, tenantId },
   });
   digitalFormId = form.id;
   await prismaBase.formPackage.create({ data: { formId: form.id, name: 'One', price: 10, quantity: 1 } });

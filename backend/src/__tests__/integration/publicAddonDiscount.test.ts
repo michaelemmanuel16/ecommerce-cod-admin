@@ -36,7 +36,7 @@ beforeAll(async () => {
   await stockUp(pair.a.id, p.id, 10);
   slug = `d6-${pair.a.slug}`;
   const form = await prismaBase.checkoutForm.create({
-    data: { name: slug, slug, productId: p.id, fields: [], styling: {}, regions: { available: ['Greater Accra'] }, tenantId: pair.a.id } as never,
+    data: { currency: 'GHS', name: slug, slug, productId: p.id, fields: [], styling: {}, regions: { available: ['Greater Accra'] }, tenantId: pair.a.id } as never,
   });
   packageId = (await prismaBase.formPackage.create({ data: { formId: form.id, name: 'One', price: 10, quantity: 1 } })).id;
   const addon = (name: string, data: Record<string, unknown>) => prismaBase.formUpsell.create({ data: { formId: form.id, name, ...data } as never }).then((u) => u.id);

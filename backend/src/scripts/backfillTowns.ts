@@ -76,7 +76,7 @@ async function main(): Promise<void> {
 
   for (const tenant of tenants) {
     const country = await countryCodeOfTenant(tenant.id);
-    const townsOf = (state: string): string[] => getTowns(country, state);
+    const townsOf = (state: string): string[] => (country ? getTowns(country, state) : []);
     const line: string[] = [];
     for (const t of targets) {
       let lastId = 0;

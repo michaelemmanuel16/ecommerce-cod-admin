@@ -34,7 +34,7 @@ export interface PlColumn {
   /** Null when the column was booked before commission had its own line. */
   repCommission: Money | null;
   repCommissionNote: string | null;
-  metaRate: { kind: 'none' | 'single' | 'mixed'; ngnPerGhs: number | null };
+  metaRate: { kind: 'none' | 'single' | 'mixed'; currency: string | null; perStore: number | null };
 }
 
 export interface MonthlyPl {

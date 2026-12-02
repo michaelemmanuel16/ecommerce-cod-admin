@@ -43,7 +43,7 @@ beforeAll(async () => {
   p1 = a.id;
   p2 = b.id;
   // Stored permissions that predate products:update_stock for admin.
-  await db.systemConfig.create({ data: { tenantId, rolePermissions: { admin: { products: ['create', 'view', 'update', 'delete'], orders: ['view'] } } } });
+  await db.systemConfig.create({ data: { timeZone: 'Africa/Accra', tenantId, rolePermissions: { admin: { products: ['create', 'view', 'update', 'delete'], orders: ['view'] } } } });
   const customer = await makeCustomer(tenantId);
   // Agent stock. Kofi's totalInTransit counter (20) must NOT become a transfer.
   await db.agentStock.createMany({ data: [
@@ -61,7 +61,7 @@ beforeAll(async () => {
   await mk('ofdViaDelivery', { status: 'out_for_delivery', deliveryAgentId: kofi, orderItems: { create: [item(p1, 7)] } });
   await db.orderHistory.create({ data: { tenantId, orderId: orders.ofdViaDelivery, status: 'out_for_delivery', metadata: { deliveryId: 1 } } });
   // (b) COD checkout order, confirmed: package line 2 copybooks (the upsell line is not decremented at creation).
-  const form = await db.checkoutForm.create({ data: { name: 'F', slug: `f-${tenantId}`, productId: p1, fields: [], styling: {}, regions: [], tenantId } });
+  const form = await db.checkoutForm.create({ data: { currency: 'GHS', name: 'F', slug: `f-${tenantId}`, productId: p1, fields: [], styling: {}, regions: [], tenantId } });
   await mk('publicConfirmed', { status: 'confirmed', source: 'checkout_form', orderItems: { create: [item(p1, 2, 'package'), item(p2, 1, 'upsell')] } });
   await db.formSubmission.create({ data: { tenantId, formId: form.id, orderId: orders.publicConfirmed, formData: {}, selectedPackage: {}, totalAmount: '10' } });
   // Still pending_confirmation (stale, unpaid): not put back, so it adds nothing to either side of the sums.
@@ -179,7 +179,7 @@ describe('a tenant migrated before the grant existed', () => {
   it('a re-run grants update_stock and skips the rest; no stored list changes nothing', async () => {
     const t = (await createTenant('StockMig3')).id;
     await db.stockLevel.count(); // the tenant has no levels: the grant is the only thing a re-run could add
-    await db.systemConfig.create({ data: { tenantId: t, rolePermissions: { admin: { products: ['view'] } } } });
+    await db.systemConfig.create({ data: { timeZone: 'Africa/Accra', tenantId: t, rolePermissions: { admin: { products: ['view'] } } } });
     const levelOwner = await db.stockLocation.create({ data: { tenantId: t, type: 'own_store', name: 'S' } });
     const p = await db.product.create({ data: { name: 'P', sku: `Z-${t}`, category: 't', price: 1, stockQuantity: 0, tenantId: t } });
     await db.stockLevel.create({ data: { tenantId: t, locationId: levelOwner.id, productId: p.id, quantity: 1 } }); // marks it migrated

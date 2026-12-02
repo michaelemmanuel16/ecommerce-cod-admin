@@ -160,13 +160,15 @@ export function makeConverter(tenantId: string, storeCurrency: string) {
   };
 }
 
-/** Currencies in use besides the store currency: every currency that has a stored rate, plus every order currency. Sorted. */
+/** Currencies in use besides the store currency: every currency that has a stored rate, plus every order currency and every enabled ad account currency. Sorted. */
 export async function extraCurrencies(tenantId: string): Promise<string[]> {
   return runInTenant(tenantId, async () => {
     const store = await getCurrency();
-    const [pairs, orderCurrencies] = await Promise.all([
+    const [pairs, orderCurrencies, adAccounts] = await Promise.all([
       prisma.fxRate.groupBy({ by: ['fromCurrency', 'toCurrency'] }),
       prisma.order.groupBy({ by: ['currency'], where: { currency: { not: store } } }),
+      // Meta spend is converted into the store currency: its rate is fetched even before anyone types one.
+      prisma.metaAdAccount.findMany({ where: { enabled: true }, select: { currency: true }, distinct: ['currency'] }),
     ]);
     const set = new Set<string>();
     for (const p of pairs) {
@@ -174,6 +176,7 @@ export async function extraCurrencies(tenantId: string): Promise<string[]> {
       set.add(p.toCurrency);
     }
     for (const o of orderCurrencies) if (o.currency) set.add(o.currency);
+    for (const a of adAccounts) set.add(a.currency);
     set.delete(store);
     return [...set].sort();
   });

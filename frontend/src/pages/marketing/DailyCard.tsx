@@ -2,7 +2,7 @@ import { Bar, Cell, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YA
 import { Card } from '../../components/ui-v2';
 import type { Daily, DailyRow } from '../../services/marketing.service';
 import { getCurrencySymbol } from '../../utils/countries';
-import { getStoreCurrency } from '../../utils/format';
+import { getStoreCurrency, todayYmd } from '../../utils/format';
 import { parseMoney } from '../../utils/money';
 import { compactNumber, shortDay } from '../dashboard/format';
 import { AXIS, every } from '../reports/charts';
@@ -44,7 +44,6 @@ export function DailyTip({ active, payload, today }: TipProps) {
 /** Orders a day as the box shows it: one decimal under 10, so 3 orders in 11 days reads 0.3, not 0. */
 const perDay = (n: number): number => (n < 10 ? Math.round(n * 10) / 10 : Math.round(n));
 
-const todayYmd = (): string => new Date().toISOString().slice(0, 10);
 
 /** Daily spend vs orders (marketing.html "Daily spend vs orders"): spend bars on the left axis, orders line on the right. */
 export function DailyCard({ daily, today = todayYmd() }: { daily: Daily; today?: string }) {

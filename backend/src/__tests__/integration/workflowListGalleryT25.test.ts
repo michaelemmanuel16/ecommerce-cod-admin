@@ -122,7 +122,7 @@ describe('template gallery', () => {
     expect(keys.length).toBeGreaterThan(0);
     for (const k of keys) expect(['order_created', 'confirmed', 'out_for_delivery', 'delivered', 'failed_delivery']).toContain(k);
     const area = res.body.templates.find((t: any) => t.id === 'assign-by-area');
-    expect(area.conditions.rules).toEqual([{ field: 'region', operator: 'is', value: 'Greater Accra' }]);
+    expect(area.conditions.rules).toEqual([{ field: 'region', operator: 'is', value: '' }]); // the region is picked when the workflow is set up
     expect(area.actions[0]).toEqual({ type: 'assign_to', config: { role: 'delivery_agent', userIds: [], split: 'even' } });
     expect(text).not.toContain('"area"');
     expect(text).not.toContain('deliveryArea","operator');

@@ -64,7 +64,7 @@ router.post('/deposits',
     [
         body('amount').isFloat({ min: 0.1, max: 999999999.99 })
             .withMessage('Amount must be a positive number between 0.1 and 999,999,999.99').toFloat(),
-        body('depositMethod').isIn(['bank_transfer', 'cash', 'mobile_money', 'check'])
+        body('depositMethod').isIn(['bank_transfer', 'cash', 'card', 'other', 'mobile_money', 'check'])
             .withMessage('Invalid deposit method'),
         body('referenceNumber').trim().notEmpty().withMessage('Reference number is required')
             .isLength({ min: 1, max: 100 }).withMessage('Reference number is too long'),

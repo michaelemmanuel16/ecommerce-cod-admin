@@ -1,3 +1,4 @@
+import { phonePlaceholder } from '../../utils/phone';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -132,11 +133,12 @@ describe('Settings shell: tabs by permission (F-1220)', () => {
 describe('Profile tab (F-1221, F-1222)', () => {
   beforeEach(() => signIn('sales_rep'));
 
-  it('shows one Full name input, the +233 phone placeholder and English only', async () => {
+  it('shows one Full name input, a phone placeholder built from the store country and English only', async () => {
     renderAt();
     expect(screen.getByLabelText('Full name')).toHaveValue('Ama Mensah Boateng');
     await waitFor(() => expect(screen.getByLabelText('Phone')).toHaveValue('+233245550182'));
-    expect(screen.getByLabelText('Phone')).toHaveAttribute('placeholder', '+233 24 000 0000');
+    expect(screen.getByLabelText('Phone')).toHaveAttribute('placeholder', phonePlaceholder('GH'));
+    expect(phonePlaceholder('GH')).toMatch(/^0\d{2} \d{3} \d{4}$/);
     expect(screen.getByLabelText('Language')).toHaveValue('English');
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/time zone/i)).not.toBeInTheDocument();

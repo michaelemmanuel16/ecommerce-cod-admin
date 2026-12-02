@@ -80,7 +80,7 @@ beforeAll(async () => {
   await stockUp(tenantId, upsellProductId, 50, { locationId: kofi.locationId });
 
   formSlug = `so-form-${SUFFIX}`;
-  const form = await prismaBase.checkoutForm.create({ data: { name: 'SO Form', slug: formSlug, productId, fields: {}, styling: {}, regions: [], tenantId } });
+  const form = await prismaBase.checkoutForm.create({ data: { currency: 'GHS', name: 'SO Form', slug: formSlug, productId, fields: {}, styling: {}, regions: [], tenantId } });
   formId = form.id;
   threeSet = (await prismaBase.formPackage.create({ data: { formId, name: '3 sets', price: 300, quantity: 3 } })).id;
   twoUnit = (await prismaBase.formPackage.create({ data: { formId, name: '2 units', price: 200, quantity: 2 } })).id;

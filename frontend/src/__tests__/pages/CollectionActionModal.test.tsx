@@ -72,7 +72,7 @@ describe('Review collection modal (M5-T36, F-912)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Reject' }));
     const why = screen.getByLabelText('Rejection reason');
     expect(within(why).getAllByRole('option').map((o) => o.textContent)).toEqual([
-      'Amount does not match the order list', 'Receipt is unclear or edited', 'No receipt attached', 'Payment not found in MoMo or bank', 'Other',
+      'Amount does not match the order list', 'Receipt is unclear or edited', 'No receipt attached', 'Payment not found in bank records', 'Other',
     ]);
     await userEvent.selectOptions(why, 'Receipt is unclear or edited');
     await userEvent.type(screen.getByLabelText(/Note to the partner/), 'Send a sharper photo');

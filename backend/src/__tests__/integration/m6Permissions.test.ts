@@ -413,7 +413,7 @@ describe('one grid fallback for the checks and the middleware', () => {
   it('a role with no grid follows the tenant matrix, so an admin cannot hand out more than they hold', async () => {
     const tenant = await createTenant('m6matrix');
     extraTenants.push(tenant.id);
-    await prismaBase.systemConfig.create({ data: { tenantId: tenant.id, rolePermissions: { manager: { financial: ['view', 'update'] } } } });
+    await prismaBase.systemConfig.create({ data: { timeZone: 'Africa/Accra', tenantId: tenant.id, rolePermissions: { manager: { financial: ['view', 'update'] } } } });
     await tenantDefaults.seedTenantDefaults(tenant.id);
     const owner = await mkUser(tenant.id, 'owner', 'super_admin');
     const admin = await mkUser(tenant.id, 'admin', 'admin');

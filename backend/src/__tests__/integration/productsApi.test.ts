@@ -258,7 +258,7 @@ describe('cost in a request body (F-600)', () => {
 
 describe('a role that may write products but not see cost (custom permission matrix)', () => {
   it('create, update, archive and restore answer without cogs or marginPct, and a typed cogs is not stored', async () => {
-    const config = await prismaBase.systemConfig.create({ data: { tenantId, rolePermissions: { sales_rep: { products: ['view', 'create', 'update'] } } as any } });
+    const config = await prismaBase.systemConfig.create({ data: { timeZone: 'Africa/Accra', tenantId, rolePermissions: { sales_rep: { products: ['view', 'create', 'update'] } } as any } });
     clearPermissionsCache();
     try {
       const sku = newProduct().sku;

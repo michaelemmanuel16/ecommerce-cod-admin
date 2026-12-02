@@ -93,7 +93,7 @@ export const accountService = {
         data.phoneNumber = null;
       } else {
         const phone = typeof phoneInput === 'string' ? normalizePhone(phoneInput) : null;
-        if (!phone) throw new AppError('Enter a valid Ghana or Nigeria phone number', 400);
+        if (!phone) throw new AppError('Enter a valid phone number', 400);
         data.phoneNumber = phone;
       }
     }

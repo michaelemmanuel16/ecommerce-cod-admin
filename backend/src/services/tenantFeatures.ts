@@ -64,5 +64,5 @@ export async function mergeFeatureKey(tx: TransactionClient, key: string, value:
   const tenantId = resolveTenantId();
   const config = await tx.systemConfig.findUnique({ where: { tenantId }, select: { features: true } });
   const features = { ...((config?.features ?? {}) as Record<string, Prisma.InputJsonValue>), [key]: value };
-  await tx.systemConfig.upsert({ where: { tenantId }, create: { tenantId, features }, update: { features } });
+  await tx.systemConfig.upsert({ where: { tenantId }, create: { tenantId, features, timeZone: 'UTC' }, update: { features } });
 }

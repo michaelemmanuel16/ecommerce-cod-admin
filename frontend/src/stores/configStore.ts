@@ -5,6 +5,12 @@ import { useAuthStore } from './authStore';
 interface ConfigState {
     businessName: string;
     currency: string;
+    /** The store's IANA time zone (Settings > Business). UTC until the config loads. */
+    timeZone: string;
+    /** The store's country name (picked at set-up), or '' when it is not known. */
+    country: string;
+    /** ISO2 code of that country, or '' . */
+    countryCode: string;
     isLoading: boolean;
     /** True once the first fetch has finished (answer or error). The shell shows a skeleton until then, because the money formatter falls back to USD. */
     loaded: boolean;
@@ -19,10 +25,13 @@ const MAX_RETRIES = 5;
 export const useConfigStore = create<ConfigState>((set, get) => ({
     businessName: 'COD Admin',
     currency: 'USD',
+    timeZone: 'UTC',
+    country: '',
+    countryCode: '',
     isLoading: false,
     loaded: false,
 
-    reset: () => set({ businessName: 'COD Admin', currency: 'USD', isLoading: false, loaded: false }),
+    reset: () => set({ businessName: 'COD Admin', currency: 'USD', timeZone: 'UTC', country: '', countryCode: '', isLoading: false, loaded: false }),
 
     fetchConfig: async (formSlug, retries = 0) => {
         set({ isLoading: true });
@@ -41,6 +50,9 @@ export const useConfigStore = create<ConfigState>((set, get) => ({
             set({
                 businessName: config.businessName || 'COD Admin',
                 currency: config.currency || 'USD',
+                timeZone: config.timeZone || 'UTC',
+                country: config.country || '',
+                countryCode: config.countryCode || '',
                 isLoading: false,
                 loaded: true,
             });

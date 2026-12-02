@@ -29,7 +29,7 @@ export const REJECT_REASONS = [
   'Amount does not match the order list',
   'Receipt is unclear or edited',
   'No receipt attached',
-  'Payment not found in MoMo or bank',
+  'Payment not found in bank records',
   'Other',
 ] as const;
 
@@ -50,11 +50,17 @@ export const receiptName = (url: string): string => decodeURIComponent(url.split
 export const partnerName = (d: { agentId: number; agent?: { firstName: string; lastName: string } }): string =>
   (d.agent ? `${d.agent.firstName} ${d.agent.lastName}`.trim() : '') || `Partner #${d.agentId}`;
 
-/** The deposit methods the API accepts. */
-type DepositMethodValue = 'mobile_money' | 'bank_transfer' | 'cash' | 'check';
+/** The deposit methods offered for a new pay-in, in dropdown order (MobileCollections). */
+export const DEPOSIT_METHODS: Array<{ value: string; label: string }> = [
+  { value: 'bank_transfer', label: 'Bank transfer' },
+  { value: 'cash', label: 'Cash' },
+  { value: 'card', label: 'Card' },
+  { value: 'other', label: 'Other' },
+];
 
-/** The deposit method as the person reads it; the stored value stays "check", Ghana says "Cheque".
- * The key order is the dropdown order in MobileCollections. */
+/** The deposit method as the person reads it. `mobile_money` and `check` are not offered any more but older pay-ins keep them. */
 export const DEPOSIT_METHOD_LABELS: Record<string, string> = {
-  mobile_money: 'Mobile money', bank_transfer: 'Bank transfer', cash: 'Cash', check: 'Cheque',
-} satisfies Record<DepositMethodValue, string>;
+  ...Object.fromEntries(DEPOSIT_METHODS.map((m) => [m.value, m.label])),
+  mobile_money: 'Mobile money',
+  check: 'Cheque',
+};

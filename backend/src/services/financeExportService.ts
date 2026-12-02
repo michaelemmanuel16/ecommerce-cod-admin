@@ -4,6 +4,7 @@
  * Money is written with 2 decimals, a dot and no thousand separator (`Money.toApi`). A range with no rows gives a
  * file with the header row only. The general ledger can be large: over `ledgerJobLines()` lines it runs as a background job.
  */
+import { glDisplayName } from '../config/glAccounts';
 import { Prisma } from '@prisma/client';
 import prisma from '../utils/prisma';
 import { AppError } from '../middleware/errorHandler';
@@ -73,7 +74,7 @@ const plReport = async (range: ExportRange): Promise<ReportExport<PlRow>> => {
   if (!range.startDate || !range.endDate) throw new AppError('Start date and end date are required', 400);
   const pl = await financialService.getProfitLoss(range.startDate, range.endDate);
   const lines = (section: string, accounts: Array<{ code: string; name: string; balance: Money.Money }>): PlRow[] =>
-    accounts.filter((a) => !a.balance.isZero()).map((a) => ({ section, code: a.code, name: a.name, amount: a.balance }));
+    accounts.filter((a) => !a.balance.isZero()).map((a) => ({ section, code: a.code, name: glDisplayName(a.code, a.name), amount: a.balance }));
   const accountRows = [...lines('Revenue', pl.revenue.accounts), ...lines('Cost of goods sold', pl.cogs.accounts), ...lines('Expenses', pl.expenses.accounts)];
   // No activity in the range: header row only
   const rows: PlRow[] = accountRows.length === 0 ? [] : [
@@ -221,7 +222,7 @@ const ledgerReport = (input: ExportInput): ReportExport<LedgerExportLine> => {
     { header: 'Date', value: (l) => localDate(l.journalEntry.entryDate, zone) },
     { header: 'Entry', value: (l) => l.journalEntry.entryNumber },
     { header: 'Account code', value: (l) => l.account.code },
-    { header: 'Account', value: (l) => l.account.name },
+    { header: 'Account', value: (l) => glDisplayName(l.account.code, l.account.name) },
     { header: 'Description', value: (l) => l.description || l.journalEntry.description },
     { header: 'Source', value: (l) => l.journalEntry.sourceType },
     { header: 'Debit', value: (l) => exportMoney(l.debitAmount), kind: 'money' },

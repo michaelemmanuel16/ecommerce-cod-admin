@@ -33,12 +33,12 @@ beforeAll(async () => {
   for (const [side, currency] of [['A', 'GHS'], ['B', 'NGN']] as const) {
     const tenant = await createTenant(`Config ${side}`, { currency });
     tenantIds.push(tenant.id);
-    await prismaBase.systemConfig.create({ data: { tenantId: tenant.id, businessName: `Biz ${side} ${SUFFIX}` } });
+    await prismaBase.systemConfig.create({ data: { timeZone: 'Africa/Accra', tenantId: tenant.id, businessName: `Biz ${side} ${SUFFIX}` } });
     const product = await prismaBase.product.create({
       data: { name: `P${side}`, sku: `CFG-${side}-${SUFFIX}`, category: 'test', price: 10, stockQuantity: 5, tenantId: tenant.id },
     });
     await (prismaBase as any).checkoutForm.create({
-      data: { name: `Form ${side}`, slug: `cfg-form-${side.toLowerCase()}-${SUFFIX}`, productId: product.id, fields: [], styling: {}, regions: [], tenantId: tenant.id },
+      data: { currency: 'GHS', name: `Form ${side}`, slug: `cfg-form-${side.toLowerCase()}-${SUFFIX}`, productId: product.id, fields: [], styling: {}, regions: [], tenantId: tenant.id },
     });
     T[side] = { tenantId: tenant.id, slug: tenant.slug, currency };
   }
@@ -82,7 +82,8 @@ describe('GET /api/admin/config (public)', () => {
     const token = generateAccessToken({ id: userId, email: `cfg-${SUFFIX}@codadmin.test`, role: 'admin', tenantId: T.B.tenantId });
     const res = await request(app).get('/api/admin/config/me').set('Authorization', `Bearer ${token}`);
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ businessName: `Biz B ${SUFFIX}`, currency: 'NGN' });
+    expect(res.body).toMatchObject({ businessName: `Biz B ${SUFFIX}`, currency: 'NGN', countryCode: 'NG' });
+    expect(typeof res.body.timeZone).toBe('string');
   });
 });
 

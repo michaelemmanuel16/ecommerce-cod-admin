@@ -5,19 +5,20 @@
  * Ranges are [from, to): `from` inclusive, `to` exclusive, as UTC instants. No dependency: the zone
  * offset comes from Intl, so the helpers work for any IANA zone (including ones with daylight saving).
  *
- * Time zone source: there is no tenant time zone setting yet (Tenant has region and currency only;
- * SystemConfig has operatingHours but no zone). Every tenant uses DEFAULT_TIME_ZONE until a setting
- * lands (Settings screen, M6). Every helper takes `zone` as a required argument, so that change is one line in
- * getStoreTimeZone (the only place that knows the default).
+ * Time zone source: the tenant's own setting (SystemConfig.timeZone, Settings > Business), read through the store settings
+ * cache (utils/storeSettings). A tenant whose zone is not known yet gets UTC, never a country's zone. Every helper takes
+ * `zone` as a required argument, so getStoreTimeZone is the only place that knows where the zone comes from.
  */
-export const DEFAULT_TIME_ZONE = 'Africa/Accra';
+import { FALLBACK_TIME_ZONE, storeTimeZoneOf } from '../../utils/storeSettings';
+
+/** The zone nightly jobs are scheduled in (their cron times are UTC) and the answer when a tenant's zone is not known. */
+export const DEFAULT_TIME_ZONE = FALLBACK_TIME_ZONE;
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** Time zone of a tenant. Constant today (see the file comment). */
-/* _tenantId is the seam for the per-tenant setting: callers already pass it. */
-export function getStoreTimeZone(_tenantId?: string | null): string {
-  return DEFAULT_TIME_ZONE;
+/** Time zone of a tenant: its Settings > Business zone, UTC when not known yet. Without an id, the tenant of the request. */
+export function getStoreTimeZone(tenantId?: string | null): string {
+  return storeTimeZoneOf(tenantId);
 }
 
 const formatters = new Map<string, Intl.DateTimeFormat>();
@@ -67,6 +68,13 @@ function localMidnight(year: number, month: number, day: number, zone: string): 
 export function localDate(instant: Date, zone: string): string {
   const p = zonedParts(instant, zone);
   return `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`;
+}
+
+/** Local date and time 'YYYY-MM-DD HH:mm' of an instant in the zone. */
+export function localDateTime(instant: Date, zone: string): string {
+  const p = zonedParts(instant, zone);
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `${localDate(instant, zone)} ${two(p.hour)}:${two(p.minute)}`;
 }
 
 /** The month of `now` in the store zone, 'YYYY-MM'. */

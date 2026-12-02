@@ -110,7 +110,7 @@ beforeAll(async () => {
 
   formSlug = `ddec-form-${SUFFIX}`;
   const form = await prismaBase.checkoutForm.create({
-    data: {
+    data: { currency: 'GHS',
       name: 'DDec Form',
       slug: formSlug,
       productId,

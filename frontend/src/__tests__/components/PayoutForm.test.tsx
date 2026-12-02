@@ -99,11 +99,11 @@ describe('PayoutForm (M5-T38, F-913)', () => {
     await screen.findByRole('region', { name: 'Owed entries' });
     await userEvent.clear(amountField());
     await userEvent.type(amountField(), '1000');
-    await userEvent.selectOptions(screen.getByLabelText('Method'), 'MoMo');
-    await userEvent.type(screen.getByLabelText(/^Reference/), 'MOMO-1');
+    await userEvent.selectOptions(screen.getByLabelText('Method'), 'Card');
+    await userEvent.type(screen.getByLabelText(/^Reference/), 'REF-1');
     await userEvent.click(save());
     await waitFor(() => expect(record).toHaveBeenCalledTimes(1));
-    expect(record).toHaveBeenCalledWith(expect.objectContaining({ payeeId: 7, amount: '1000', method: 'MoMo', reference: 'MOMO-1', entryIds: [1, 2] }));
+    expect(record).toHaveBeenCalledWith(expect.objectContaining({ payeeId: 7, amount: '1000', method: 'Card', reference: 'REF-1', entryIds: [1, 2] }));
     expect(record.mock.calls[0][0]).not.toHaveProperty('deliveryFee');
     await waitFor(() => expect(onRecorded).toHaveBeenCalled());
     expect(owed).toHaveBeenCalledTimes(2); // reloaded after the save

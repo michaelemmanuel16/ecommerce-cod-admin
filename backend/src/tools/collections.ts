@@ -77,7 +77,7 @@ registerToolDef(defineTool({
 
 // ---- deposit_create ----
 
-const DEPOSIT_METHODS = ['bank_transfer', 'cash', 'mobile_money', 'check'] as const;
+const DEPOSIT_METHODS = ['bank_transfer', 'cash', 'card', 'other'] as const;
 
 const depositInput = z.object({
   partnerId: idField,

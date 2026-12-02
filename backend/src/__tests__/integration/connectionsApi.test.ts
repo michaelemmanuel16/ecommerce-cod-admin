@@ -26,7 +26,7 @@ let repBare: { id: number; token: string };
 let ownerFull: { id: number; token: string };
 
 const saveConfig = (tenantId: string, data: Record<string, unknown>) =>
-  prismaBase.systemConfig.upsert({ where: { tenantId }, create: { tenantId, ...data } as any, update: data as any });
+  prismaBase.systemConfig.upsert({ where: { tenantId }, create: { timeZone: 'Africa/Accra', tenantId, ...data } as any, update: data as any });
 
 beforeAll(async () => {
   bare = (await createTenant('Con Bare')).id;
@@ -46,7 +46,7 @@ beforeAll(async () => {
   await prismaBase.paymentConnection.create({ data: { tenantId: full, provider: 'paystack', mode: 'test', publicKey: 'pk_test_x', secretKey: 'sk_test_x', isEnabled: true } });
   await prismaBase.metaAdAccount.create({ data: { tenantId: full, accountId: `act_${SUFFIX}`, name: 'Ads', currency: 'GHS', timezone: 'Africa/Accra', accessToken: 'x', status: 'connected' } });
   const product = await prismaBase.product.create({ data: { name: 'P', sku: `CON-${SUFFIX}`, price: 10, category: 'x', stockQuantity: 5, tenantId: full } as any });
-  await prismaBase.checkoutForm.create({ data: { name: 'F', slug: `con-form-${SUFFIX}`, productId: product.id, fields: [], styling: {}, regions: [], tenantId: full } as any });
+  await prismaBase.checkoutForm.create({ data: { currency: 'GHS', name: 'F', slug: `con-form-${SUFFIX}`, productId: product.id, fields: [], styling: {}, regions: [], tenantId: full } as any });
   const customer = await prismaBase.customer.create({ data: { firstName: 'A', lastName: 'B', phoneNumber: `+23358${String(SUFFIX).slice(-7)}`, address: 'x', state: 'x', area: 'x', tenantId: full } });
   const order = { customerId: customer.id, subtotal: 10, shippingCost: 0, totalAmount: 10, deliveryAddress: 'x', deliveryState: 'x', deliveryArea: 'x', tenantId: full, source: 'checkout_form' };
   await prismaBase.order.create({ data: { ...order, createdAt: new Date('2026-11-01T10:00:00Z') } as any });

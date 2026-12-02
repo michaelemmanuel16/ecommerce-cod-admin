@@ -51,7 +51,7 @@ export const setupLedgerCheckCron = async () => {
         repeat: { cron: '0 2 * * *', tz: DEFAULT_TIME_ZONE },
     });
 
-    logger.info('Ledger check cron job scheduled (02:00 Africa/Accra).');
+    logger.info('Ledger check cron job scheduled (02:00 UTC).');
 };
 
 ledgerCheckQueue.on('failed', (job: Bull.Job | undefined, err: Error) => {

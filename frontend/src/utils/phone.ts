@@ -1,60 +1,62 @@
+import { getExampleNumber, parsePhoneNumberFromString, type CountryCode, type PhoneNumber } from 'libphonenumber-js/min';
+import examples from 'libphonenumber-js/examples.mobile.json';
+import { useConfigStore } from '../stores/configStore';
+
 /**
- * Phone number normalization (M1-T04, F-751). Hand-written rules for Ghana and Nigeria.
- * Stored form is E.164 (`+233245550103`).
+ * Phone number normalization (M1-T04, F-751) for any country, with libphonenumber-js (no table of ours).
+ * Stored form is E.164 (`+254712345678`). Same rules as backend utils/phone.ts: a local number is read in the store
+ * country (`defaultCountry`, else the one the config store holds), a number with a plus or 00 keeps its own country.
  */
-
-type PhoneCountry = 'GH' | 'NG';
-
-const COUNTRIES: Record<PhoneCountry, { cc: string; nationalLength: number }> = {
-  GH: { cc: '233', nationalLength: 9 },
-  NG: { cc: '234', nationalLength: 10 },
-};
-
-function nationalToE164(country: PhoneCountry, national: string): string {
-  return `+${COUNTRIES[country].cc}${national}`;
-}
 
 const PHONE_CHARS = /^\+?[\d\s\-().]+$/;
 
-function parsePhone(
-  input: string | null | undefined,
-  defaultCountry: PhoneCountry = 'GH'
-): { country: PhoneCountry; national: string } | null {
+const regionOf = (defaultCountry?: string | null): CountryCode | undefined =>
+  ((defaultCountry || useConfigStore.getState().countryCode) || undefined) as CountryCode | undefined;
+
+function parsePhone(input: string | null | undefined, defaultCountry?: string | null): PhoneNumber | null {
   if (input == null) return null;
   const trimmed = String(input).trim();
   if (!trimmed || !PHONE_CHARS.test(trimmed)) return null;
 
   let digits = trimmed.replace(/\D/g, '');
-  if (digits.startsWith('00')) digits = digits.slice(2);
-
-  const tryNational = (country: PhoneCountry, rest: string) => {
-    let national = rest;
-    if (national.length === COUNTRIES[country].nationalLength + 1 && national.startsWith('0')) national = national.slice(1);
-    return national.length === COUNTRIES[country].nationalLength && national[0] !== '0' ? { country, national } : null;
-  };
-
-  for (const country of Object.keys(COUNTRIES) as PhoneCountry[]) {
-    const { cc } = COUNTRIES[country];
-    if (!digits.startsWith(cc)) continue;
-    const parsed = tryNational(country, digits.slice(cc.length));
-    if (parsed) return parsed;
+  const international = trimmed.startsWith('+') || digits.startsWith('00');
+  if (digits.startsWith('00') && !trimmed.startsWith('+')) digits = digits.slice(2);
+  if (international) {
+    const number = parsePhoneNumberFromString(`+${digits}`);
+    return number?.isPossible() ? number : null;
   }
-  return tryNational(defaultCountry, digits);
+  const region = regionOf(defaultCountry);
+  const local = region ? parsePhoneNumberFromString(digits, region) : undefined;
+  if (local?.isValid()) return local;
+  const typedWithoutPlus = parsePhoneNumberFromString(`+${digits}`);
+  if (typedWithoutPlus?.isValid()) return typedWithoutPlus;
+  return local?.isPossible() ? local : null;
+}
+
+/** The E.164 number, or null when the input is not a phone number of the store country or an international one. */
+export function normalizePhone(input: string | null | undefined, defaultCountry?: string | null): string | null {
+  return parsePhone(input, defaultCountry)?.number ?? null;
 }
 
 /**
- * Returns the E.164 number (+233... / +234...), or null when the input does not normalize to a valid GH/NG number.
+ * A stored E.164 phone the way people write it in the store country (`+233245550103` is `024 555 0103` in a Ghana store,
+ * `+254712345678` is `0712 345678` in a Kenyan one). A number of another country, or anything else, comes back unchanged.
  */
-export function normalizePhone(
-  input: string | null | undefined,
-  defaultCountry: PhoneCountry = 'GH'
-): string | null {
-  const parsed = parsePhone(input, defaultCountry);
-  return parsed ? nationalToE164(parsed.country, parsed.national) : null;
+export function formatPhoneLocal(e164: string, country?: string | null): string {
+  const region = regionOf(country);
+  const number = region && e164.startsWith('+') ? parsePhoneNumberFromString(e164) : undefined;
+  return number && number.country === region && number.isPossible() ? number.formatNational() : e164;
 }
 
-/** Fewer than 9 digits is an error; a 9-digit Ghana number without the leading 0 is accepted (F-317). */
-export const phoneOk = (phone: string): boolean => phone.replace(/\D/g, '').length >= 9;
+/** A neutral example number for a phone field: a mobile number of the store country, or "+XXX XX XXX XXXX" when it is not known. */
+export function phonePlaceholder(country?: string | null): string {
+  const region = regionOf(country);
+  const example = region ? getExampleNumber(region, examples) : undefined;
+  return example ? example.formatNational() : '+XXX XX XXX XXXX';
+}
+
+/** Fewer than 9 digits is an error unless it is a real number of the store country (F-317). */
+export const phoneOk = (phone: string): boolean => phone.replace(/\D/g, '').length >= 9 || normalizePhone(phone) !== null;
 
 /** Two phones are the same person's when their last 9 digits match (+233245550182 and 0245550182). */
 export const samePhone = (a: string | null | undefined, b: string): boolean => {

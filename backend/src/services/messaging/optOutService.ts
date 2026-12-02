@@ -182,8 +182,8 @@ export async function listOptOuts(tenantId: string, filter: OptOutListFilter): P
   }
 
   const needle = q?.toLowerCase();
-  // A phone typed the local way (0245550999) matches the stored +233245550999
-  const digits = q?.replace(/\D/g, '').replace(/^(233|234|0)/, '');
+  // A phone typed the local way (leading 0, no country code) matches the stored E.164 number
+  const digits = q?.replace(/\D/g, '').replace(/^0+/, '');
   const matched = needle
     ? rows.filter((r) => (r.name ?? '').toLowerCase().includes(needle) || (r.email ?? '').toLowerCase().includes(needle) || (digits && (r.phone ?? '').replace(/\D/g, '').includes(digits)))
     : rows;

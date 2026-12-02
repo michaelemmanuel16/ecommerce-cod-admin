@@ -1,4 +1,6 @@
-// The date card of F-1050: five presets (Reports offers these; `week` is for Marketing). Africa/Accra is UTC and the Orders list already works in UTC dates, so these do too.
+// The date card of F-1050: five presets (Reports offers these; `week` is for Marketing). "Today" is the store's calendar day (Settings > Business zone); the dates are plain calendar days.
+import { storeDayParts } from '../../utils/format';
+
 export type Preset = 'today' | 'week' | 'last7' | 'month' | 'lastMonth' | 'custom';
 export interface DayRange { from: string; to: string }
 
@@ -16,9 +18,8 @@ const utc = (y: number, m: number, d: number): Date => new Date(Date.UTC(y, m, d
 
 /** This month runs from the 1st to today (the mockup's "1-17 Oct"), not to the end of the month. */
 export function presetRange(preset: Exclude<Preset, 'custom'>, now: Date = new Date()): DayRange {
-  const y = now.getUTCFullYear();
-  const m = now.getUTCMonth();
-  const today = utc(y, m, now.getUTCDate());
+  const { y, m, d } = storeDayParts(now);
+  const today = utc(y, m, d);
   switch (preset) {
     case 'today': return { from: iso(today), to: iso(today) };
     case 'week': return { from: iso(new Date(+today - ((today.getUTCDay() + 6) % 7) * DAY)), to: iso(today) }; // Monday to today

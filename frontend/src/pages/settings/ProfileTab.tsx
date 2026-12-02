@@ -6,6 +6,7 @@ import { useAuthStore } from '../../stores/authStore';
 import { apiErrorMessage } from '../../utils/apiError';
 import { initials, personName } from '../../utils/people';
 import { photoSrc } from '../../utils/photoSrc';
+import { phonePlaceholder } from '../../utils/phone';
 
 const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const PHOTO_MAX = 5 * 1024 * 1024;
@@ -125,7 +126,7 @@ export function ProfileTab() {
           <Input label="Full name" value={form.name} onChange={set('name')} autoComplete="name" />
           <Input label="Display name" value={form.displayName} onChange={set('displayName')} hint="Shown to your team in notes and assignments." />
           <Input label="Email" type="email" value={form.email} onChange={set('email')} autoComplete="email" />
-          <Input label="Phone" type="tel" value={form.phone} onChange={set('phone')} placeholder="+233 24 000 0000" autoComplete="tel" />
+          <Input label="Phone" type="tel" value={form.phone} onChange={set('phone')} placeholder={phonePlaceholder()} autoComplete="tel" />
           {emailChanged && (
             <Input
               label="Current password"

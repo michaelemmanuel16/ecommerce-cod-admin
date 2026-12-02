@@ -1,6 +1,6 @@
 import { presetRange, type DayRange } from '../reports/range';
 
-// The Marketing period select: four presets. Days are UTC dates, as on Reports (Africa/Accra is UTC).
+// The Marketing period select: four presets. Days are the store's calendar days, as on Reports.
 export type Period = 'today' | 'week' | 'month' | 'lastMonth';
 
 export const PERIODS: Array<{ id: Period; label: string }> = [

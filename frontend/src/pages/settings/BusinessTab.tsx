@@ -3,15 +3,19 @@ import { Coins } from 'lucide-react';
 import { Button, Card, Input, Select, useToast } from '../../components/ui-v2';
 import { adminService, type SystemConfig } from '../../services/admin.service';
 import { useConfigStore } from '../../stores/configStore';
+import { phonePlaceholder } from '../../utils/phone';
 
 const apiMessage = (e: unknown, fallback: string) => (e as { response?: { data?: { message?: string } } })?.response?.data?.message || fallback;
 
-const TIME_ZONES = [
-  { value: 'Africa/Accra', label: 'Africa/Accra (GMT)' },
-  { value: 'Africa/Lagos', label: 'Africa/Lagos (GMT+1)' },
-  { value: 'Africa/Nairobi', label: 'Africa/Nairobi (GMT+3)' },
-  { value: 'Africa/Johannesburg', label: 'Africa/Johannesburg (GMT+2)' },
-];
+/** Every IANA zone the browser knows, so a store in any country can pick its own. */
+const zoneNames = (): string[] => {
+  try {
+    return (Intl as unknown as { supportedValuesOf(key: string): string[] }).supportedValuesOf('timeZone');
+  } catch {
+    return [];
+  }
+};
+const TIME_ZONES = ['UTC', ...zoneNames().filter((z) => z !== 'UTC')].map((z) => ({ value: z, label: z }));
 
 const fromConfig = (c: SystemConfig | null) => ({
   businessName: c?.businessName ?? '',
@@ -21,7 +25,7 @@ const fromConfig = (c: SystemConfig | null) => ({
   supportWhatsapp: c?.supportWhatsapp ?? '',
   taxId: c?.taxId ?? '',
   businessAddress: c?.businessAddress ?? '',
-  timeZone: c?.timeZone || 'Africa/Accra',
+  timeZone: c?.timeZone || useConfigStore.getState().timeZone || 'UTC',
 });
 
 interface BusinessTabProps {
@@ -78,8 +82,8 @@ export function BusinessTab({ systemConfig, onSaved, onOpenCurrencies }: Busines
             <Input label="Business name" value={form.businessName} onChange={set('businessName')} />
             <Input label="Contact person" optional value={form.contactPerson} onChange={set('contactPerson')} />
             <Input label="Contact email" type="email" value={form.businessEmail} onChange={set('businessEmail')} />
-            <Input label="Business phone" type="tel" value={form.businessPhone} onChange={set('businessPhone')} placeholder="+234 803 555 0100" />
-            <Input label="Customer support WhatsApp" type="tel" value={form.supportWhatsapp} onChange={set('supportWhatsapp')} placeholder="+233 24 555 0100" hint="Customers see this number in delivery messages. Use the international format." />
+            <Input label="Business phone" type="tel" value={form.businessPhone} onChange={set('businessPhone')} placeholder={phonePlaceholder()} />
+            <Input label="Customer support WhatsApp" type="tel" value={form.supportWhatsapp} onChange={set('supportWhatsapp')} placeholder={phonePlaceholder()} hint="Customers see this number in delivery messages. Use the international format." />
             <Input label="Tax ID (TIN)" value={form.taxId} onChange={set('taxId')} />
             <Input label="Business address" className="full" value={form.businessAddress} onChange={set('businessAddress')} />
             <Select label="Time zone" value={form.timeZone} onChange={set('timeZone')} hint="Reports, nightly jobs and operating hours use this. A change applies to future days only.">

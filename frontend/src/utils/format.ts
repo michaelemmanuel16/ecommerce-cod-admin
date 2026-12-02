@@ -52,44 +52,50 @@ export const formatDate = (date: string | Date, formatStr: string = 'MMM dd, yyy
   return format(new Date(date), formatStr);
 };
 
-/** Today as YYYY-MM-DD in the viewer's own zone (toISOString is UTC and gives tomorrow after 23:00 in Lagos). */
-export const todayYmd = (now: Date = new Date()): string => format(now, 'yyyy-MM-dd');
+/** Today as YYYY-MM-DD in the store's time zone (toISOString is UTC and gives yesterday or tomorrow near midnight in other zones). */
+export const todayYmd = (now: Date = new Date()): string => storeDay(now);
 
-/** The store's time zone, as the order timeline and drawer show it (the backend store zone is Africa/Accra too). */
-export const STORE_ZONE = 'Africa/Accra';
+/** The store's time zone (Settings > Business) as the order timeline, drawer and exports show it; UTC until the config loads. */
+export const getStoreZone = (): string => useConfigStore.getState().timeZone || 'UTC';
 
 /** "04:46" in store time, never the browser's zone, so a screen and the order timeline show the same minute. */
 export function storeClock(iso: string | Date): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleTimeString('en-GB', { timeZone: STORE_ZONE, hour: '2-digit', minute: '2-digit', hour12: false });
+  return d.toLocaleTimeString('en-GB', { timeZone: getStoreZone(), hour: '2-digit', minute: '2-digit', hour12: false });
 }
 
 /** "1 Dec 2026, 04:46" in store time. */
 export function storeDateTime(iso: string | Date): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleString('en-GB', { timeZone: STORE_ZONE, day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+  return d.toLocaleString('en-GB', { timeZone: getStoreZone(), day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
 }
 
 /** "1 Dec 2026" in store time. */
 export function storeDate(iso: string | Date): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleDateString('en-GB', { timeZone: STORE_ZONE, day: 'numeric', month: 'short', year: 'numeric' });
+  return d.toLocaleDateString('en-GB', { timeZone: getStoreZone(), day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+/** The calendar day of `now` in store time as numbers (month 0-11, like Date), for the date-range presets. */
+export function storeDayParts(now: Date = new Date()): { y: number; m: number; d: number } {
+  const [y, m, d] = storeDay(now).split('-').map(Number);
+  return { y, m: m - 1, d };
 }
 
 /** A day in store time: "2026-12-01" (the start of the store day is what the API reads for a date-only value). */
 export function storeDay(d: string | Date = new Date()): string {
   const dt = new Date(d);
   if (Number.isNaN(dt.getTime())) return '';
-  return new Intl.DateTimeFormat('en-CA', { timeZone: STORE_ZONE }).format(dt);
+  return new Intl.DateTimeFormat('en-CA', { timeZone: getStoreZone() }).format(dt);
 }
 
 /** "Tue, 1 Dec": the store day, for a screen header. */
 export function storeDayLabel(d: Date = new Date()): string {
   if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleDateString('en-GB', { timeZone: STORE_ZONE, weekday: 'short', day: 'numeric', month: 'short' });
+  return d.toLocaleDateString('en-GB', { timeZone: getStoreZone(), weekday: 'short', day: 'numeric', month: 'short' });
 }
 
 /** "14 Oct, 09:42": day, short month and 24-hour time, for a log row, a bubble time or an activity line. */
@@ -120,13 +126,7 @@ export const formatPhone = (phone: string): string => {
 };
 
 // Local display for a stored E.164 phone (F-362), same rule as backend formatPhoneLocal.
-export const formatPhoneLocal = (e164: string): string => {
-  const gh = /^\+233(\d{2})(\d{3})(\d{4})$/.exec(e164);
-  if (gh) return `0${gh[1]} ${gh[2]} ${gh[3]}`;
-  const ng = /^\+234(\d{3})(\d{3})(\d{4})$/.exec(e164);
-  if (ng) return `0${ng[1]} ${ng[2]} ${ng[3]}`;
-  return e164;
-};
+export { formatPhoneLocal } from './phone';
 
 export const formatPercentage = (value: number, decimals: number = 1): string => {
   return `${value.toFixed(decimals)}%`;
