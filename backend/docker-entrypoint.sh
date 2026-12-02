@@ -21,7 +21,12 @@ SELECT COUNT(*) FROM users;
 EOF
 2>/dev/null | grep -E '^[[:space:]]*[0-9]+[[:space:]]*$' | tr -d ' ' || echo "0")
 
-if [ "$USER_COUNT" = "0" ] && [ "${ALLOW_ADMIN_AUTO_CREATE:-true}" = "true" ]; then
+# Off unless ALLOW_ADMIN_AUTO_CREATE=true. Then DEFAULT_SEED_PASSWORD is required: there is no default password.
+if [ "$USER_COUNT" = "0" ] && [ "${ALLOW_ADMIN_AUTO_CREATE:-false}" = "true" ]; then
+  if [ -z "$DEFAULT_SEED_PASSWORD" ]; then
+    echo "❌ DEFAULT_SEED_PASSWORD must be set when ALLOW_ADMIN_AUTO_CREATE=true" >&2
+    exit 1
+  fi
   echo "🌱 Database is empty and ALLOW_ADMIN_AUTO_CREATE is true, running seed..."
   # Create admin user
   node -e "
@@ -31,11 +36,7 @@ if [ "$USER_COUNT" = "0" ] && [ "${ALLOW_ADMIN_AUTO_CREATE:-true}" = "true" ]; t
 
     async function createAdmin() {
       try {
-        const defaultPassword = process.env.DEFAULT_SEED_PASSWORD || 'password123';
-        if (!process.env.DEFAULT_SEED_PASSWORD) {
-          console.warn('⚠️ WARNING: DEFAULT_SEED_PASSWORD not set. Using default insecure password!');
-        }
-        const hashedPassword = await bcrypt.hash(defaultPassword, 10);
+        const hashedPassword = await bcrypt.hash(process.env.DEFAULT_SEED_PASSWORD, 10);
         await prisma.user.create({
           data: {
             email: 'admin@codadmin.com',

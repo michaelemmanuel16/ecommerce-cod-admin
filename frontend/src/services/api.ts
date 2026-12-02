@@ -46,13 +46,9 @@ apiClient.interceptors.request.use(
       toast.error('Preview mode: changes are not saved.');
       return Promise.reject(new axios.Cancel('Blocked in preview mode'));
     }
-    console.log('[API Interceptor] Request:', config.method?.toUpperCase(), config.url);
     const token = useAuthStore.getState().accessToken;
     if (token && config.headers) {
       config.headers.Authorization = `Bearer ${token}`;
-      console.log(`[API Interceptor] Token attached to request (${token.substring(0, 10)}...)`);
-    } else {
-      console.warn('[API Interceptor] No token found in store or headers object missing. Token status:', !!token);
     }
 
     // Check cache for GET requests
@@ -62,7 +58,6 @@ apiClient.interceptors.request.use(
 
       // Return cached data if still fresh
       if (cached && Date.now() - cached.timestamp < CACHE_TTL) {
-        console.log('[API Interceptor] Cache hit for:', config.url);
         // Return Promise that resolves immediately with cached data
         return Promise.reject({
           config,
@@ -75,7 +70,6 @@ apiClient.interceptors.request.use(
       }
     }
 
-    console.log('[API Interceptor] Proceeding with request:', config.method?.toUpperCase(), config.url);
     return config;
   },
   (error: AxiosError) => {
@@ -87,7 +81,6 @@ apiClient.interceptors.request.use(
 // Response interceptor to handle caching, 401, and refresh token
 apiClient.interceptors.response.use(
   (response: AxiosResponse) => {
-    console.log('[API Interceptor] Response:', response.config.method?.toUpperCase(), response.config.url, 'Status:', response.status);
     // Money arrives as strings; parse once here, before the response is cached
     normalizeMoney(response.data);
     // Cache successful GET responses
@@ -101,15 +94,6 @@ apiClient.interceptors.response.use(
     return response;
   },
   async (error: any) => {
-    console.log('[API Interceptor] Response error:', error);
-    console.log('[API Interceptor] Error details:', {
-      message: error.message,
-      code: error.code,
-      name: error.name,
-      response: error.response,
-      request: error.request ? 'Request object exists' : 'No request object'
-    });
-
     // Handle cache hits
     if (error.name === 'CacheHit') {
       return Promise.resolve(error.response);
@@ -146,10 +130,8 @@ apiClient.interceptors.response.use(
 
         if (originalRequest.headers) {
           originalRequest.headers.Authorization = `Bearer ${accessToken}`;
-          console.log('[API Interceptor] Token attached to retry request. Header length:', originalRequest.headers.Authorization.length);
         }
 
-        console.log('[API Interceptor] Refresh successful, retrying original request:', originalRequest.method?.toUpperCase(), originalRequest.url);
         return apiClient(originalRequest);
       } catch (refreshError: any) {
         console.error('[API Interceptor] Token refresh failed:', refreshError.response?.status, refreshError.message);

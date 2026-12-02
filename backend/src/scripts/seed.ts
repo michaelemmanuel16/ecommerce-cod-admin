@@ -1,4 +1,4 @@
-import { PrismaClient, OrderStatus, AccountType, NormalBalance } from '@prisma/client';
+import { Prisma, PrismaClient, OrderStatus, AccountType, NormalBalance } from '@prisma/client';
 import bcrypt from 'bcrypt';
 import crypto from 'crypto';
 
@@ -115,9 +115,7 @@ async function resetSequences() {
 
   for (const table of tables) {
     try {
-      await prisma.$executeRawUnsafe(
-        `ALTER SEQUENCE ${table}_id_seq RESTART WITH 1000;`
-      );
+      await prisma.$executeRaw`ALTER SEQUENCE ${Prisma.raw(`"${table}_id_seq"`)} RESTART WITH 1000`;
     } catch (error) {
       // Sequence might not exist yet, that's okay
       console.log(`Sequence for ${table} might not exist yet, skipping...`);
