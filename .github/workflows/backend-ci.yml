@@ -212,8 +212,8 @@ jobs:
           host: ${{ secrets.STAGING_HOST }}
           username: ${{ secrets.DEPLOY_USER }}
           key: ${{ secrets.DEPLOY_SSH_KEY }}
-          # Staging leaves out RESEND_API_KEY and PLATFORM_EMAIL_API_KEY on purpose, so staging (a copy of production data) never
-          # sends real emails. The frontend Sentry DSN is set in the frontend build, not here.
+          # Staging sends real email with the production Resend key (owner decision, 2 Dec 2026), so invites can be tested.
+          # Staging holds a copy of production data: invite only your own addresses there. The frontend Sentry DSN is set in the frontend build.
           script: |
             cd ${{ secrets.STAGING_PATH }}
             echo "Pulling latest code from develop branch..."
@@ -228,6 +228,8 @@ jobs:
             export SENTRY_DSN="${{ secrets.BACKEND_SENTRY_DSN }}"
             export PLATFORM_PAYSTACK_SECRET_KEY="${{ secrets.PLATFORM_PAYSTACK_SECRET_KEY_STAGING }}"
             export PLATFORM_PAYSTACK_PUBLIC_KEY="${{ secrets.PLATFORM_PAYSTACK_PUBLIC_KEY_STAGING }}"
+            export RESEND_API_KEY="${{ secrets.RESEND_API_KEY }}"
+            export PLATFORM_EMAIL_API_KEY="${{ secrets.RESEND_API_KEY }}"
             echo "Running staging deployment script..."
             bash scripts/deploy-staging.sh
 
