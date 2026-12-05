@@ -108,7 +108,7 @@ registerToolDef(defineTool({
 
 registerToolDef(defineTool({
   name: 'orders_update_status',
-  description: 'Update an order\'s fulfillment status. Writes an order-history audit row and, via the shared order service, adjusts inventory and (on delivered/returned) payment status and accounting entries. Idempotent: makes no change if the order is already in the requested status. Valid statuses: pending_confirmation, payment_pending, payment_failed, confirmed, preparing, ready_for_pickup, out_for_delivery, delivered, digital_delivered, failed_delivery, returned, cancelled. The order state machine applies: an invalid move returns an error with the moves that are allowed. Optionally accepts deliveryDate (YYYY-MM-DD) to record when a delivery actually happened — use it when reconciling past deliveries from a 3PL, otherwise the delivery date defaults to now.',
+  description: 'Update an order\'s fulfillment status. Writes an order-history audit row and, via the shared order service, adjusts inventory and (on delivered/returned) payment status and accounting entries. Idempotent: makes no change if the order is already in the requested status. Valid statuses: pending_confirmation, payment_pending, payment_failed, confirmed, preparing, ready_for_pickup, out_for_delivery, delivered, digital_delivered, failed_delivery, returned, cancelled. The order state machine applies: an invalid move returns an error with the moves that are allowed. Optionally accepts deliveryDate (YYYY-MM-DD) to record when a delivery actually happened — use it when reconciling past deliveries from a 3PL, otherwise the delivery date defaults to now. Optionally accepts collectedAmount (only with status delivered): the amount the delivery partner collected. When it differs from the order\'s COD amount the order is brought to it before revenue posts: a lower amount raises the discount, a higher one is accepted only as a whole number of extra units of a single-line order at its unit price; anything else is refused. It changes money, so it runs only after a confirm.',
   input: z.object({
     orderId: z.number().int().positive(),
     status: z.enum(ORDER_STATUSES),
@@ -116,10 +116,14 @@ registerToolDef(defineTool({
     // The real delivery date, for 3PL reconciliation where delivery happened days
     // ago. Only meaningful with status "delivered". Omitted => now.
     deliveryDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'deliveryDate must be YYYY-MM-DD').optional(),
+    // What the partner collected (3PL reconciliation). Only with status "delivered"; a different amount changes the order's money.
+    collectedAmount: moneyField.optional(),
     // A move with a deliveryDate more than 1 day in the past fires no workflows (3PL back-fill); true fires them anyway.
     runWorkflows: z.boolean().optional(),
   }),
   kind: 'write',
+  // A collected amount changes the order's money: it always waits for a confirm, even for a role whose status switch is free.
+  confirmFields: ['collectedAmount'],
   // M12-T07: the preview runs the state machine's checks for the same actor as the handler (`integration`), so a move that cannot run
   // shows its error here and nothing is saved. It adds what the move does to the ledger and stock.
   preview: async (input) => {
@@ -127,7 +131,7 @@ registerToolDef(defineTool({
     if (!existing) throw new AppError(`Order ${input.orderId} not found`, 404);
     calendarDate(input.deliveryDate);
     const move = await orderService.previewStatusUpdate(input.orderId, {
-      status: input.status, actor: { kind: 'integration' },
+      status: input.status, actor: { kind: 'integration' }, collectedAmount: input.collectedAmount,
     });
     if (!move.changed) {
       return {
@@ -137,14 +141,19 @@ registerToolDef(defineTool({
       };
     }
     const { revenue, stock } = move.accounting;
-    const amount = (await moneyFormatter())(move.accounting.amount);
-    const effect = revenue === 'post' ? ` Posts revenue of ${amount} to the ledger and takes the stock out; payment status becomes collected.`
+    const formatMoney = await moneyFormatter();
+    const amount = formatMoney(move.accounting.amount);
+    const collectedText = move.collected
+      ? ` The partner collected ${formatMoney(move.collected.collected)} and the order has ${formatMoney(move.collected.previous)}: the order is changed to match (${move.collected.change}).`
+      : '';
+    const effect = collectedText + (revenue === 'post' ? ` Posts revenue of ${amount} to the ledger and takes the stock out; payment status becomes collected.`
       : revenue === 'reverse' ? ` Reverses the ${amount} revenue entry and puts the stock back.`
       : stock === 'out' ? ' Takes the stock out; payment status becomes collected.'
-      : stock === 'back' ? ' Puts the stock back.' : '';
+      : stock === 'back' ? ' Puts the stock back.' : '');
     // F6: everything else the call does is shown too: the date it records, the workflows it forces, the note it saves
     const extras = [
       input.deliveryDate ? `delivered on ${input.deliveryDate}` : null,
+      input.collectedAmount !== undefined ? `collected amount ${formatMoney(input.collectedAmount)}` : null,
       input.runWorkflows ? 'runs order workflows' : null,
       input.notes ? `saves the note "${input.notes.length > 60 ? `${input.notes.slice(0, 60)}...` : input.notes}"` : null,
     ].filter((x): x is string => x !== null);
@@ -154,6 +163,7 @@ registerToolDef(defineTool({
       after: {
         status: input.status, accounting: move.accounting,
         ...(input.deliveryDate && { deliveryDate: input.deliveryDate }),
+        ...(input.collectedAmount !== undefined && { collectedAmount: input.collectedAmount }),
         ...(input.runWorkflows !== undefined && { runWorkflows: input.runWorkflows }),
         ...(input.notes && { notes: input.notes }),
       },
@@ -198,6 +208,7 @@ registerToolDef(defineTool({
       status: input.status,
       notes: input.notes ?? 'Status updated via MCP',
       deliveryDate,
+      collectedAmount: input.collectedAmount,
       runWorkflows: input.runWorkflows,
       actor: { kind: 'integration' },
     });

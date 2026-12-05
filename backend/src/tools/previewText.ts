@@ -33,7 +33,7 @@ export const andList = (items: readonly string[]): string =>
 
 const MONEY_KEYS = new Set([
   'amount', 'totalAmount', 'discount', 'cashHeld', 'payoutAmount', 'matchedNet', 'unmatchedNet', 'appliedToCollections', 'heldAsUnapplied',
-  'coversOpenCollections', 'excess', 'claimAmount', 'landedCostPerUnit', 'totalCost', 'totalCostStore', 'matchedOrdersOpenCash',
+  'coversOpenCollections', 'excess', 'claimAmount', 'landedCostPerUnit', 'collectedAmount', 'totalCost', 'totalCostStore', 'matchedOrdersOpenCash',
 ]);
 /** Fields whose value is a short code ("pending_confirmation", "found_extra_stock"): shown in words. */
 const CODE_KEYS = new Set(['status', 'reason', 'paidFrom', 'depositMethod', 'type']);

@@ -20,6 +20,7 @@ import { customerPhoneSearch, normalizePhone, normalizePhoneForStorage, phoneLoo
 import { ORDER_EVENT_INCLUDE } from './orderSideEffects';
 import { getAvailableMany, RESERVING } from './stockService';
 import assignmentService from './assignmentService';
+import { planCollectedAmount, CollectedPlan } from './collectedAmount';
 import { transitionOrder, checkTransition, allowedTransitions, actorOf, ownsOrder, TransitionActor, TransitionOptions } from './orderStateMachine';
 import { hasPermission } from './permissionService';
 import { findAndReactivateCustomerByPhone, findCustomerByPhoneIncludingArchived } from '../utils/customerLookup';
@@ -252,6 +253,8 @@ interface UpdateOrderStatusData {
   // happened days ago. Omitted => now. financialSyncService uses this as the
   // GL collection date, so a wrong value posts revenue into the wrong period.
   deliveryDate?: Date;
+  // What the partner collected (3PL reconciliation), only with delivered. The state machine brings the order to it before revenue posts.
+  collectedAmount?: Money.MoneyInput;
   // State machine inputs (M1-T11/T12). No actor: the requester decides; no requester: system.
   actor?: TransitionActor;
   force?: boolean;
@@ -1398,6 +1401,7 @@ export class OrderService {
       ...this.moveOptions(data),
       note: data.notes,
       deliveryDate: data.deliveryDate,
+      collectedAmount: data.collectedAmount,
       runWorkflows: data.runWorkflows,
       // Both used to be written by this method on delivered; kept as is
       paymentStatus: data.status === 'delivered' ? 'collected' : undefined,
@@ -1777,12 +1781,19 @@ export class OrderService {
    * actor and throws the error the move would (with the moves that are allowed). Writes nothing. `accounting` says what the move
    * does to the ledger and stock: revenue posted on delivered, reversed when the order leaves delivered.
    */
-  async previewStatusUpdate(orderId: number, data: Pick<UpdateOrderStatusData, 'status' | 'actor' | 'force' | 'reason' | 'declineReason' | 'failureReason' | 'nextAttemptDate'>, requester?: Requester) {
+  async previewStatusUpdate(orderId: number, data: Pick<UpdateOrderStatusData, 'status' | 'actor' | 'force' | 'reason' | 'declineReason' | 'failureReason' | 'nextAttemptDate' | 'collectedAmount'>, requester?: Requester) {
     const actor = data.actor ?? actorOf(requester);
     const check = await checkTransition(orderId, data.status, actor, this.moveOptions(data));
     const order = await this.findForStatusUpdate(orderId);
     if (!order) throw new AppError('Order not found', 404);
-    const cod = Money.orZero(order.codAmount);
+    // A collected amount: the same plan the move will apply, so a refusal shows here and the revenue shown is the collected amount.
+    let collected: CollectedPlan | undefined;
+    if (data.collectedAmount !== undefined) {
+      if (data.status !== 'delivered') throw new AppError('A collected amount can only be sent with a move to delivered.', 400, 'COLLECTED_AMOUNT_MISMATCH');
+      const orderItems = await prisma.orderItem.findMany({ where: { orderId }, select: { id: true, quantity: true, unitPrice: true } });
+      collected = planCollectedAmount({ totalAmount: order.totalAmount, codAmount: order.codAmount, orderItems }, data.collectedAmount);
+    }
+    const cod = collected && check.changed ? collected.collected : Money.orZero(order.codAmount);
     const posts = data.status === 'delivered' && check.changed && cod.gt(0);
     const reverses = check.changed && check.from === 'delivered' && order.glJournalEntryId !== null;
     return {
@@ -1795,6 +1806,10 @@ export class OrderService {
         stock: check.changed && data.status === 'delivered' ? 'out' as const : check.changed && check.from === 'delivered' ? 'back' as const : 'none' as const,
         paymentStatus: check.changed && data.status === 'delivered' ? 'collected' as const : null,
       },
+      collected: collected && check.changed && collected.kind !== 'none' ? {
+        previous: Money.toApi(collected.previous), collected: Money.toApi(collected.collected),
+        change: collected.kind === 'discount' ? `discount +${Money.toApi(collected.discount!)}` : `quantity +${collected.extraUnits}`,
+      } : null,
     };
   }
 
