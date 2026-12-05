@@ -12,6 +12,8 @@ import { getSystemUserId } from './systemUserService';
 import { recordDeliveryAttempt } from './deliveryAttemptHook';
 import { stampDeliveryFee, DeliveryFeeStamp } from './feeRuleService';
 import { writeCapiEventRows, deliveredEventTime } from './metaCapiEventRows';
+import { planCollectedAmount, applyCollectedPlan, collectedNote } from './collectedAmount';
+import * as Money from '../utils/money';
 
 /**
  * Order state machine (F-301, F-302). `transitionOrder` is the one function that writes Order.status.
@@ -74,6 +76,11 @@ export interface TransitionOptions {
   failureReason?: FailureReason;
   nextAttemptDate?: Date | null;
   deliveryDate?: Date;
+  /**
+   * The amount the delivery partner collected, only with a move to `delivered`. A different amount brings the order to it before
+   * revenue posts (see collectedAmount.ts); one that cannot be applied refuses the move.
+   */
+  collectedAmount?: Money.MoneyInput;
   /** Set with the move (updateOrderStatus and completeDelivery write `collected` on delivered). */
   paymentStatus?: PaymentStatus;
   /** D14: completeDelivery posts revenue even when codAmount is 0 (the status path posts only COD orders). */
@@ -336,6 +343,9 @@ async function run(
 ): Promise<TransitionResult> {
   const order: any = await tx.order.findFirst({ where: { id: orderId, deletedAt: null } });
   if (!order) throw new AppError('Order not found', 404);
+  if (options.collectedAmount !== undefined && to !== 'delivered') {
+    throw new AppError('A collected amount can only be sent with a move to delivered.', 400, 'COLLECTED_AMOUNT_MISMATCH');
+  }
 
   try {
     return await move(tx, order, to, actor, options);
@@ -448,6 +458,20 @@ async function move(
   const meta: Record<string, unknown> = { ...(options.metadata ?? {}) };
   const { forced, jump, reason } = await validateMove(tx, order, to, actor, options, meta);
 
+  // The partner collected another amount than the order has: bring the order to it first, so the fee stamp, stock and revenue below
+  // all read the right figures. Same transaction as the move, so a refusal leaves the order as it was.
+  let note = options.note;
+  if (options.collectedAmount !== undefined) {
+    const items = await tx.orderItem.findMany({ where: { orderId }, select: { id: true, quantity: true, unitPrice: true } });
+    const plan = planCollectedAmount({ totalAmount: order.totalAmount, codAmount: order.codAmount, orderItems: items }, options.collectedAmount);
+    if (plan.kind !== 'none') {
+      await applyCollectedPlan(tx, orderId, plan);
+      order = await tx.order.findFirstOrThrow({ where: { id: orderId } });
+      meta.collectedAmount = { collected: Money.toApi(plan.collected), previous: Money.toApi(plan.previous), adjusted: plan.kind };
+      note = [options.note, collectedNote(plan)].filter(Boolean).join(' · ');
+    }
+  }
+
   const fields = moveFields(order, from, to, actor, { ...options, metadata: meta });
   // The delivery fee of the outcome is looked up before the lock update and written with it (F-703). Leaving
   // `delivered` for a status with no outcome clears it; the delivered fee entry is reversed with the revenue.
@@ -472,7 +496,7 @@ async function move(
       fromStatus: from,
       changedBy: actor.userId ?? null,
       actorKind: actor.kind,
-      notes: options.note ?? reason ?? null,
+      notes: note ?? reason ?? null,
       forced,
       metadata: meta as Prisma.InputJsonObject,
     },

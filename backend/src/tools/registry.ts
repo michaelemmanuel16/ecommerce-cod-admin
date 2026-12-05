@@ -22,7 +22,7 @@ import { moneyFormatter, plainPreview } from './previewText';
  */
 
 /** Bump when a tool name, input schema or permission changes. */
-export const REGISTRY_VERSION = '2026.10.3';
+export const REGISTRY_VERSION = '2026.12.1';
 
 export type ToolKind = 'read' | 'write';
 
@@ -81,6 +81,12 @@ export interface ToolDef<S extends ZodTypeAny = ZodTypeAny, R = unknown> {
    */
   moneyFields?: readonly string[];
   /**
+   * Input fields that always wait for a confirm, even when the role's switch for the tool is free and the tool is not a money tool
+   * (orders_update_status: collectedAmount changes the order's money, but plain status moves stay free). Read by `needsConfirm` and
+   * `movesMoney` in confirmRules.ts, so Confirm all skips such a proposal as it does a money one.
+   */
+  confirmFields?: readonly string[];
+  /**
    * M12: the exact change, computed with no write. Required on every write tool (a lint test checks it). Throw an AppError for a
    * change that cannot run (the caller sees the message and nothing is saved).
    */
@@ -103,7 +109,7 @@ export interface ToolDef<S extends ZodTypeAny = ZodTypeAny, R = unknown> {
 
 /** What a tool file writes: the permission cell is not its choice, and the rest have defaults. */
 export type ToolSpec<S extends ZodTypeAny, R> = Omit<ToolDef<S, R>, 'permission' | 'kind' | 'money' | 'destructive'> &
-  Partial<Pick<ToolDef<S, R>, 'kind' | 'money' | 'destructive' | 'moneyFields' | 'allowedChannels' | 'settles'>>;
+  Partial<Pick<ToolDef<S, R>, 'kind' | 'money' | 'destructive' | 'moneyFields' | 'confirmFields' | 'allowedChannels' | 'settles'>>;
 
 /** Build a ToolDef: the permission cell always comes from TOOL_PERMISSIONS. */
 export function defineTool<S extends ZodTypeAny, R>(spec: ToolSpec<S, R>): ToolDef<S, R> {

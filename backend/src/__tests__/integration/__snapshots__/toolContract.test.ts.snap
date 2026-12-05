@@ -252,10 +252,22 @@ exports[`tools/list is pinned to the registry version the snapshot of the list f
       "name": "orders_summary",
     },
     {
-      "description": "Update an order's fulfillment status. Writes an order-history audit row and, via the shared order service, adjusts inventory and (on delivered/returned) payment status and accounting entries. Idempotent: makes no change if the order is already in the requested status. Valid statuses: pending_confirmation, payment_pending, payment_failed, confirmed, preparing, ready_for_pickup, out_for_delivery, delivered, digital_delivered, failed_delivery, returned, cancelled. The order state machine applies: an invalid move returns an error with the moves that are allowed. Optionally accepts deliveryDate (YYYY-MM-DD) to record when a delivery actually happened — use it when reconciling past deliveries from a 3PL, otherwise the delivery date defaults to now.",
+      "description": "Update an order's fulfillment status. Writes an order-history audit row and, via the shared order service, adjusts inventory and (on delivered/returned) payment status and accounting entries. Idempotent: makes no change if the order is already in the requested status. Valid statuses: pending_confirmation, payment_pending, payment_failed, confirmed, preparing, ready_for_pickup, out_for_delivery, delivered, digital_delivered, failed_delivery, returned, cancelled. The order state machine applies: an invalid move returns an error with the moves that are allowed. Optionally accepts deliveryDate (YYYY-MM-DD) to record when a delivery actually happened — use it when reconciling past deliveries from a 3PL, otherwise the delivery date defaults to now. Optionally accepts collectedAmount (only with status delivered): the amount the delivery partner collected. When it differs from the order's COD amount the order is brought to it before revenue posts: a lower amount raises the discount, a higher one is accepted only as a whole number of extra units of a single-line order at its unit price; anything else is refused. It changes money, so it runs only after a confirm.",
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
         "properties": {
+          "collectedAmount": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "number",
+              },
+              {
+                "pattern": "^\\d+(\\.\\d+)?$",
+                "type": "string",
+              },
+            ],
+          },
           "deliveryDate": {
             "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
             "type": "string",
@@ -360,6 +372,6 @@ exports[`tools/list is pinned to the registry version the snapshot of the list f
       "name": "reps_status",
     },
   ],
-  "version": "2026.10.3",
+  "version": "2026.12.1",
 }
 `;
