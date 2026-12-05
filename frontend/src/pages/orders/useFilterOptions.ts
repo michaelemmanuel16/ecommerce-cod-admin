@@ -36,7 +36,7 @@ export function useFilterOptions(): Options {
       .then((ps) => put({ products: ps.filter((p) => p.isActive !== false).map((p) => ({ id: p.id, name: p.name })) }))
       .catch(() => undefined);
     if (role === 'super_admin' || role === 'admin') {
-      deliveryAgentsService.getDeliveryAgents()
+      deliveryAgentsService.getDeliveryAgents(true)
         .then((as) => put({ agents: as.filter((a) => a.isActive).map((a) => ({ id: num(a.id), name: a.name, unavailable: a.isAvailable === false })) }))
         .catch(() => undefined);
       customerRepsService.getCustomerReps()

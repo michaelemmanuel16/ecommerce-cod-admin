@@ -39,9 +39,10 @@ export interface AgentPerformance {
 }
 
 export const deliveryAgentsService = {
-  async getDeliveryAgents(): Promise<DeliveryAgent[]> {
+  /** `includeCompanies`: also the 3PL partners (kind company), as the "Assign to" pickers need. */
+  async getDeliveryAgents(includeCompanies = false): Promise<DeliveryAgent[]> {
     const response = await apiClient.get('/api/admin/users', {
-      params: { role: 'delivery_agent' }
+      params: { role: 'delivery_agent', ...(includeCompanies ? { includeCompanies: 'true', limit: 100 } : {}) }
     });
     const users = response.data.users || [];
     return users.map((u: any) => ({
