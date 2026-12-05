@@ -10,6 +10,7 @@ import '../mocks/socketInstance.mock';
 import { prismaBase } from '../../utils/prisma';
 import '../../tools';
 import { runTool } from '../../tools/registry';
+import { confirm } from '../../services/aiActionService';
 import { createTwoTenants, TwoTenants } from './helpers/twoTenants';
 import { adminAgentContext, legacyContext, runConfirmed } from './helpers/directWrite';
 
@@ -82,5 +83,30 @@ describe('orders_update_status collectedAmount', () => {
     const wrong = await runTool('orders_update_status', { orderId: id, status: 'returned', collectedAmount: 200 }, ctx);
     expect(wrong.status).toBe('error');
     expect((wrong as any).error).toMatch(/only be sent with a move to delivered/);
+  });
+});
+
+describe('stale key of a collected-amount proposal', () => {
+  it('an edit of the order money after the proposal makes the confirm stale; the order is not changed', async () => {
+    const id = await newOrder();
+    const ctx = await adminAgentContext(A());
+    const res = await runTool('orders_update_status', { orderId: id, status: 'delivered', collectedAmount: 200 }, ctx);
+    expect(res.status).toBe('proposed');
+    // The total changes before the confirm (a raw write, as an edit would)
+    await prismaBase.order.update({ where: { id }, data: { totalAmount: 380, codAmount: 380 } });
+    const done = await confirm(A(), (res as any).actionId, { id: ctx.actorId, channel: 'mcp' });
+    expect(done.status).not.toBe('done');
+    const order = await prismaBase.order.findUniqueOrThrow({ where: { id } });
+    expect(order.status).toBe('out_for_delivery');
+    expect(Number(order.codAmount)).toBe(380);
+  });
+
+  it('a plain status proposal keeps its old key (money untouched by other edits)', async () => {
+    const id = await newOrder();
+    const ctx = await adminAgentContext(A());
+    const res = await runTool('orders_update_status', { orderId: id, status: 'delivered' }, ctx);
+    await prismaBase.order.update({ where: { id }, data: { totalAmount: 380, codAmount: 380 } });
+    const done = await confirm(A(), (res as any).actionId, { id: ctx.actorId, channel: 'mcp' });
+    expect(done.status).toBe('done');
   });
 });

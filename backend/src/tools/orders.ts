@@ -172,7 +172,12 @@ registerToolDef(defineTool({
   staleKey: async (input) => {
     const existing = await orderService.findForStatusUpdate(input.orderId);
     if (!existing) throw new AppError(`Order ${input.orderId} not found`, 404);
-    return { status: existing.status, statusVersion: existing.statusVersion };
+    // A collected amount is planned from the order's money, so the approval is only good while that money is unchanged: an edit of
+    // the total, the COD amount or a line after the proposal makes the confirm stale.
+    return {
+      status: existing.status, statusVersion: existing.statusVersion,
+      ...(input.collectedAmount !== undefined && { money: await orderService.collectedAmountInputs(input.orderId) }),
+    };
   },
   // A write tool is MCP-only by default (defineTool): outside agents sync partner status through it.
   handler: async (input, _ctx, trace) => {

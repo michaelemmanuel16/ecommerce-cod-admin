@@ -1537,6 +1537,20 @@ export class OrderService {
     });
   }
 
+  /** The money an order's collected-amount plan reads (COD, total, each line), for the stale key of a proposal that carries one. */
+  async collectedAmountInputs(orderId: number) {
+    const order = await prisma.order.findFirst({
+      where: { id: orderId, deletedAt: null },
+      select: { codAmount: true, totalAmount: true, orderItems: { select: { id: true, quantity: true, unitPrice: true }, orderBy: { id: 'asc' } } },
+    });
+    if (!order) throw new AppError(`Order ${orderId} not found`, 404);
+    return {
+      codAmount: order.codAmount === null ? null : Money.toApi(order.codAmount),
+      totalAmount: Money.toApi(order.totalAmount),
+      items: order.orderItems.map((i) => ({ id: i.id, quantity: i.quantity, unitPrice: Money.toApi(i.unitPrice) })),
+    };
+  }
+
   /** Options common to every status move that comes from a request body. */
   private moveOptions(
     data: Pick<UpdateOrderStatusData, 'force' | 'reason' | 'declineReason' | 'failureReason' | 'nextAttemptDate'>,
