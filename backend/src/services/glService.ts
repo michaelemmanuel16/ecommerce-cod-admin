@@ -395,6 +395,8 @@ export class GLService {
     const where: Prisma.AccountWhereInput = {};
     if (accountType) where.accountType = accountType;
     if (isActive !== undefined) where.isActive = isActive;
+    // Hide accounts that are inactive and have never had a transaction (e.g. 1020). Inactive accounts with history stay.
+    where.AND = [{ OR: [{ isActive: true }, { transactions: { some: {} } }] }];
     if (search?.trim()) {
       where.OR = [
         { code: { contains: search.trim() } },
