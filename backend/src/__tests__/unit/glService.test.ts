@@ -75,9 +75,24 @@ describe('GLService', () => {
       expect(result.pagination.pages).toBe(1);
       expect(prismaMock.account.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { accountType: AccountType.asset, isActive: true },
+          where: {
+            accountType: AccountType.asset,
+            isActive: true,
+            AND: [{ OR: [{ isActive: true }, { transactions: { some: {} } }] }],
+          },
         })
       );
+    });
+
+    it('hides inactive accounts that have no transactions, keeps inactive accounts with history', async () => {
+      (prismaMock.account.findMany as any).mockResolvedValue([]);
+      (prismaMock.account.count as any).mockResolvedValue(0);
+
+      await glService.getAllAccounts({});
+
+      const where = (prismaMock.account.findMany as any).mock.calls.at(-1)[0].where;
+      expect(where.AND).toEqual([{ OR: [{ isActive: true }, { transactions: { some: {} } }] }]);
+      expect((prismaMock.account.count as any).mock.calls.at(-1)[0].where).toBe(where);
     });
 
     it('reads date-only bounds as store days for the period activity; an ISO end snaps to the end of its day', async () => {
