@@ -88,7 +88,10 @@ export const getAllUsers = async (req: AuthRequest, res: Response, next: NextFun
     const role = req.query.role as any;
     const isActive = ACTIVE_FILTER[req.query.isActive as keyof typeof ACTIVE_FILTER];
 
-    const result = await adminService.getAllUsers(req.user!, page, limit, role, isActive);
+    // `includeCompanies=true`: a 3PL (kind company) is a delivery partner too; the staff lists leave it out
+    const includeCompanies = req.query.includeCompanies === 'true';
+
+    const result = await adminService.getAllUsers(req.user!, page, limit, role, isActive, includeCompanies);
     res.json(result);
   } catch (error) {
     next(error);

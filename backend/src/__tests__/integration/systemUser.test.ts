@@ -50,6 +50,18 @@ describe('per-tenant system user', () => {
     expect(users.some((u) => u.email.startsWith('system+'))).toBe(false);
   });
 
+  it('a 3PL (kind company) is left out of the staff list unless the partner pickers ask for it', async () => {
+    const email = `3pl-${pair.a.id}@partners.test`;
+    const company = await prismaBase.user.create({
+      data: { email, password: '!', firstName: 'Three', lastName: 'PL', role: 'delivery_agent', kind: 'company', tenantId: pair.a.id },
+    });
+    const list = (includeCompanies?: boolean) => runInTenant(pair.a.id, () =>
+      adminService.getAllUsers({ id: pair.a.users.admin.id, role: 'admin', tenantId: pair.a.id } as any, 1, 100, 'delivery_agent' as any, undefined, includeCompanies)
+    );
+    expect((await list()).users.some((u) => u.id === company.id)).toBe(false);
+    expect((await list(true)).users.some((u) => u.id === company.id)).toBe(true);
+  });
+
   it('AI agent users are not staff and cannot log in', async () => {
     const agent = await prismaBase.user.findUniqueOrThrow({ where: { id: pair.a.ids.mcpUser } });
     expect(agent.kind).toBe('ai_agent');

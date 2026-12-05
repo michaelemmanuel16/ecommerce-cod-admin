@@ -247,7 +247,21 @@ function actionFromApi(raw: any): ActionDraft | null {
   const merged: Record<string, any> = { ...flat, ...(config ?? {}) };
   if (type === 'assign_user') {
     const role = merged.userType ?? merged.userRole;
-    return { key: newKey('a'), type: 'assign_to', config: { role: role === 'sales_rep' ? 'sales_rep' : 'delivery_agent', userIds: [], split: 'even' } };
+    // Old shape: assignments [{ userId, weight }] and distributionMode 'even' | 'weighted'. Both old "only unassigned" keys
+    // (onlyUnassigned, applyToAllUnassigned false) mean what "Assign to" always does: never take over an order that has a person.
+    const rows: any[] = Array.isArray(merged.assignments) ? merged.assignments : [];
+    const userIds: number[] = [];
+    const weights: Record<string, number> = {};
+    for (const r of rows) {
+      const id = Number(r?.userId);
+      if (!Number.isInteger(id) || id <= 0 || userIds.includes(id)) continue;
+      userIds.push(id);
+      if (Number.isFinite(Number(r.weight))) weights[id] = Number(r.weight);
+    }
+    return { key: newKey('a'), type: 'assign_to', config: {
+      role: role === 'sales_rep' ? 'sales_rep' : 'delivery_agent', userIds,
+      split: merged.distributionMode === 'weighted' ? 'weighted' : 'even', weights,
+    } };
   }
   if (!KNOWN_ACTIONS.includes(type)) return null;
   const base = defaultConfig(type as ActionType);
