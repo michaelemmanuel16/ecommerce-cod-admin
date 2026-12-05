@@ -2,6 +2,7 @@ import clsx from 'clsx';
 import { X } from 'lucide-react';
 import { Select } from '../../../components/ui-v2';
 import type { Option } from '../../orders/useFilterOptions';
+import { balanceWeights, equalShares } from '../model';
 
 interface AssignEditorProps {
   config: Record<string, any>;
@@ -21,15 +22,15 @@ export function AssignEditor({ config, onChange, reps, agents, nameOf }: AssignE
   const weights: Record<string, number> = config.weights ?? {};
   const pool = (isRep ? reps : agents).filter((p) => !ids.includes(p.id));
   const weighted = config.split === 'weighted';
-  const total = ids.reduce((sum, id) => sum + (Number(weights[id]) || 0), 0);
 
   const setRole = (role: 'sales_rep' | 'delivery_agent') => {
     if ((role === 'sales_rep') === isRep) return;
     onChange({ ...config, role, userIds: [], weights: {} });
   };
-  const add = (id: number) => onChange({ ...config, userIds: [...ids, id], weights: { ...weights, [id]: weights[id] ?? 1 } });
-  const remove = (id: number) => onChange({ ...config, userIds: ids.filter((x) => x !== id) });
-  const setWeight = (id: number, value: string) => onChange({ ...config, weights: { ...weights, [id]: value === '' ? 0 : Number(value) } });
+  // Weights are percentages that add up to 100. A change in the list starts everyone at an equal share again.
+  const add = (id: number) => { const next = [...ids, id]; onChange({ ...config, userIds: next, weights: equalShares(next) }); };
+  const remove = (id: number) => { const next = ids.filter((x) => x !== id); onChange({ ...config, userIds: next, weights: next.length ? equalShares(next) : {} }); };
+  const setWeight = (id: number, value: string) => onChange({ ...config, weights: balanceWeights(ids, weights, id, value === '' ? 0 : Number(value)) });
 
   return (
     <>
@@ -45,7 +46,7 @@ export function AssignEditor({ config, onChange, reps, agents, nameOf }: AssignE
           <span className="lbl">How to share orders</span>
           <div className="seg" role="group" aria-label="How to share orders">
             <button type="button" className={clsx(!weighted && 'on')} aria-pressed={!weighted} onClick={() => onChange({ ...config, split: 'even' })}>Evenly</button>
-            <button type="button" className={clsx(weighted && 'on')} aria-pressed={weighted} onClick={() => onChange({ ...config, split: 'weighted', weights: Object.fromEntries(ids.map((id) => [id, weights[id] || 1])) })}>Weighted %</button>
+            <button type="button" className={clsx(weighted && 'on')} aria-pressed={weighted} onClick={() => onChange({ ...config, split: 'weighted', weights: equalShares(ids) })}>Weighted %</button>
           </div>
         </div>
       </div>
@@ -57,7 +58,10 @@ export function AssignEditor({ config, onChange, reps, agents, nameOf }: AssignE
             <span key={id} className="agc">
               <b>{nameOf(id)}</b>
               {weighted && (
-                <input type="number" min={1} aria-label={`Weight of ${nameOf(id)}`} value={weights[id] || ''} onChange={(e) => setWeight(id, e.target.value)} />
+                <>
+                  <input type="number" min={0} max={100} aria-label={`Weight of ${nameOf(id)}`} value={weights[id] ?? 0} onChange={(e) => setWeight(id, e.target.value)} />
+                  <span aria-hidden>%</span>
+                </>
               )}
               <button type="button" aria-label={`Remove ${nameOf(id)}`} onClick={() => remove(id)}><X size={14} /></button>
             </span>
@@ -72,7 +76,7 @@ export function AssignEditor({ config, onChange, reps, agents, nameOf }: AssignE
       </div>
       <p className="hint" style={{ marginTop: 10 }}>
         {weighted
-          ? `Weights add up to ${total}. Only the ratio counts: 3 and 1 gives one order in four to the second person.`
+          ? 'The shares add up to 100%. Change one and the others adjust.'
           : ids.length > 1 ? 'Each person gets the same share, in turn.' : 'Orders go to this person. Add more to share them.'}
       </p>
     </>

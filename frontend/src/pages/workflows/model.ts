@@ -238,6 +238,50 @@ export const emptyForm = (): Form => ({
   logic: 'AND', conds: [], rawConditions: null, actions: [], catchUp: false,
 });
 
+/* ---------- weighted split: whole percentages that add up to 100 ---------- */
+
+type Shares = Record<string, number>;
+
+/** Whole numbers in the ratio of `raw` that add up to exactly 100; the rounding remainder lands on the last person. All zero: equal shares. */
+function toHundred(ids: number[], raw: number[], target = 100): Shares {
+  const total = raw.reduce((a, b) => a + b, 0);
+  if (ids.length === 0) return {};
+  if (total <= 0) return equalShares(ids, target);
+  const out: Shares = {};
+  let used = 0;
+  ids.forEach((id, i) => {
+    const v = i === ids.length - 1 ? target - used : Math.round((raw[i] / total) * target);
+    out[id] = v;
+    used += v;
+  });
+  return out;
+}
+
+/** Equal shares that add up to 100 (34, 33, 33): the first person takes the remainder. */
+export function equalShares(ids: number[], target = 100): Shares {
+  if (ids.length === 0) return {};
+  const base = Math.floor(target / ids.length);
+  const extra = target - base * ids.length;
+  return Object.fromEntries(ids.map((id, i) => [id, base + (i === 0 ? extra : 0)]));
+}
+
+/** Old or odd weights as percentages in the same ratio, so the routing stays the same. */
+export function normaliseWeights(ids: number[], weights: Shares): Shares {
+  return toHundred(ids, ids.map((id) => Math.max(0, Number(weights[id]) || 0)));
+}
+
+/** One person is set to `value` (clamped 0..100): the others share what is left in their current ratio (equally when all are 0). */
+export function balanceWeights(ids: number[], weights: Shares, changedId: number, value: number): Shares {
+  const x = Math.min(100, Math.max(0, Math.round(Number(value) || 0)));
+  const others = ids.filter((id) => id !== changedId);
+  if (others.length === 0) return { [changedId]: 100 };
+  const rest = 100 - x;
+  const split = toHundred(others, others.map((id) => Math.max(0, Number(weights[id]) || 0)), rest);
+  const out: Shares = {};
+  ids.forEach((id) => { out[id] = id === changedId ? x : split[id]; });
+  return out;
+}
+
 const KNOWN_ACTIONS = ACTIONS.map((a) => a.type) as string[];
 
 /** An action from a saved workflow or a template, as the editor draws it. Flat template keys move into `config`; the old `assign_user` becomes "Assign to". */
@@ -260,7 +304,7 @@ function actionFromApi(raw: any): ActionDraft | null {
     }
     return { key: newKey('a'), type: 'assign_to', config: {
       role: role === 'sales_rep' ? 'sales_rep' : 'delivery_agent', userIds,
-      split: merged.distributionMode === 'weighted' ? 'weighted' : 'even', weights,
+      split: merged.distributionMode === 'weighted' ? 'weighted' : 'even', weights: normaliseWeights(userIds, weights),
     } };
   }
   if (!KNOWN_ACTIONS.includes(type)) return null;
@@ -282,7 +326,11 @@ function actionFromApi(raw: any): ActionDraft | null {
   }
   if (type === 'wait') return { key: newKey('a'), type, config: { duration: Number(merged.duration) || base.duration } };
   if (type === 'http_request') return { key: newKey('a'), type, config: { method: String(merged.method ?? 'POST').toUpperCase(), url: merged.url ?? '', body: typeof merged.body === 'string' ? merged.body : merged.body ? JSON.stringify(merged.body) : '' } };
-  if (type === 'assign_to') return { key: newKey('a'), type, config: { ...base, ...merged } };
+  if (type === 'assign_to') {
+    const ids: number[] = Array.isArray(merged.userIds) ? merged.userIds : [];
+    const weights = merged.split === 'weighted' && ids.length > 0 ? normaliseWeights(ids, merged.weights ?? {}) : merged.weights;
+    return { key: newKey('a'), type, config: { ...base, ...merged, ...(weights ? { weights } : {}) } };
+  }
   return { key: newKey('a'), type: type as ActionType, config: { ...base, ...merged } };
 }
 
