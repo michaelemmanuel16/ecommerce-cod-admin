@@ -35,6 +35,7 @@ const PINNED_HASH: Record<string, string> = {
   '2026.10.1': '3f922785c1c8a87245e744157208076d7d995e9e2e9205acd8cca3b4e0cf6d36',
   '2026.10.2': '9d9c5d932641596b5dd7ff34af7ce0c36c6f0b0a2428d11d22f7acf965a69713', // orders_update_status: runWorkflows (M2-T17)
   '2026.10.3': '9d9c5d932641596b5dd7ff34af7ce0c36c6f0b0a2428d11d22f7acf965a69713', // partner_payout_record added (M5-T10); not on the Legacy role, so the legacy key's list is unchanged
+  '2026.12.1': 'a8c1b92e7e7b14abb60282053cbf5f8ec902e0c9bef461e753314960d5ac2111', // orders_update_status: collectedAmount (Logiswift reconciliation)
 };
 
 /** The 14 tools the Legacy MCP role holds: partner_payout_record (M5) is not in it, so an old key never gains a money-moving tool. */
