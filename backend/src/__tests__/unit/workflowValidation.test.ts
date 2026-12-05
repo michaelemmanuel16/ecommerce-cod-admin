@@ -45,6 +45,14 @@ describe('workflow validation (M9-T25)', () => {
     expect(actionErrors([{ type: 'assign_agent' }, { type: 'add_tag' }])).toHaveLength(2);
   });
 
+  it('accepts a WhatsApp customLink only when it is an http(s) URL', () => {
+    const wa = (customLink?: unknown) => [{ type: 'send_whatsapp', config: { templateKey: 'delivered', ...(customLink === undefined ? {} : { customLink }) } }];
+    expect(actionErrors(wa())).toEqual([]);
+    expect(actionErrors(wa('https://drive.google.com/file/d/abc'))).toEqual([]);
+    expect(actionErrors(wa('javascript:alert(1)'))).toEqual([expect.stringMatching(/Action 1: the WhatsApp link/)]);
+    expect(actionErrors(wa('not a url'))).toHaveLength(1);
+  });
+
   it('throws 400 with every error in details', () => {
     try {
       assertValidWorkflow({ actions: [{ type: 'add_tag' }], conditions: group({ field: 'region', operator: 'is', value: '' }) });
