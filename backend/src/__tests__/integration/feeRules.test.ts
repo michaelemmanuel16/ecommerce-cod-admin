@@ -270,3 +270,47 @@ describe('fee stamp in the order state machine', () => {
     expect(await prismaBase.finding.count({ where: { tenantId, type: 'fee_rule_missing' } })).toBe(before);
   });
 });
+
+describe('a rule dated back over days that had no rule', () => {
+  const deliveredOn = async (partnerId: number, day: string) => {
+    const id = await mk(partnerId, 'out_for_delivery');
+    await move(id, 'delivered', { deliveryDate: new Date(`${day}T12:00:00.000Z`) });
+    return id;
+  };
+
+  it('lists the orders stamped 0 in the days it covers, and changes none of them', async () => {
+    const late = (await mkUser('late', 'delivery_agent', { kind: 'person' })).id;
+    const march = await deliveredOn(late, '2026-03-10');
+    const may = await deliveredOn(late, '2026-05-10');
+    const failed = await mk(late, 'out_for_delivery');
+    await move(failed, 'failed_delivery', { failureReason: 'not_reachable' });
+
+    const first = await api.post('owner', late, { outcome: 'delivered', amount: 40, validFrom: '2026-04-01' });
+    expect(first.status).toBe(201);
+    expect(first.body.rule.zeroStamped).toEqual({ count: 1, orderIds: [may] });
+
+    // Moved earlier: only the days before the earliest other rule are new (the May order is covered by the April rule's window)
+    const second = await api.post('owner', late, { outcome: 'delivered', amount: 35, validFrom: '2026-01-01' });
+    expect(second.body.rule.zeroStamped).toEqual({ count: 1, orderIds: [march] });
+
+    for (const id of [march, may, failed]) expect(Number((await orderOf(id)).deliveryFee)).toBe(0);
+  });
+
+  it('says nothing when an older rule already covered those days, even a rule at 0', async () => {
+    const covered = (await mkUser('covered', 'delivery_agent', { kind: 'person' })).id;
+    await rule(covered, 'delivered', 0, '2026-01-01');
+    await deliveredOn(covered, '2026-03-10');
+    const res = await api.post('owner', covered, { outcome: 'delivered', amount: 40, validFrom: '2026-02-01' });
+    expect(res.status).toBe(201);
+    expect(res.body.rule.zeroStamped).toBeUndefined();
+  });
+
+  it('a batch save adds the listing to the list answer', async () => {
+    const batch = (await mkUser('late-batch', 'delivery_agent', { kind: 'person' })).id;
+    const id = await deliveredOn(batch, '2026-03-10');
+    const res = await api.post('owner', batch, { rules: [{ outcome: 'delivered', amount: 40, validFrom: '2026-03-01' }, { outcome: 'failed', amount: 5, validFrom: '2026-03-01' }] });
+    expect(res.status).toBe(201);
+    expect(res.body.zeroStamped).toEqual({ count: 1, orderIds: [id] });
+    expect(res.body.rules).toHaveLength(2);
+  });
+});

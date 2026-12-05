@@ -125,13 +125,18 @@ async function insertRule(
 
 const isUniqueViolation = (error: unknown) => error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
 
-/** Validates and stores one rule. Percent above 100 and a second rule with the same valid-from are rejected. */
+/**
+ * Validates and stores one rule. Percent above 100 and a second rule with the same valid-from are rejected. A rule dated
+ * back over days that had no rule answers with `zeroStamped`: the orders stamped 0 in those days (listed, not changed).
+ */
 export async function createFeeRule(requester: Requester, partnerId: number, input: FeeRuleInput) {
   await loadPartner(partnerId);
   const tenantId = resolveTenantId();
   const rule = parseRule(input, tenantId);
   try {
-    return ruleView(await prisma.$transaction((tx) => insertRule(tx, requester, tenantId, partnerId, rule)));
+    const created = await prisma.$transaction((tx) => insertRule(tx, requester, tenantId, partnerId, rule));
+    const zeroStamped = await zeroStampedByNewRule(partnerId, created, tenantId);
+    return zeroStamped ? { ...ruleView(created), zeroStamped } : ruleView(created);
   } catch (error) {
     if (isUniqueViolation(error)) throw new AppError(sameDateMessage(rule.outcome, rule.ymd), 409, 'FEE_RULE_EXISTS');
     throw error;
@@ -175,9 +180,12 @@ export async function createFeeRules(requester: Requester, partnerId: number, in
   };
   if (Object.keys(errors).length > 0) throw fail(Object.values(errors).every((m) => m!.startsWith('This partner already has')));
 
+  let created: Awaited<ReturnType<typeof insertRule>>[] = [];
   try {
-    await prisma.$transaction(async (tx) => {
-      for (const rule of rules) await insertRule(tx, requester, tenantId, partnerId, rule);
+    created = await prisma.$transaction(async (tx) => {
+      const stored = [];
+      for (const rule of rules) stored.push(await insertRule(tx, requester, tenantId, partnerId, rule));
+      return stored;
     });
   } catch (error) {
     // Two saves at the same moment: the unique key answers the second
@@ -187,7 +195,79 @@ export async function createFeeRules(requester: Requester, partnerId: number, in
     }
     throw error;
   }
-  return listFeeRules(partnerId);
+  const list = await listFeeRules(partnerId);
+  const zero = (await Promise.all(created.map((c) => zeroStampedByNewRule(partnerId, c, tenantId)))).filter((z): z is ZeroStampedSummary => z !== null);
+  if (zero.length === 0) return list;
+  return { ...list, zeroStamped: { count: zero.reduce((n, z) => n + z.count, 0), orderIds: zero.flatMap((z) => z.orderIds) } };
+}
+
+/** An order stamped fee 0 under source `rule` on a day when its partner had no rule for the outcome. `historyId` keys the fee entry. */
+export interface ZeroStampedOrder { id: number; totalAmount: Prisma.Decimal; on: Date; historyId: number | null }
+
+const STATUS_OF_OUTCOME: Record<FeeOutcome, OrderStatus> = { delivered: 'delivered', failed: 'failed_delivery', returned: 'returned' };
+
+/**
+ * Orders of a partner stamped 0 because no rule existed for `outcome` on the day it happened: source `rule`, fee 0, outcome
+ * day in [`from`, `before`) (`before` null = no end). They are what a rule created or moved back to `from` should have
+ * stamped. Listing only: nothing is written. The outcome date is the delivery date, the return time, or the latest
+ * failed-delivery history row. An order a rule (even a 0 one) already covered is not here: the caller passes `before` as
+ * the start of the earliest other rule of the outcome.
+ */
+export async function findZeroStampedOrders(
+  db: Pick<TransactionClient, 'order' | 'orderHistory'>,
+  partnerId: number,
+  outcome: FeeOutcome,
+  from: Date,
+  before: Date | null,
+  tenantId?: string | null,
+): Promise<ZeroStampedOrder[]> {
+  const status = STATUS_OF_OUTCOME[outcome];
+  const orders = await db.order.findMany({
+    where: { deliveryAgentId: partnerId, status, deliveryFee: 0, deliveryFeeSource: 'rule', deletedAt: null, ...(tenantId ? { tenantId } : {}) },
+    orderBy: { id: 'asc' },
+    select: { id: true, totalAmount: true, deliveryDate: true, returnedAt: true, updatedAt: true },
+  });
+  if (orders.length === 0) return [];
+  const history = await db.orderHistory.findMany({
+    where: { orderId: { in: orders.map((o) => o.id) }, status },
+    orderBy: { id: 'asc' },
+    select: { id: true, orderId: true, createdAt: true },
+  });
+  const latest = new Map<number, { id: number; createdAt: Date }>();
+  for (const h of history) latest.set(h.orderId, { id: h.id, createdAt: h.createdAt });
+
+  const zone = getStoreTimeZone(tenantId);
+  const found: ZeroStampedOrder[] = [];
+  for (const o of orders) {
+    const h = latest.get(o.id);
+    const on = outcome === 'delivered' ? o.deliveryDate : outcome === 'returned' ? o.returnedAt : h?.createdAt ?? o.updatedAt;
+    if (!on) continue;
+    const day = utcDateOfYmd(localDate(on, zone));
+    if (day < from || (before && day >= before)) continue;
+    found.push({ id: o.id, totalAmount: o.totalAmount, on, historyId: h?.id ?? null });
+  }
+  return found;
+}
+
+/** What a new rule leaves behind: orders it should have stamped but did not, as the create answer shows them. */
+export interface ZeroStampedSummary { count: number; orderIds: number[] }
+
+/**
+ * After a rule is stored (`created`), the orders that were stamped 0 only because no rule existed in the days it now
+ * covers. Empty when an older rule of the outcome already covered those days (a new rule never changes a fee already
+ * stamped). Listing only, so the owner can run the fee backfill for them.
+ */
+async function zeroStampedByNewRule(partnerId: number, created: { id: number; outcome: FeeOutcome; validFrom: Date }, tenantId: string): Promise<ZeroStampedSummary | null> {
+  const others = await prisma.feeRule.findMany({
+    where: { partnerUserId: partnerId, outcome: created.outcome, id: { not: created.id } },
+    select: { validFrom: true },
+    orderBy: { validFrom: 'asc' },
+    take: 1,
+  });
+  const earliest = others[0]?.validFrom ?? null;
+  if (earliest && earliest <= created.validFrom) return null;
+  const found = await findZeroStampedOrders(prisma, partnerId, created.outcome, created.validFrom, earliest, tenantId);
+  return found.length > 0 ? { count: found.length, orderIds: found.map((o) => o.id) } : null;
 }
 
 interface ResolvedFee {
