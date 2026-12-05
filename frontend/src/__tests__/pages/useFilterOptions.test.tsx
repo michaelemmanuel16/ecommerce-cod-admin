@@ -28,6 +28,7 @@ describe('useFilterOptions', () => {
     const { result } = renderHook(() => useFilterOptions());
     await waitFor(() => expect(result.current.reps).toEqual([{ id: 2, name: 'Adwoa Darko' }]));
     expect(result.current.agents).toEqual([{ id: 5, name: 'Kofi Appiah', unavailable: false }]);
+    expect(calls.staffAgents).toHaveBeenCalledWith(true); // 3PL partners count as delivery agents here
     expect(calls.workload).not.toHaveBeenCalled();
   });
 

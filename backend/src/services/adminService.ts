@@ -532,11 +532,13 @@ export const adminService = {
   },
 
   // User Management
-  async getAllUsers(requester: Requester, page = 1, limit = 20, role?: UserRole, isActive?: boolean | 'all') {
+  async getAllUsers(requester: Requester, page = 1, limit = 20, role?: UserRole, isActive?: boolean | 'all', includeCompanies = false) {
     await this.checkAdminPrivilege(requester, 'admin');
     const skip = (page - 1) * limit;
 
     const where: any = { ...HUMAN_USERS_WHERE }; // the per-tenant system user is not staff
+    // A 3PL is a delivery_agent user of kind company: the "Assign to" pickers ask for it, the staff lists do not
+    if (includeCompanies) where.kind = { in: ['person', 'company'] };
     if (role) where.role = role;
     if (typeof isActive === 'boolean') where.isActive = isActive;
 
