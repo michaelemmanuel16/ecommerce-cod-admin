@@ -40,9 +40,12 @@ function Editor({ action, onChange, ...people }: { action: ActionDraft; onChange
       );
     case 'send_whatsapp':
       return (
-        <Select label="Template" value={c.templateKey} hint="Sent to the order's customer." onChange={(e) => put({ templateKey: e.target.value })}>
-          {WHATSAPP_TEMPLATES.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
-        </Select>
+        <div className="stack">
+          <Select label="Template" value={c.templateKey} hint="Sent to the order's customer." onChange={(e) => put({ templateKey: e.target.value })}>
+            {WHATSAPP_TEMPLATES.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
+          </Select>
+          <Input label="Link" optional value={c.customLink ?? ''} placeholder="https://" hint="Optional. Added at the end of the message, e.g. a download link." onChange={(e) => put({ customLink: e.target.value })} />
+        </div>
       );
     case 'send_email':
       return (

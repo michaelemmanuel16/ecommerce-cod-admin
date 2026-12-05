@@ -255,7 +255,8 @@ function actionFromApi(raw: any): ActionDraft | null {
   if (type === 'send_email') return { key: newKey('a'), type, config: { ...base, to: merged.to ?? merged.email ?? '', subject: merged.subject ?? '', body: merged.body ?? merged.message ?? '' } };
   if (type === 'send_whatsapp') {
     const key = WHATSAPP_TEMPLATES.some((t) => t.key === merged.templateKey) ? merged.templateKey : base.templateKey;
-    return { key: newKey('a'), type, config: { templateKey: key } };
+    const customLink = typeof merged.customLink === 'string' ? merged.customLink.trim() : '';
+    return { key: newKey('a'), type, config: { templateKey: key, ...(customLink ? { customLink } : {}) } };
   }
   if (type === 'update_order') {
     const priority = merged.priority ?? merged.updates?.priority;
@@ -317,6 +318,7 @@ function actionToApi(a: ActionDraft): { type: ActionType; config: Record<string,
   const c = a.config;
   switch (a.type) {
     case 'send_sms': return { type: a.type, config: { phoneNumber: c.phoneNumber, message: c.message } };
+    case 'send_whatsapp': return { type: a.type, config: { templateKey: c.templateKey, ...(c.customLink?.trim() ? { customLink: c.customLink.trim() } : {}) } };
     case 'send_email': return { type: a.type, config: { ...(c.to ? { to: c.to } : {}), subject: c.subject, body: c.body } };
     case 'update_order': return { type: a.type, config: {
       ...(c.status ? { status: c.status } : {}), ...(c.priority ? { priority: c.priority } : {}), ...(c.notes ? { notes: c.notes } : {}),

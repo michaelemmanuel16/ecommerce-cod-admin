@@ -84,6 +84,10 @@ export function actionErrors(actions: any[]): string[] {
   for (const [i, action] of (Array.isArray(actions) ? actions : []).entries()) {
     const hint = REMOVED_ACTIONS[action?.type];
     if (hint) errors.push(`Action ${i + 1}: "${action.type}" is no longer available, ${hint}`);
+    const link = action?.type === 'send_whatsapp' ? action.config?.customLink : undefined;
+    if (link !== undefined && link !== null && link !== '' && !/^https?:\/\/\S+$/i.test(String(link))) {
+      errors.push(`Action ${i + 1}: the WhatsApp link must start with http:// or https://`);
+    }
   }
   return errors;
 }

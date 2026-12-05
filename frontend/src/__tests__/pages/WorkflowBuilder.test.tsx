@@ -110,6 +110,22 @@ describe('Workflow builder, five steps (M9-T42)', () => {
     expect(screen.queryByText(/assign agent|tag/i)).not.toBeInTheDocument();
   });
 
+  it('the WhatsApp action shows its link, keeps it on save and omits it when emptied', async () => {
+    svc.getWorkflow.mockResolvedValue(workflow({ id: 9, actions: [{ type: 'send_whatsapp', config: { templateKey: 'delivered', customLink: 'https://drive.google.com/file/d/abc' } }] }));
+    renderAt('/workflows/9');
+    await screen.findByDisplayValue('Send confirmation SMS');
+    await openStep(/Actions/);
+    const link = await screen.findByLabelText(/Link/);
+    expect(link).toHaveValue('https://drive.google.com/file/d/abc');
+    await userEvent.click(screen.getByRole('button', { name: /Save workflow/ }));
+    await waitFor(() => expect(svc.updateWorkflow).toHaveBeenCalledTimes(1));
+    expect(svc.updateWorkflow.mock.calls[0][1].actions).toEqual([{ type: 'send_whatsapp', config: { templateKey: 'delivered', customLink: 'https://drive.google.com/file/d/abc' } }]);
+    await userEvent.clear(link);
+    await userEvent.click(screen.getByRole('button', { name: /Save workflow/ }));
+    await waitFor(() => expect(svc.updateWorkflow).toHaveBeenCalledTimes(2));
+    expect(svc.updateWorkflow.mock.calls[1][1].actions).toEqual([{ type: 'send_whatsapp', config: { templateKey: 'delivered' } }]);
+  });
+
   it('the auto-confirm action saves the chosen channel', async () => {
     renderAt('/workflows/new');
     await userEvent.type(screen.getByLabelText('Name'), 'Confirm new orders');
