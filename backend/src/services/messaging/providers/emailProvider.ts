@@ -251,7 +251,9 @@ export const emailProvider: MessagingProvider = {
         subject: input.subject ?? '',
         html: input.body ?? '',
         headers: input.headers,
+        ...(input.text ? { text: input.text } : {}),
       };
+      const replyTo = input.replyTo ?? identity.replyTo;
 
       let providerMessageId: string | undefined;
       switch (config.provider) {
@@ -260,7 +262,7 @@ export const emailProvider: MessagingProvider = {
             sgMail.setApiKey(config.apiKey);
             sgApiKey = config.apiKey;
           }
-          const res: any = await sgMail.send({ ...message, ...(identity.replyTo ? { replyTo: identity.replyTo } : {}) });
+          const res: any = await sgMail.send({ ...message, ...(replyTo ? { replyTo } : {}) });
           providerMessageId = res?.[0]?.headers?.['x-message-id'];
           break;
         }
@@ -273,14 +275,14 @@ export const emailProvider: MessagingProvider = {
           // refused send (unverified domain, bad key) read as sent, and the invite said "sent" when nothing went out.
           const res: any = await resendClient.emails.send({
             ...message,
-            ...(identity.replyTo ? { replyTo: identity.replyTo } : {}),
+            ...(replyTo ? { replyTo } : {}),
           });
           if (res?.error) throw new Error(`Resend refused the message: ${res.error.message}`);
           providerMessageId = res?.data?.id;
           break;
         }
         case 'smtp': {
-          const info = await (await getSmtpTransporter(config)).sendMail(message);
+          const info = await (await getSmtpTransporter(config)).sendMail({ ...message, ...(input.replyTo ? { replyTo: input.replyTo } : {}) });
           providerMessageId = info?.messageId;
           break;
         }

@@ -24,6 +24,10 @@ interface SendEmailOptions {
   from?: string; // override default fromEmail
   /** Extra SMTP headers (e.g. RFC 8058 List-Unsubscribe). */
   headers?: Record<string, string>;
+  /** Plain-text alternative to the HTML body. */
+  text?: string;
+  /** Reply-To header (the contact form sets the visitor's address). */
+  replyTo?: string;
 }
 
 /**
@@ -48,6 +52,8 @@ export async function sendEmail(options: SendEmailOptions, meta: SendEmailMeta =
     body: options.html,
     from: options.from,
     headers: options.headers,
+    replyTo: options.replyTo,
+    text: options.text,
     sendAs: meta.as ?? 'tenant',
   });
   if (!result.accepted) throw new Error(result.error || 'Email send failed');
@@ -88,6 +94,41 @@ export async function sendInviteEmail(
       <p><a href="${inviteUrl}">Accept the invite</a></p>
       <p>This link works once and expires in ${INVITE_TTL_DAYS} days.</p>
     `,
+  });
+}
+
+export interface ContactMessage {
+  name: string;
+  email: string;
+  store?: string;
+  topic: string;
+  message: string;
+}
+
+/** The landing-page contact form: one email to the support inbox, Reply-To the visitor so a plain reply reaches them. */
+export async function sendContactEmail(contact: ContactMessage): Promise<void> {
+  const store = contact.store?.trim() || '(not given)';
+  const subject = `Contact: ${contact.topic} - ${contact.name}`.replace(/[\r\n]+/g, ' ').trim();
+  await sendEmail({
+    to: process.env.CONTACT_TO_EMAIL || 'support@codadminpro.com',
+    replyTo: contact.email,
+    subject,
+    html: `
+      <p><strong>Name:</strong> ${escapeHtml(contact.name)}</p>
+      <p><strong>Email:</strong> ${escapeHtml(contact.email)}</p>
+      <p><strong>Store:</strong> ${escapeHtml(store)}</p>
+      <p><strong>Topic:</strong> ${escapeHtml(contact.topic)}</p>
+      <p><strong>Message:</strong></p>
+      <p>${escapeHtml(contact.message).replace(/\r?\n/g, '<br>')}</p>
+    `,
+    text: [
+      `Name: ${contact.name}`,
+      `Email: ${contact.email}`,
+      `Store: ${store}`,
+      `Topic: ${contact.topic}`,
+      '',
+      contact.message,
+    ].join('\n'),
   });
 }
 
