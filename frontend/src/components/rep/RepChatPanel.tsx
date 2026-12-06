@@ -18,6 +18,10 @@ import type { ConversationRow } from '../../pages/messages/types';
 export const WHATSAPP_OFF_HINT = 'WhatsApp is not connected';
 export const CHAT_BLOCKED_HINT = 'A chat with this number already exists. Ask a manager to link it to this customer.';
 
+/** Where an "Order #n" link in the chat goes: the rep's call card by default, the order page in the admin app. */
+type OrderLink = (orderId: number) => string;
+const REP_ORDER_LINK: OrderLink = (id) => `/rep/call/${id}`;
+
 type Target = { orderId: number } | { conversationId: number } | { notes: InboxSubject };
 
 interface ChatApi {
@@ -83,7 +87,7 @@ function useSubjectName(subject: InboxSubject): string | null {
 }
 
 /** The team notes of one subject, in the same drawer shell as the chat. */
-function NotesPanel({ subject, onClose }: { subject: InboxSubject; onClose: () => void }) {
+function NotesPanel({ subject, onClose, orderLink }: { subject: InboxSubject; onClose: () => void; orderLink: OrderLink }) {
   const name = useSubjectName(subject);
   const label = subject.type === 'order' || !name ? fallbackLabel(subject) : name;
   return (
@@ -95,7 +99,7 @@ function NotesPanel({ subject, onClose }: { subject: InboxSubject; onClose: () =
             <ArrowLeft className="rchat-back" size={18} /><X className="rchat-x" size={18} />
           </button>
           <b>Team notes · {subject.type === 'order'
-            ? <Link className="rchat-title-link" to={`/rep/call/${subject.id}`} onClick={onClose}>{label}</Link>
+            ? <Link className="rchat-title-link" to={orderLink(subject.id)} onClick={onClose}>{label}</Link>
             : label}</b>
         </div>
         <div className="rchat-body rchat-notes">
@@ -106,7 +110,7 @@ function NotesPanel({ subject, onClose }: { subject: InboxSubject; onClose: () =
   );
 }
 
-function ChatPanel({ target, onClose, onSwitch }: { target: Target; onClose: () => void; onSwitch: (id: number) => void }) {
+function ChatPanel({ target, onClose, onSwitch, orderLink }: { target: Target; onClose: () => void; onSwitch: (id: number) => void; orderLink: OrderLink }) {
   const meId = useAuthStore((s) => s.user?.id ?? null);
   const connected = useWhatsappConnected();
   const disabledHint = connected === false ? WHATSAPP_OFF_HINT : undefined;
@@ -147,7 +151,7 @@ function ChatPanel({ target, onClose, onSwitch }: { target: Target; onClose: () 
             {loaded?.kind === 'thread' && (
               <Thread
                 key={loaded.row.id} row={loaded.row} meId={meId} canWrite canPickPeople={false} canAssign={false}
-                replyDisabledHint={disabledHint} orderLink={(id) => `/rep/call/${id}`}
+                replyDisabledHint={disabledHint} orderLink={orderLink}
                 onChanged={(patch) => setLoaded((l) => (l?.kind === 'thread' ? { kind: 'thread', row: { ...l.row, ...patch } } : l))}
               />
             )}
@@ -158,8 +162,8 @@ function ChatPanel({ target, onClose, onSwitch }: { target: Target; onClose: () 
   );
 }
 
-/** One chat panel for the whole rep app: the WhatsApp buttons and the Inbox open it over the current page. */
-export function RepChatProvider({ children }: { children: ReactNode }) {
+/** One chat panel for the whole rep app (and the admin shell): the WhatsApp buttons and the Inbox open it over the current page. */
+export function RepChatProvider({ children, orderLink = REP_ORDER_LINK }: { children: ReactNode; orderLink?: OrderLink }) {
   const [target, setTarget] = useState<Target | null>(null);
   const { pathname } = useLocation();
   const close = useCallback(() => setTarget(null), []);
@@ -182,8 +186,8 @@ export function RepChatProvider({ children }: { children: ReactNode }) {
   return (
     <ChatContext.Provider value={api}>
       {children}
-      {target && 'notes' in target && <NotesPanel subject={target.notes} onClose={close} />}
-      {target && !('notes' in target) && <ChatPanel target={target} onClose={close} onSwitch={(conversationId) => setTarget({ conversationId })} />}
+      {target && 'notes' in target && <NotesPanel subject={target.notes} onClose={close} orderLink={orderLink} />}
+      {target && !('notes' in target) && <ChatPanel target={target} onClose={close} onSwitch={(conversationId) => setTarget({ conversationId })} orderLink={orderLink} />}
     </ChatContext.Provider>
   );
 }

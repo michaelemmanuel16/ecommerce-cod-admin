@@ -20,7 +20,7 @@ import { AVATAR_TONES, initials } from '../utils/people';
 import { customerName, lastOrderDate } from './customers/model';
 import { orderNumber, shortDate, STATUS_TONE } from './orders/model';
 import { normalizePhone } from '../utils/phone';
-import { whatsappUrl } from '../utils/whatsapp';
+import { useRepChat } from '../components/rep/RepChatPanel';
 
 type TabId = 'orders' | 'messages' | 'calls' | 'notes';
 const TABS: Array<{ id: TabId; label: string }> = [
@@ -56,6 +56,7 @@ export function CustomerDetails() {
   const navigate = useNavigate();
   const say = useToast();
   const { can } = usePermissions();
+  const { openOrderChat } = useRepChat();
   const [customer, setCustomer] = useState<CustomerDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<TabId>('orders');
@@ -151,7 +152,7 @@ export function CustomerDetails() {
   const name = customerName(customer);
   const deleted = customer.isActive === false;
   const normalizedPhone = normalizePhone(customer.phoneNumber);
-  const waUrl = whatsappUrl(normalizedPhone);
+  const latestOrderId = customer.orders?.[0]?.id ?? null;
   const orderCount = customer.totalOrders;
 
   return (
@@ -181,10 +182,11 @@ export function CustomerDetails() {
             <Phone />
             Call
           </a>
-          <a className="btn" href={waUrl ?? '#'}>
+          <button type="button" className="btn" disabled={latestOrderId === null} title={latestOrderId === null ? 'No orders yet, so there is no chat to open' : 'WhatsApp customer'} onClick={() => latestOrderId !== null && openOrderChat(latestOrderId)}>
             <MessageCircle />
             WhatsApp
-          </a>
+          </button>
+          {latestOrderId === null && <small className="mut">No chat until the first order</small>}
           {!deleted && can('customers', 'update') && (
             <Button onClick={() => setEditing(true)}>
               <Pencil />

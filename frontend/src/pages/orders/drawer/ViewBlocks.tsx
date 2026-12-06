@@ -1,11 +1,12 @@
-import { MessageCircle, Phone } from 'lucide-react';
+import { Phone } from 'lucide-react';
 import { useState } from 'react';
 import { Modal, Tag } from '../../../components/ui-v2';
 import { ProofThumb } from '../../deliveries/ProofBlock';
 import type { OrderDetail } from '../../../services/orders.service';
 import { formatCurrency, formatPhoneLocal } from '../../../utils/format';
 import { personName } from '../../../utils/people';
-import { methodLabel, num, PAYMENT_TONE, telUrl, whatsappUrl } from './model';
+import { methodLabel, num, PAYMENT_TONE, telUrl } from './model';
+import { WhatsAppButton } from '../../../components/rep/WhatsAppButton';
 import { shortDate } from '../model';
 
 /** Items block: one row per line, then the total (mockup .oi). */
@@ -44,7 +45,7 @@ export function ItemsView({ order }: { order: OrderDetail }) {
   );
 }
 
-/** Customer block with the Call (`tel:`) and WhatsApp (`https://wa.me/<number>`) buttons. */
+/** Customer block with the Call (`tel:`) and WhatsApp (opens the in-app chat panel) buttons. */
 export function CustomerView({ order }: { order: OrderDetail }) {
   const c = order.customer;
   return (
@@ -59,9 +60,7 @@ export function CustomerView({ order }: { order: OrderDetail }) {
           <a className="mini" href={telUrl(c.phoneNumber)} style={{ textDecoration: 'none' }}>
             <Phone aria-hidden="true" style={{ width: 13, height: 13, verticalAlign: -2 }} /> Call
           </a>
-          <a className="mini" href={whatsappUrl(c.phoneNumber)} style={{ textDecoration: 'none' }}>
-            <MessageCircle aria-hidden="true" style={{ width: 13, height: 13, verticalAlign: -2 }} /> WhatsApp
-          </a>
+          <WhatsAppButton orderId={order.id} customerName={personName(c)} variant="text" className="mini" iconSize={13} />
         </dd>
         {c.alternatePhone && (
           <>

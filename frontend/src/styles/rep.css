@@ -967,14 +967,14 @@
 }
 
 /* Chat panel (RepChatPanel): opens over the current page; full screen on a phone */
-.v2 .rep-shell .rchat-backdrop {
+.v2 :is(.rep-shell, .app) .rchat-backdrop {
   position: fixed;
   inset: 0;
   z-index: 110;
   background: rgba(0, 0, 0, 0.35);
 }
 
-.v2 .rep-shell .rchat {
+.v2 :is(.rep-shell, .app) .rchat {
   position: fixed;
   top: 0;
   right: 0;
@@ -988,7 +988,7 @@
   box-shadow: -8px 0 28px rgba(0, 0, 0, 0.18);
 }
 
-.v2 .rep-shell .rchat-head {
+.v2 :is(.rep-shell, .app) .rchat-head {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -996,11 +996,11 @@
   border-bottom: 1px solid var(--line);
 }
 
-.v2 .rep-shell .rchat-head .rchat-back {
+.v2 :is(.rep-shell, .app) .rchat-head .rchat-back {
   display: none;
 }
 
-.v2 .rep-shell .rchat .inbox.rchat-body {
+.v2 :is(.rep-shell, .app) .rchat .inbox.rchat-body {
   display: flex;
   flex-direction: column;
   flex: 1;
@@ -1008,53 +1008,53 @@
   height: auto;
 }
 
-.v2 .rep-shell .rchat .inbox .pane {
+.v2 :is(.rep-shell, .app) .rchat .inbox .pane {
   flex: 1;
   border-right: 0;
 }
 
-.v2 .rep-shell .rchat .inbox .msgs {
+.v2 :is(.rep-shell, .app) .rchat .inbox .msgs {
   min-height: 0;
 }
 
 @media (max-width: 760px) {
-  .v2 .rep-shell .rchat {
+  .v2 :is(.rep-shell, .app) .rchat {
     width: 100vw;
     border-left: 0;
   }
-  .v2 .rep-shell .rchat-head .rchat-back {
+  .v2 :is(.rep-shell, .app) .rchat-head .rchat-back {
     display: block;
   }
-  .v2 .rep-shell .rchat-head .rchat-x {
+  .v2 :is(.rep-shell, .app) .rchat-head .rchat-x {
     display: none;
   }
 }
 
-.v2 .rep-shell .rchat .compose[aria-disabled='true'] .msgin,
-.v2 .rep-shell .rchat .compose[aria-disabled='true'] .send {
+.v2 :is(.rep-shell, .app) .rchat .compose[aria-disabled='true'] .msgin,
+.v2 :is(.rep-shell, .app) .rchat .compose[aria-disabled='true'] .send {
   opacity: 0.5;
   cursor: not-allowed;
 }
 
 /* Team notes panel: the thread scrolls inside the drawer */
-.v2 .rep-shell .rchat .rchat-notes {
+.v2 :is(.rep-shell, .app) .rchat .rchat-notes {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   padding: 16px;
 }
 
-.v2 .rep-shell .rchat-head .rchat-title-link {
+.v2 :is(.rep-shell, .app) .rchat-head .rchat-title-link {
   color: var(--pine);
   text-decoration: none;
   border-radius: var(--r-sm);
 }
 
-.v2 .rep-shell .rchat-head .rchat-title-link:hover {
+.v2 :is(.rep-shell, .app) .rchat-head .rchat-title-link:hover {
   text-decoration: underline;
 }
 
-.v2 .rep-shell .rchat-head .rchat-title-link:focus-visible {
+.v2 :is(.rep-shell, .app) .rchat-head .rchat-title-link:focus-visible {
   outline: 2px solid var(--pine);
   outline-offset: 2px;
 }
