@@ -3,7 +3,7 @@ import prisma from '../utils/prisma';
 import { getTenantMatrix, getUserPermissions } from './permissionService';
 import { ROLE_NAME_BY_USER_ROLE, isPositionRole } from '../config/defaultRoles';
 import { gridOfRole } from '../config/roleToolRules';
-import { resolveTenantId } from '../utils/tenantContext';
+import { getTenantId } from '../utils/tenantContext';
 import { startOfUtcDay } from '../utils/startOfUtcDay';
 import { orderScope, Requester } from '../utils/authUtils';
 import { getCounts as getInboxCounts } from './inbox/inboxFeedService';
@@ -118,7 +118,7 @@ async function heldRoles(userId: number) {
       include: { role: { select: { id: true, name: true, presetRole: true, permissions: true } } },
       orderBy: { id: 'asc' },
     }),
-    getTenantMatrix(resolveTenantId()),
+    getTenantMatrix(getTenantId() ?? null), // null = the platform admin, who has no tenant
   ]);
   return assignments.map((a) => ({ id: a.role.id, name: a.role.name, presetRole: a.role.presetRole, grid: gridOfRole(a.role, matrix) as Permissions }));
 }
