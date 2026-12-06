@@ -40,9 +40,10 @@ describe('POST /api/public/contact', () => {
     expect(input.to).toBe('support@codadminpro.com');
     expect(input.replyTo).toBe('ama@example.com');
     expect(input.subject).toBe('Contact: Enterprise plan - Ama Mensah');
-    expect(input.body).toContain('Hello &lt;b&gt;team&lt;&#x2F;b&gt;');
+    expect(input.body).toContain('Hello &lt;b&gt;team&lt;/b&gt;');
     expect(input.body).not.toContain('<b>team</b>');
     expect(input.text).toContain('Hello <b>team</b>');
+    expect(input.senderName).toBe('CodAdmin');
   });
 
   it('rejects a bad email with 400', async () => {

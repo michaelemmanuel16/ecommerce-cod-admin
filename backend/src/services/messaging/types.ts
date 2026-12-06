@@ -28,6 +28,8 @@ export interface ProviderSendInput {
   headers?: Record<string, string>;
   /** Plain-text alternative to the HTML body. */
   text?: string;
+  /** Display name in the From header, instead of the store name (system emails use "CodAdmin"). The address is unchanged. */
+  senderName?: string;
   /** Reply-To header; overrides the store owner address the adapter picks. */
   replyTo?: string;
   /** 'platform' = CodAdmin's own sender; 'tenant' = the tenant's own provider. Default 'tenant'. */

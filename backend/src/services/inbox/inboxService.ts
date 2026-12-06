@@ -5,7 +5,9 @@ import { runInTenant } from '../../utils/tenantContext';
 import { getSocketInstance } from '../../utils/socketInstance';
 import { emitNotification } from '../../sockets';
 import { HUMAN_USERS_WHERE } from '../systemUserService';
-import { sendEmail } from '../emailService';
+import { sendBrandedEmail } from '../emailService';
+import { BrandedEmailInput } from '../email/layout';
+import { getFrontendUrl } from '../../utils/url';
 import { ChannelSet, getEventDef, isOwnerRole } from './inboxEvents';
 import { getTenantChannels } from './inboxChannels';
 import { pushInboxNew } from './inboxRealtime';
@@ -62,13 +64,38 @@ async function resolveRecipients(recipients: number[] | 'owner', actorId: number
   return prisma.user.findMany({ where: { id: { in: ownerIds } }, select: PERSON_SELECT });
 }
 
-const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+/** Events whose email asks the person to do something: subject "Action needed: ...", red tag. */
+const ACTION_EVENTS = new Set(['system_problem', 'queue_wait', 'no_assignee_available', 'overdue_collections', 'late_callback']);
+/** Roles with no Inbox settings page: no "Email settings" link for them. */
+const NO_SETTINGS_ROLES: readonly UserRole[] = ['sales_rep', 'delivery_agent'];
+
+/** The branded email for one inbox notification. */
+export function inboxEmailContent(person: Pick<Person, 'role'>, input: NotifyInput): { subject: string; content: BrandedEmailInput } {
+  const action = ACTION_EVENTS.has(input.event);
+  const isConnection = input.event === 'system_problem';
+  return {
+    subject: action ? `Action needed: ${input.title}` : input.title,
+    content: {
+      title: input.title,
+      tag: action ? 'Action needed' : undefined,
+      paragraphs: [input.message],
+      // A connection problem opens Connections; everything else opens the Inbox.
+      button: isConnection
+        ? { label: 'Open Connections', url: `${getFrontendUrl()}/connections` }
+        : { label: 'Open in CodAdmin', url: `${getFrontendUrl()}${person.role === 'sales_rep' ? '/rep/inbox' : '/inbox'}` },
+      linkFallback: !action,
+      reason: 'you have email alerts turned on in CodAdmin',
+      showSettingsLink: !NO_SETTINGS_ROLES.includes(person.role),
+    },
+  };
+}
 
 /** Send the external copies. Each failure is logged and never reaches the caller. */
 async function sendExternal(person: Person, channels: ChannelSet, input: NotifyInput, available: Awaited<ReturnType<typeof getTenantChannels>>): Promise<void> {
   const jobs: Array<[string, () => Promise<unknown>]> = [];
   if (channels.email && available.email.available && person.email) {
-    jobs.push(['email', () => sendEmail({ to: person.email, subject: input.title, html: `<p>${escapeHtml(input.message)}</p>` })]);
+    const { subject, content } = inboxEmailContent(person, input);
+    jobs.push(['email', () => sendBrandedEmail(person.email, subject, content)]);
   }
   await Promise.all(jobs.map(async ([channel, send]) => {
     try {

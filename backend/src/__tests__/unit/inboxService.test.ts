@@ -3,14 +3,14 @@ import { prismaMock } from '../mocks/prisma.mock';
 import { CHANNELS, EVENT_GROUPS, INBOX_EVENTS, INBOX_EVENT_NAMES, eventDefaultFor, getEventDef } from '../../services/inbox/inboxEvents';
 
 const mockSendEmail = jest.fn<(...a: any[]) => Promise<any>>();
-jest.mock('../../services/emailService', () => ({ sendEmail: (...a: any[]) => mockSendEmail(...a), getDbEmailConfig: jest.fn() }));
+jest.mock('../../services/emailService', () => ({ sendBrandedEmail: (...a: any[]) => mockSendEmail(...a), getDbEmailConfig: jest.fn() }));
 jest.mock('../../sockets', () => ({ emitNotification: jest.fn() }));
 jest.mock('../../utils/socketInstance', () => ({ getSocketInstance: () => null }));
 const mockChannels = jest.fn<() => Promise<any>>();
 jest.mock('../../services/inbox/inboxChannels', () => ({ getTenantChannels: () => mockChannels() }));
 jest.mock('../../utils/logger', () => ({ __esModule: true, default: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() } }));
 
-import { notify } from '../../services/inbox/inboxService';
+import { notify, inboxEmailContent } from '../../services/inbox/inboxService';
 import { getMyPreferences, savePreferences, saveRoleDefaults } from '../../services/inbox/inboxPreferences';
 import { runInTenant } from '../../utils/tenantContext';
 import logger from '../../utils/logger';
@@ -171,7 +171,18 @@ describe('external channels', () => {
   it('sends email when the person chose it', async () => {
     prefs({ inApp: true, email: true });
     await notify(base());
-    expect(mockSendEmail).toHaveBeenCalledWith(expect.objectContaining({ to: 'u1@x.test', subject: 'Hello' }));
+    expect(mockSendEmail).toHaveBeenCalledWith('u1@x.test', 'Hello', expect.objectContaining({ title: 'Hello', paragraphs: ['World'], tag: undefined }));
+  });
+
+  it('marks a connection problem as "Action needed" and links to Connections', () => {
+    const { subject, content } = inboxEmailContent({ role: 'admin' }, base({ event: 'system_problem', title: 'Meta Ads disconnected', message: 'Token expired' }));
+    expect(subject).toBe('Action needed: Meta Ads disconnected');
+    expect(content.tag).toBe('Action needed');
+    expect(content.button?.url).toMatch(/\/connections$/);
+  });
+
+  it('leaves out the settings link for a rep, who has no Inbox settings page', () => {
+    expect(inboxEmailContent({ role: 'sales_rep' }, base()).content.showSettingsLink).toBe(false);
   });
 
   it('sends nothing external by default', async () => {
