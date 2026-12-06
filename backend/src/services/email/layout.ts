@@ -1,3 +1,4 @@
+import sanitizeHtml from 'sanitize-html';
 import { getFrontendUrl } from '../../utils/url';
 
 /** Public, absolute logo URL: Gmail strips inline SVG, so the mark is a PNG the app serves (frontend/public/email). */
@@ -140,17 +141,22 @@ export interface StoreEmailInput {
   unsubscribeUrl?: string;
 }
 
+/** Removes every tag; sanitize-html also drops the content of script and style. Entities stay encoded. */
+const stripTags = (html: string): string => sanitizeHtml(html, { allowedTags: [], allowedAttributes: {} });
+
+const decodeEntities = (s: string): string =>
+  s.replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
+
 /** Plain-text form of rendered HTML: links keep their address, block ends become line breaks. */
 export function htmlToText(html: string): string {
-  return html
-    .replace(/<(style|script)[\s\S]*?<\/\1>/gi, '')
-    .replace(/<a\s[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi, (_m, href, label) => {
-      const l = String(label).replace(/<[^>]+>/g, '').trim();
+  const marked = html
+    .replace(/<a\s[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi, (_m, href: string, label: string) => {
+      const l = stripTags(label).trim();
       return !l || l === href ? href : `${l} (${href})`;
     })
-    .replace(/<\/(p|h[1-6]|tr|div|li)>|<br\s*\/?>|<hr[^>]*>/gi, '\n')
-    .replace(/<[^>]+>/g, '')
-    .replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&')
+    .replace(/<\/(p|h[1-6]|tr|div|li)>|<br\s*\/?>|<hr[^>]*>/gi, '\n');
+  return decodeEntities(stripTags(marked))
+    .replace(/\u00a0/g, ' ')
     .replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n')
     .trim();
 }
