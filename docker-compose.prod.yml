@@ -62,7 +62,7 @@ services:
       retries: 5
     # Do not expose port in production
 
-  backend:
+  backend: &backend-svc
     image: ghcr.io/michaelemmanuel16/ecommerce-cod-admin/backend:main
     container_name: ecommerce-cod-backend
     restart: always
@@ -147,7 +147,7 @@ services:
           cpus: '0.5'
           memory: 512M
 
-  frontend:
+  frontend: &frontend-svc
     image: ghcr.io/michaelemmanuel16/ecommerce-cod-admin/frontend:main
     container_name: ecommerce-cod-frontend
     restart: always
@@ -181,6 +181,22 @@ services:
         reservations:
           cpus: '0.25'
           memory: 128M
+
+  # Blue-green: the idle slot. Same config as backend/frontend, other name and host ports.
+  # Profile "green" keeps these out of a plain `up -d`; scripts/lib/bluegreen.sh targets them by name.
+  backend-green:
+    <<: *backend-svc
+    container_name: ecommerce-cod-backend-green
+    ports:
+      - "3002:3000"
+    profiles: ["green"]
+
+  frontend-green:
+    <<: *frontend-svc
+    container_name: ecommerce-cod-frontend-green
+    ports:
+      - "8081:8080"
+    profiles: ["green"]
 
 networks:
   ecommerce-network:

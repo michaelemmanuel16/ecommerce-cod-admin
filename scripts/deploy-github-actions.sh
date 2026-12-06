@@ -1,4 +1,5 @@
 #!/bin/bash
+# shellcheck disable=SC2034  # BG_* variables are read by scripts/lib/bluegreen.sh
 
 # Automated Deployment Script for GitHub Actions
 # This script is executed on the production server by GitHub Actions
@@ -20,6 +21,21 @@ HEALTH_CHECK_TIMEOUT=30
 ROLLBACK_ENABLED=true
 BACKEND_IMAGE_REPO="ghcr.io/michaelemmanuel16/ecommerce-cod-admin/backend"
 FRONTEND_IMAGE_REPO="ghcr.io/michaelemmanuel16/ecommerce-cod-admin/frontend"
+
+# Blue-green helpers (scripts/lib/bluegreen.sh). Blue = ports 3000/8080, green = 3002/8081
+# (3001 is the staging backend).
+BG_ENV=prod
+BG_PROJECT=production
+BG_COMPOSE_FILE="$COMPOSE_FILE"
+BG_BACKEND_BASE=ecommerce-cod-backend
+BG_FRONTEND_BASE=ecommerce-cod-frontend
+BG_BLUE_BACKEND_PORT=3000
+BG_GREEN_BACKEND_PORT=3002
+BG_BLUE_FRONTEND_PORT=8080
+BG_GREEN_FRONTEND_PORT=8081
+BG_HEALTH_HOST=app.codadminpro.com
+# shellcheck source=lib/bluegreen.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/bluegreen.sh"
 
 echo -e "${BLUE}╔═══════════════════════════════════════════════════════════════╗${NC}"
 echo -e "${BLUE}║   E-Commerce COD Admin - Automated Deployment                ║${NC}"
@@ -76,8 +92,22 @@ echo ""
 # Step 3: Store current image tags for rollback
 echo -e "${BLUE}[3/7] Storing current state for rollback...${NC}"
 
-CURRENT_BACKEND_IMAGE=$(docker inspect ecommerce-cod-backend --format='{{.Image}}' 2>/dev/null || echo "")
-CURRENT_FRONTEND_IMAGE=$(docker inspect ecommerce-cod-frontend --format='{{.Image}}' 2>/dev/null || echo "")
+# Blue-green needs the one-time host nginx setup (scripts/setup-zero-downtime-nginx.sh).
+# Without it, or with ZERO_DOWNTIME_DEPLOY=0, the old stop-then-start update runs.
+BG_MODE=false
+ACTIVE_SLOT=blue
+if bg_enabled; then
+    BG_MODE=true
+    ACTIVE_SLOT=$(bg_read_active)
+    echo -e "${GREEN}Zero-downtime deploy: the $ACTIVE_SLOT slot is serving${NC}"
+else
+    echo -e "${YELLOW}Zero-downtime deploy is not set up (or is turned off). Using the stop-then-start update.${NC}"
+fi
+BACKEND_CONTAINER=$(bg_backend_name "$ACTIVE_SLOT")
+FRONTEND_CONTAINER=$(bg_frontend_name "$ACTIVE_SLOT")
+
+CURRENT_BACKEND_IMAGE=$(docker inspect "$BACKEND_CONTAINER" --format='{{.Image}}' 2>/dev/null || echo "")
+CURRENT_FRONTEND_IMAGE=$(docker inspect "$FRONTEND_CONTAINER" --format='{{.Image}}' 2>/dev/null || echo "")
 
 # Compose runs the :main tag, so the rollback copy must be a tag of the same
 # repo. Tag the images that run now as :rollback BEFORE the pull moves :main.
@@ -102,7 +132,12 @@ rollback_services() {
             echo -e "${RED}No $svc rollback image found. $svc was NOT rolled back.${NC}"
         fi
     done
-    docker-compose -p production -f "$COMPOSE_FILE" up -d --no-deps "$@" || true
+    if [ "$BG_MODE" = true ]; then
+        # The new slot is serving. Start the old slot again from the rollback images and move nginx back.
+        bg_rollback_to "$(bg_other "$ACTIVE_SLOT")" "$ACTIVE_SLOT" || echo -e "${RED}Blue-green rollback failed. Check both slots by hand.${NC}"
+    else
+        docker-compose -p production -f "$COMPOSE_FILE" up -d --no-deps "$@" || true
+    fi
 }
 
 echo -e "${GREEN}✓ Current state saved${NC}"
@@ -151,7 +186,11 @@ POSTGRES_EXISTS=$(docker ps -a --filter "name=ecommerce-cod-postgres" --format "
 if [ -z "$POSTGRES_EXISTS" ]; then
     # Fresh deployment - start full stack
     echo -e "${YELLOW}Fresh deployment detected - starting full stack...${NC}"
-    
+    BG_MODE=false
+    ACTIVE_SLOT=blue
+    BACKEND_CONTAINER=$(bg_backend_name blue)
+    FRONTEND_CONTAINER=$(bg_frontend_name blue)
+
     # Clean up any orphaned containers to prevent name conflicts
     echo -e "${YELLOW}Cleaning up any orphaned containers...${NC}"
     docker ps -aq --filter "name=ecommerce-cod" | xargs -r docker rm -f 2>/dev/null || true
@@ -179,7 +218,43 @@ if [ -z "$POSTGRES_EXISTS" ]; then
 else
     # Rolling update - only update app containers
     echo -e "${YELLOW}Existing deployment detected - performing rolling update...${NC}"
-    
+
+    if [ "$BG_MODE" = true ]; then
+        # Blue-green: start the new version in the idle slot, move nginx to it, remove the old slot.
+        # The old slot serves until nginx is switched, so a failure before that leaves users untouched.
+        # Migrations run in the new backend's entrypoint (prisma migrate deploy) before it turns
+        # healthy, so they finish before traffic moves.
+        NEW_SLOT=$(bg_other "$ACTIVE_SLOT")
+        bg_install_updating_page
+        bg_cron_guard
+        echo -e "${YELLOW}Starting the $NEW_SLOT slot (new version)...${NC}"
+        if ! bg_start_slot "$NEW_SLOT"; then
+            echo -e "${RED}Error: could not start the $NEW_SLOT slot. The $ACTIVE_SLOT slot is still serving.${NC}"
+            bg_remove_slot "$NEW_SLOT"
+            exit 1
+        fi
+        echo -e "${YELLOW}Waiting for the $NEW_SLOT slot to be healthy...${NC}"
+        if ! bg_wait_healthy "$NEW_SLOT"; then
+            echo -e "${RED}Error: the $NEW_SLOT slot did not become healthy. Removing it. The $ACTIVE_SLOT slot is still serving.${NC}"
+            docker logs "$(bg_backend_name "$NEW_SLOT")" --tail 30 2>&1 || true
+            bg_remove_slot "$NEW_SLOT"
+            exit 1
+        fi
+        echo -e "${YELLOW}Switching nginx to the $NEW_SLOT slot...${NC}"
+        if ! bg_switch_upstream "$NEW_SLOT"; then
+            echo -e "${RED}Error: the nginx switch failed. Removing the $NEW_SLOT slot. The $ACTIVE_SLOT slot is still serving.${NC}"
+            bg_remove_slot "$NEW_SLOT"
+            exit 1
+        fi
+        echo -e "${YELLOW}Draining the $ACTIVE_SLOT slot for ${BG_DRAIN_SECONDS}s...${NC}"
+        sleep "$BG_DRAIN_SECONDS"
+        bg_remove_slot "$ACTIVE_SLOT"
+        bg_save_active "$NEW_SLOT"
+        ACTIVE_SLOT=$NEW_SLOT
+        BACKEND_CONTAINER=$(bg_backend_name "$ACTIVE_SLOT")
+        FRONTEND_CONTAINER=$(bg_frontend_name "$ACTIVE_SLOT")
+        echo -e "${GREEN}✓ Now serving from the $ACTIVE_SLOT slot${NC}"
+    else
     # Clean up any potential conflicting containers by name
     # This prevents "Conflict. The container name is already in use" errors
     echo -e "${YELLOW}Ensuring no name conflicts for app containers...${NC}"
@@ -217,11 +292,13 @@ else
 
     # Reload nginx to pick up config changes (nginx.conf is bind-mounted).
     # Use SIGHUP for graceful reload — avoids port conflicts from a full restart.
+    # (Prod runs the HOST nginx and this container does not exist there; the signal is a no-op.)
     echo -e "${YELLOW}Reloading nginx configuration...${NC}"
     if docker kill --signal=HUP ecommerce-cod-nginx 2>/dev/null; then
         echo -e "${GREEN}✓ Nginx configuration reloaded${NC}"
     else
         echo -e "${YELLOW}Warning: Nginx reload signal failed${NC}"
+    fi
     fi
 fi
 
@@ -234,7 +311,7 @@ echo -e "${BLUE}[6/7] Running health checks...${NC}"
 echo -e "${YELLOW}Checking backend health...${NC}"
 BACKEND_HEALTHY=false
 for i in {1..12}; do
-    HEALTH_STATUS=$(docker inspect --format='{{.State.Health.Status}}' ecommerce-cod-backend 2>/dev/null || echo "unknown")
+    HEALTH_STATUS=$(docker inspect --format='{{.State.Health.Status}}' "$BACKEND_CONTAINER" 2>/dev/null || echo "unknown")
     if [ "$HEALTH_STATUS" = "healthy" ]; then
         BACKEND_HEALTHY=true
         echo -e "${GREEN}✓ Backend is healthy${NC}"
@@ -248,7 +325,7 @@ if [ "$BACKEND_HEALTHY" = false ]; then
     echo -e "${RED}✗ Backend health check failed${NC}"
     # Show container logs for debugging
     echo -e "${YELLOW}Recent backend logs:${NC}"
-    docker logs ecommerce-cod-backend --tail 30 2>&1 || true
+    docker logs "$BACKEND_CONTAINER" --tail 30 2>&1 || true
 
     if [ "$ROLLBACK_ENABLED" = true ]; then
         echo -e "${YELLOW}Initiating rollback due to failed health checks...${NC}"
@@ -264,7 +341,7 @@ fi
 echo -e "${YELLOW}Checking frontend health...${NC}"
 FRONTEND_HEALTHY=false
 for i in {1..12}; do
-    HEALTH_STATUS=$(docker inspect --format='{{.State.Health.Status}}' ecommerce-cod-frontend 2>/dev/null || echo "unknown")
+    HEALTH_STATUS=$(docker inspect --format='{{.State.Health.Status}}' "$FRONTEND_CONTAINER" 2>/dev/null || echo "unknown")
     if [ "$HEALTH_STATUS" = "healthy" ]; then
         FRONTEND_HEALTHY=true
         echo -e "${GREEN}✓ Frontend is healthy${NC}"
@@ -279,7 +356,7 @@ if [ "$FRONTEND_HEALTHY" = false ]; then
 
     # Show frontend container logs for debugging
     echo -e "${YELLOW}Recent frontend logs:${NC}"
-    docker logs ecommerce-cod-frontend --tail 50 2>&1 || true
+    docker logs "$FRONTEND_CONTAINER" --tail 50 2>&1 || true
 
     # Also show nginx reverse proxy logs
     echo -e "${YELLOW}Recent nginx (reverse proxy) logs:${NC}"
@@ -287,13 +364,13 @@ if [ "$FRONTEND_HEALTHY" = false ]; then
 
     # Check if nginx is actually running in frontend container
     echo -e "${YELLOW}Checking nginx process in frontend container:${NC}"
-    docker exec ecommerce-cod-frontend ps aux 2>&1 || echo "Cannot exec into container"
+    docker exec "$FRONTEND_CONTAINER" ps aux 2>&1 || echo "Cannot exec into container"
 
     # Test health endpoint directly
     echo -e "${YELLOW}Testing health endpoint directly:${NC}"
     # Wait a bit for container to initialize
     sleep 5
-    docker exec ecommerce-cod-frontend curl -v http://localhost:8080/health 2>&1 || echo "Health check curl failed"
+    docker exec "$FRONTEND_CONTAINER" curl -v http://localhost:8080/health 2>&1 || echo "Health check curl failed"
 
     if [ "$ROLLBACK_ENABLED" = true ]; then
         echo -e "${YELLOW}Initiating rollback due to failed health checks...${NC}"
@@ -301,6 +378,22 @@ if [ "$FRONTEND_HEALTHY" = false ]; then
         echo -e "${RED}Deployment failed and rolled back${NC}"
         exit 1
     else
+        exit 1
+    fi
+fi
+
+# Through the host nginx, the same path users take (blue-green only)
+if [ "$BG_MODE" = true ]; then
+    echo -e "${YELLOW}Checking health through nginx...${NC}"
+    if bg_check_through_nginx; then
+        echo -e "${GREEN}✓ nginx serves the $ACTIVE_SLOT slot${NC}"
+    else
+        echo -e "${RED}✗ Health check through nginx failed${NC}"
+        if [ "$ROLLBACK_ENABLED" = true ]; then
+            echo -e "${YELLOW}Initiating rollback due to failed health checks...${NC}"
+            rollback_services backend frontend
+            echo -e "${RED}Deployment failed and rolled back${NC}"
+        fi
         exit 1
     fi
 fi

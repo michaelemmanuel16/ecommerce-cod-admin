@@ -305,6 +305,73 @@ Now test the full automated workflow:
 
 ---
 
+## Zero-downtime deploy (blue-green)
+
+Before this, a deploy removed the old containers and then started the new ones. For 30 to 60 seconds nothing listened and users saw a Cloudflare 502. Now each environment has two slots:
+
+| | blue (current ports) | green (idle slot) |
+|---|---|---|
+| prod | backend 3000, frontend 8080 | backend 3002, frontend 8081 |
+| staging | backend 3001, frontend 5174 | backend 3003, frontend 5175 |
+
+(Prod green is 3002, not 3001, because 3001 is the staging backend.)
+
+The edge is the HOST nginx (`/etc/nginx/sites-enabled/`), not the `ecommerce-cod-nginx` container. Each deploy:
+
+1. Reads the active slot from `/var/lib/codadmin/active-slot-<env>` (blue if missing).
+2. Starts the new version in the idle slot (`backend-green` / `frontend-green` in the compose files, profile `green`). The backend entrypoint runs `prisma migrate deploy` before it turns healthy, so migrations finish before traffic moves.
+3. Waits for both containers to report healthy (timeout 240 s). If they do not, it removes them, leaves the old slot serving and exits non-zero.
+4. Writes `/etc/nginx/conf.d/codadmin-upstream-<env>.conf`, runs `nginx -t` and reloads nginx. If `nginx -t` fails it puts the old file back and stops with the old slot serving.
+5. Waits 10 s, removes the old slot and saves the new active slot.
+6. Checks health through nginx. If that fails it starts the old slot again from the `:rollback` images and moves nginx back.
+
+The deploy waits if the clock is within 3 minutes before or 2 minutes after 01:00, 02:00 or 03:00 server time. Those node-cron jobs would run twice if two backends overlapped. Old and new backends serve together for about a minute, so a migration must work with the old code (add columns, do not drop or rename in the same deploy).
+
+Any 502, 503 or 504 that still happens shows `deploy/nginx/updating.html` to page loads (the browser sends `Accept: text/html`). Checkout pages under `/form` get the page too, so a buyer sees it and the page reloads. Requests under `/api`, `/socket.io`, `/mcp` and `/health`, and asset requests, get a small JSON 503 instead. Each deploy copies the page to `/etc/nginx/codadmin/updating.html`.
+
+Until the one-time setup below is done, deploys keep the old stop-then-start behaviour. The deploy scripts detect the setup by itself.
+
+### One-time setup on the server
+
+Run as root. Do the steps in order.
+
+```bash
+# 1. Get this code onto the server (staging checkout tracks develop, prod tracks main)
+cd /root/ecommerce-cod-admin-staging && git fetch origin && git status   # on develop, up to date
+
+# 2. Look at what will change. Nothing is written.
+bash scripts/setup-zero-downtime-nginx.sh --dry-run
+
+# 3. Apply. Backs up the site files to /etc/nginx/backups-zero-downtime/<timestamp>/,
+#    runs nginx -t, restores the backups if it fails, reloads nginx if it passes.
+bash scripts/setup-zero-downtime-nginx.sh
+
+# 4. Check. Both must return 200, and the site must work as before.
+curl -sk --resolve app.codadminpro.com:443:127.0.0.1 https://app.codadminpro.com/health
+curl -sk --resolve staging.codadminpro.com:443:127.0.0.1 https://staging.codadminpro.com/health
+```
+
+Step 3 changes nothing for users: the upstream files point at the blue ports. Running it twice is safe. The next staging deploy (from develop) and the next prod deploy (from main) are the first blue-green deploys.
+
+### Roll back to the old behaviour
+
+1. Make sure blue is serving: `cat /var/lib/codadmin/active-slot-prod /var/lib/codadmin/active-slot-staging`. If one says `green`, move it back first (example for prod; staging is the same with the staging names and ports):
+   ```bash
+   cd /root/ecommerce-cod-admin
+   docker-compose -p production -f docker-compose.prod.yml up -d --no-deps backend frontend
+   docker inspect --format '{{.State.Health.Status}}' ecommerce-cod-backend ecommerce-cod-frontend   # wait for healthy
+   sed -i 's/:3002;/:3000;/; s/:8081;/:8080;/' /etc/nginx/conf.d/codadmin-upstream-prod.conf
+   nginx -t && systemctl reload nginx
+   docker rm -f ecommerce-cod-backend-green ecommerce-cod-frontend-green
+   echo blue > /var/lib/codadmin/active-slot-prod
+   ```
+2. `bash scripts/setup-zero-downtime-nginx.sh --revert` puts the original site files back, removes the `codadmin-*.conf` files from `/etc/nginx/conf.d/` and reloads nginx. Deploys then use stop-then-start again.
+3. By hand, without the script: copy the files from `/etc/nginx/backups-zero-downtime/<oldest timestamp>/` back to `/etc/nginx/sites-enabled/`, delete `/etc/nginx/conf.d/codadmin-*.conf`, then `nginx -t && systemctl reload nginx`.
+
+To skip blue-green for one deploy only, set `ZERO_DOWNTIME_DEPLOY=0` in the deploy environment. Only do that while blue is the active slot.
+
+---
+
 ## Manual Rollback
 
 If you need to rollback a deployment:

@@ -34,6 +34,10 @@ cat > "$WORK/repo/scripts/backup-database.sh" <<'FAKE'
 mkdir -p ./backups && echo "fake dump" > "./backups/postgres_backup_fake.sql.gz"
 FAKE
 
+# The deploy scripts source scripts/lib/bluegreen.sh.
+mkdir -p "$WORK/repo/scripts/lib"
+cp "$SCRIPTS_DIR/lib/bluegreen.sh" "$WORK/repo/scripts/lib/"
+
 fail=0
 for s in deploy-staging.sh deploy-github-actions.sh deploy.sh; do
   cp "$SCRIPTS_DIR/$s" "$WORK/repo/scripts/"
