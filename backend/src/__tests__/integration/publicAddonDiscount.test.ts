@@ -86,8 +86,10 @@ describe('add-on discount', () => {
     const res = await place({ formData: buyer(), selectedUpsells: [{ id: addons.sourced, price: 6 }, { id: addons.plain, price: 8 }], totalAmount: 24 }, '10.61.0.2');
     expect(res.status).toBe(201);
     const lines = await prismaBase.orderItem.findMany({ where: { orderId: res.body.orderId, itemType: 'upsell' } });
-    const meta = (id: number) => lines.find((l) => (l.metadata as { upsellId?: unknown } | null)?.upsellId === id)?.metadata as Record<string, unknown>;
-    expect(meta(addons.sourced)).toMatchObject({ upsellSource: 'product', upsellName: 'Sourced headline' });
-    expect(meta(addons.plain)).toMatchObject({ upsellSource: 'manual', upsellName: 'No discount' });
+    // This route saves no upsellId on the line, so find each line by its Headline.
+    const meta = (name: string) => lines.find((l) => (l.metadata as { upsellName?: unknown } | null)?.upsellName === name)?.metadata;
+    expect(meta('Sourced headline')).toMatchObject({ upsellSource: 'product' });
+    expect(meta('No discount')).toMatchObject({ upsellSource: 'manual' });
+    expect(lines.find((l) => (l.metadata as { upsellName?: unknown }).upsellName === 'Sourced headline')?.productId).toBe(sourceProductId);
   });
 });
