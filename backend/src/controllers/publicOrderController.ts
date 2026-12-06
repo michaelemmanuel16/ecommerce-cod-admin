@@ -459,6 +459,7 @@ export const createPublicOrder = async (req: Request, res: Response, next: NextF
         itemType: 'upsell',
         metadata: {
           upsellName: dbUpsell.name,
+          upsellSource: dbUpsell.productId ? 'product' : 'manual',
           upsellDescription: dbUpsell.description,
           originalPrice: dbUpsell.originalPrice ? Money.toApi(dbUpsell.originalPrice) : null,
           discountType: dbUpsell.discountType,

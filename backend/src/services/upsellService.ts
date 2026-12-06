@@ -647,7 +647,7 @@ export class UpsellService {
           unitPrice: a.price,
           totalPrice: a.price,
           itemType: 'upsell',
-          metadata: { upsellName: a.name, upsellId: a.id, items: a.items ?? null, repUpsellAddon: true } as Prisma.InputJsonValue,
+          metadata: { upsellName: a.name, upsellSource: a.productId ? 'product' : 'manual', upsellId: a.id, items: a.items ?? null, repUpsellAddon: true } as Prisma.InputJsonValue,
         },
       });
     }

@@ -18,7 +18,8 @@ jest.setTimeout(120_000);
 let pair: TwoTenants;
 let slug: string;
 let packageId: number;
-let addons: { half: number; fixed: number; plain: number };
+let addons: { half: number; fixed: number; plain: number; sourced: number };
+let sourceProductId: number;
 let capiSpy: jest.SpiedFunction<typeof metaCapiService.fireCapiPurchaseEvent>;
 
 const place = (body: Record<string, unknown>) =>
@@ -34,6 +35,11 @@ beforeAll(async () => {
     data: { name: 'D6 product', sku: `D6-${Date.now()}`, category: 'test', price: 10, stockQuantity: 10, tenantId: pair.a.id } as never,
   });
   await stockUp(pair.a.id, p.id, 10);
+  const src = await prismaBase.product.create({
+    data: { name: 'D6 source product', sku: `D6S-${Date.now()}`, category: 'test', price: 6, stockQuantity: 10, tenantId: pair.a.id } as never,
+  });
+  await stockUp(pair.a.id, src.id, 10);
+  sourceProductId = src.id;
   slug = `d6-${pair.a.slug}`;
   const form = await prismaBase.checkoutForm.create({
     data: { currency: 'GHS', name: slug, slug, productId: p.id, fields: [], styling: {}, regions: { available: ['Greater Accra'] }, tenantId: pair.a.id } as never,
@@ -44,6 +50,7 @@ beforeAll(async () => {
     half: await addon('Half off', { price: 10, originalPrice: 20, discountType: 'percentage', discountValue: 50 }),
     fixed: await addon('Five off', { price: 15, originalPrice: 20, discountType: 'fixed', discountValue: 5 }),
     plain: await addon('No discount', { price: 8 }),
+    sourced: await addon('Sourced headline', { price: 6, productId: sourceProductId }),
   };
 });
 
@@ -72,5 +79,14 @@ describe('add-on discount', () => {
     expect(res.status).toBe(201);
     const order = await prismaBase.order.findUniqueOrThrow({ where: { id: res.body.orderId } });
     expect(Number(order.totalAmount)).toBe(35); // 10 package + 10 + 15
+  });
+
+  it('each add-on order line records where its name comes from: the Source product or Manual entry', async () => {
+    const res = await place({ formData: buyer(), selectedUpsells: [{ id: addons.sourced, price: 6 }, { id: addons.plain, price: 8 }], totalAmount: 24 });
+    expect(res.status).toBe(201);
+    const lines = await prismaBase.orderItem.findMany({ where: { orderId: res.body.orderId, itemType: 'upsell' } });
+    const meta = (id: number) => lines.find((l) => (l.metadata as { upsellId?: unknown } | null)?.upsellId === id)?.metadata as Record<string, unknown>;
+    expect(meta(addons.sourced)).toMatchObject({ upsellSource: 'product', upsellName: 'Sourced headline' });
+    expect(meta(addons.plain)).toMatchObject({ upsellSource: 'manual', upsellName: 'No discount' });
   });
 });
