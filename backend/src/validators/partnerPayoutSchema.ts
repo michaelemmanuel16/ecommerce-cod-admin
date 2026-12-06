@@ -98,17 +98,25 @@ export const partnerPayoutSchema = z.object({
 export type PartnerPayoutInput = z.infer<typeof partnerPayoutSchema>;
 
 /** Input of the manual payout (F-908): money from a partner with no paid-order list. `payoutDate` is a day, default now. */
-export const manualPayoutSchema = z.object({
+const manualPayoutBase = z.object({
   partnerId: z.number().int().positive(),
   amount: money('amount', { min: 'positive' }),
   payoutDate: ymdDay.optional(),
-  reference,
+  /** Optional for a manual payout: empty or missing means the service makes a unique one (it is the idempotency key). */
+  reference: z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? undefined : v), reference.optional()),
+  /** What the payment channel (MoMo, bank) took from the transfer. 0 or more, below `amount`. Booked as a "Bank charges" expense. */
+  transferFee: money('transferFee', { min: 'zero' }).optional(),
   notes: z.string().trim().max(500).optional(),
   /** A receipt photo or PDF from POST /api/upload (a local upload path or our own storage). Any other link is a 400 (stored XSS guard). */
   receiptUrl: z.string().trim().refine(isUploadedFileUrl, 'receiptUrl must be a file uploaded through the receipt upload (JPEG, PNG, WebP, GIF or PDF)').optional(),
 });
+export const manualPayoutSchema = manualPayoutBase.superRefine((value, ctx) => {
+  if (value.transferFee && value.transferFee.gte(value.amount)) {
+    ctx.addIssue({ code: 'custom', path: ['transferFee'], message: 'transferFee must be less than amount' });
+  }
+});
 export type ManualPayoutInput = z.infer<typeof manualPayoutSchema>;
 
 /** Input of the manual payout preview: the same partner and amount, nothing else. */
-export const manualPreviewSchema = manualPayoutSchema.pick({ partnerId: true, amount: true });
+export const manualPreviewSchema = manualPayoutBase.pick({ partnerId: true, amount: true });
 export type ManualPreviewInput = z.infer<typeof manualPreviewSchema>;

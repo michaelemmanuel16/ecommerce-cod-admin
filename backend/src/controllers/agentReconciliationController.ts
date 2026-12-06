@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import agentReconciliationService from '../services/agentReconciliationService';
+import { withSettlementExtras } from '../services/partnerSettlementService';
 import { AppError } from '../middleware/errorHandler';
 import prisma from '../utils/prisma';
 import { readDateBound } from '../utils/kpiRequest';
@@ -96,7 +97,7 @@ export class AgentReconciliationController {
             deposits = [...pending, ...decided].sort((a, b) => +new Date(b.depositDate) - +new Date(a.depositDate));
         }
 
-        res.json(deposits);
+        res.json(await withSettlementExtras(deposits));
     }
 
     /**

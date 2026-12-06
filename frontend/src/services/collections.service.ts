@@ -74,6 +74,8 @@ export interface PartnerDeposit {
   depositMethod: string;
   referenceNumber: string;
   receiptUrl: string | null;
+  /** A manual payout's transfer fee (decimal string); null when there is none. */
+  transferFee?: string | null;
   rejectReason: string | null;
 }
 
