@@ -11,6 +11,7 @@ import { INVITE_TTL_DAYS } from '../utils/inviteToken';
 import { emailProvider } from './messaging/providers/emailProvider';
 import { messageSender } from './messaging/messageSender';
 import { renderBrandedEmail, BrandedEmailInput } from './email/layout';
+import { wrapBuyerEmail } from './email/storeEmail';
 
 // The email adapter owns the provider calls and their config
 export { getDbEmailConfig, clearEmailConfigCache } from './messaging/providers/emailProvider';
@@ -310,7 +311,11 @@ export async function sendWorkflowEmail(
   );
 
   // Footer fallback + RFC 8058 one-click headers for the marketing-class send.
-  const { html: finalHtml, headers } = applyUnsubscribe(html, unsubscribeToken, unsubscribeUrl);
+  const { html: footedHtml, headers } = applyUnsubscribe(html, unsubscribeToken, unsubscribeUrl);
+
+  // A store with no email provider of its own gets the store layout around its content.
+  const framed = await wrapBuyerEmail(footedHtml, { relation: 'ordered' });
+  const finalHtml = framed?.html ?? footedHtml;
 
   const result = await messageSender.send({
     tenantId: getTenantId(),
@@ -318,6 +323,7 @@ export async function sendWorkflowEmail(
     to,
     subject,
     body: finalHtml,
+    text: framed?.text,
     headers,
     sendAs: 'platform',
     templateName,

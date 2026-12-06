@@ -30,6 +30,8 @@ export interface SendMessageInput {
   // Email only
   subject?: string;
   headers?: Record<string, string>;
+  /** Plain-text alternative to the HTML body. */
+  text?: string;
   sendAs?: 'platform' | 'tenant';
   /**
    * Set ONLY by replyToConversation, after its own 24 hour window and opt-out check. Every other send, a retry or a
@@ -144,6 +146,7 @@ async function run(input: SendMessageInput, gate?: SendGate): Promise<SendMessag
       template: input.template,
       subject: input.subject,
       headers: input.headers,
+      text: input.text,
       sendAs: input.sendAs,
     });
   } catch (error: any) {

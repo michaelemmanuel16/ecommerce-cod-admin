@@ -123,3 +123,78 @@ export function renderBrandedEmail(input: BrandedEmailInput): BrandedEmail {
 
   return { html, text };
 }
+
+// ---------- Buyer emails (a store writing to its buyers) ----------
+
+const CODADMIN_URL = 'https://codadminpro.com';
+
+export interface StoreEmailInput {
+  storeName: string;
+  /** Absolute http(s) address of the store logo. Any other value is ignored and the name is shown as text. */
+  logoUrl?: string | null;
+  /** The store's content: already rendered and sanitized HTML. */
+  contentHtml: string;
+  /** Finishes "You got this email because you ...": ordered from, or bought from, the store. */
+  relation: 'ordered' | 'bought';
+  /** Shows the Unsubscribe link in the footer (campaigns). */
+  unsubscribeUrl?: string;
+}
+
+/** Plain-text form of rendered HTML: links keep their address, block ends become line breaks. */
+export function htmlToText(html: string): string {
+  return html
+    .replace(/<(style|script)[\s\S]*?<\/\1>/gi, '')
+    .replace(/<a\s[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi, (_m, href, label) => {
+      const l = String(label).replace(/<[^>]+>/g, '').trim();
+      return !l || l === href ? href : `${l} (${href})`;
+    })
+    .replace(/<\/(p|h[1-6]|tr|div|li)>|<br\s*\/?>|<hr[^>]*>/gi, '\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&')
+    .replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+/** Put a store's buyer email in the shared frame: the store name on top, CodAdmin only as a small "Sent with" line. */
+export function renderStoreEmail(input: StoreEmailInput): BrandedEmail {
+  const { storeName, logoUrl, contentHtml, relation, unsubscribeUrl } = input;
+  const reason = `You got this email because you ${relation === 'ordered' ? 'ordered from' : 'bought from'} ${storeName}.`;
+  const header = logoUrl && /^https?:\/\//i.test(logoUrl)
+    ? `<img src="${escapeHtml(logoUrl)}" alt="${escapeHtml(storeName)}" style="display:block;border:0;max-height:40px;width:auto;">`
+    : escapeHtml(storeName);
+  const unsubscribeHtml = unsubscribeUrl
+    ? `<p style="margin:0 0 10px;"><a href="${escapeHtml(unsubscribeUrl)}" style="color:#535461;">Unsubscribe</a></p>`
+    : '';
+
+  const html = `<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(storeName)}</title></head>
+<body style="margin:0;padding:0;background:#f4f5f9;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f4f5f9;">
+  <tr><td align="center" style="padding:32px 16px;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;">
+      <tr><td style="padding:0 4px 20px;font-size:20px;font-weight:700;color:#14151f;letter-spacing:-.2px;">${header}</td></tr>
+      <tr><td style="background:#ffffff;border:1px solid #e4e6ee;border-radius:14px;padding:36px 36px 32px;font-size:15px;line-height:1.6;color:#272735;">
+        ${contentHtml}
+      </td></tr>
+      <tr><td style="padding:24px 8px 0;text-align:center;font-size:12px;line-height:1.7;color:#737484;">
+        <p style="margin:0 0 ${unsubscribeUrl ? 6 : 10}px;">${escapeHtml(reason)}</p>
+        ${unsubscribeHtml}<p style="margin:0;font-size:11px;color:#9a9bab;">Sent with <a href="${CODADMIN_URL}" style="color:#737484;text-decoration:none;font-weight:600;">CodAdmin</a></p>
+      </td></tr>
+    </table>
+  </td></tr>
+</table>
+</body></html>`;
+
+  const text = [
+    storeName,
+    '',
+    htmlToText(contentHtml),
+    '',
+    '--',
+    reason,
+    ...(unsubscribeUrl ? [`Unsubscribe: ${unsubscribeUrl}`] : []),
+    `Sent with CodAdmin: ${CODADMIN_URL}`,
+  ].join('\n');
+
+  return { html, text };
+}
