@@ -48,6 +48,7 @@ describe('checkAdsTokens', () => {
       data: { status: 'disconnected', statusReason: 'Meta access was removed. Reconnect Meta Ads.' },
     });
     expect(mockNotify).toHaveBeenCalledTimes(1); // one notify to the owner
+    expect(mockNotify.mock.calls[0][0].reason).toBe('Meta access was removed. Reconnect Meta Ads.'); // shown as the Reason row
   });
 
   it('does not alert again while the state stays the same', async () => {

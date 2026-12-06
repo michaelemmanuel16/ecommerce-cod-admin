@@ -44,6 +44,7 @@ async function applyHealth(rows: Row[], next: Health, alert: boolean): Promise<v
       recipients: 'owner',
       title,
       message: `${next.reason} (${names})`,
+      reason: next.reason,
       data: { source: 'meta_ads_token', adAccountIds: changed.map((r) => r.id) },
     });
   } catch (err: any) {

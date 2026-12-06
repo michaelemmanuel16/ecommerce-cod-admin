@@ -181,6 +181,44 @@ describe('external channels', () => {
     expect(content.button?.url).toMatch(/\/connections$/);
   });
 
+  describe('greeting and details box', () => {
+    const at = new Date('2026-12-05T05:00:00Z');
+    it('greets by first name and lists Store, Time and Reason', () => {
+      const { content } = inboxEmailContent({ role: 'admin', firstName: 'Kofi' }, base({ reason: 'Meta access expired' }), { storeName: "Kofi's Store", timeZone: 'UTC', at });
+      expect(content.greeting).toBe('Hi Kofi,');
+      expect(content.details).toEqual([
+        { label: 'Store', value: "Kofi's Store" },
+        { label: 'Time', value: '5 Dec 2026, 05:00 UTC' },
+        { label: 'Reason', value: 'Meta access expired' },
+      ]);
+    });
+    it('uses the tenant time zone for the Time row', () => {
+      const { content } = inboxEmailContent({ role: 'admin', firstName: 'Kofi' }, base(), { at, timeZone: 'Africa/Accra' });
+      expect(content.details).toEqual([{ label: 'Time', value: '5 Dec 2026, 05:00 GMT' }]);
+    });
+    it('leaves out the Reason row when the event has no reason', () => {
+      const { content } = inboxEmailContent({ role: 'admin', firstName: 'Kofi' }, base(), { storeName: 'S', at });
+      expect(content.details?.map((d) => d.label)).toEqual(['Store', 'Time']);
+    });
+    it('leaves out the greeting when there is no first name, and the box when there is nothing to show', () => {
+      const { content } = inboxEmailContent({ role: 'admin', firstName: '  ' }, base());
+      expect(content.greeting).toBeUndefined();
+      expect(content.details).toBeUndefined();
+    });
+    it('notify looks up the store once and sends the greeting, Store and Time rows', async () => {
+      (prismaMock.tenant.findUnique as any).mockResolvedValue({ name: 'Ama Shop' });
+      (prismaMock.user.findMany as any).mockResolvedValue([person(1, 'admin', { firstName: 'Ama' }), person(2, 'admin', { firstName: 'Kwame' })]);
+      (prismaMock.notificationPreference.findMany as any).mockResolvedValue([1, 2].map((userId) => ({ userId, event: 'system_problem', inApp: true, email: true })));
+      await notify(base({ event: 'system_problem', recipients: [1, 2], reason: 'Meta access expired' }));
+      expect(prismaMock.tenant.findUnique).toHaveBeenCalledTimes(1);
+      expect(mockSendEmail).toHaveBeenCalledTimes(2);
+      const c = mockSendEmail.mock.calls.find((x) => x[0] === 'u1@x.test')![2];
+      expect(c.greeting).toBe('Hi Ama,');
+      expect(c.details.map((d: any) => d.label)).toEqual(['Store', 'Time', 'Reason']);
+      expect(c.details[0].value).toBe('Ama Shop');
+    });
+  });
+
   it('leaves out the settings link for a rep, who has no Inbox settings page', () => {
     expect(inboxEmailContent({ role: 'sales_rep' }, base()).content.showSettingsLink).toBe(false);
   });
