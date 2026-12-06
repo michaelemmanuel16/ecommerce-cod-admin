@@ -22,8 +22,9 @@ let addons: { half: number; fixed: number; plain: number; sourced: number };
 let sourceProductId: number;
 let capiSpy: jest.SpiedFunction<typeof metaCapiService.fireCapiPurchaseEvent>;
 
-const place = (body: Record<string, unknown>) =>
-  request(app).post(`/api/public/forms/${slug}/orders`).set('X-Forwarded-For', '10.61.0.1')
+// One IP per test: the public order route is rate-limited per IP.
+const place = (body: Record<string, unknown>, ip = '10.61.0.1') =>
+  request(app).post(`/api/public/forms/${slug}/orders`).set('X-Forwarded-For', ip)
     .send({ totalAmount: 1, selectedPackage: { id: packageId, name: 'One', price: 1, quantity: 1 }, ...body });
 const buyer = () => ({
   name: 'Ama Mensah', phoneNumber: `+23324${String(Date.now()).slice(-7)}`, state: 'Greater Accra', town: 'Osu', landmark: 'Near the Total station',
@@ -82,7 +83,7 @@ describe('add-on discount', () => {
   });
 
   it('each add-on order line records where its name comes from: the Source product or Manual entry', async () => {
-    const res = await place({ formData: buyer(), selectedUpsells: [{ id: addons.sourced, price: 6 }, { id: addons.plain, price: 8 }], totalAmount: 24 });
+    const res = await place({ formData: buyer(), selectedUpsells: [{ id: addons.sourced, price: 6 }, { id: addons.plain, price: 8 }], totalAmount: 24 }, '10.61.0.2');
     expect(res.status).toBe(201);
     const lines = await prismaBase.orderItem.findMany({ where: { orderId: res.body.orderId, itemType: 'upsell' } });
     const meta = (id: number) => lines.find((l) => (l.metadata as { upsellId?: unknown } | null)?.upsellId === id)?.metadata as Record<string, unknown>;
