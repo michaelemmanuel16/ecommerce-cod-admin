@@ -14,17 +14,29 @@ const REVOKED_REASON = 'Meta access was removed. Reconnect Meta Ads.';
 const EXPIRED_REASON = 'Meta access expired. Reconnect Meta Ads.';
 const MISSING_SCOPE_REASON = 'Missing permission: ads_read';
 
+const EMAIL_NOTE = 'It takes about one minute. Your orders and other data are safe.';
+
+/** What the alert email says. The stored reason (Connections page) and the in-app text stay as they are. */
+type EmailCopy = { reason: string; body: (accounts: string, store: string | null) => string };
+
 type Health = { status: 'connected' | 'disconnected'; reason: string | null };
 type Row = { id: number; name: string; status: string; statusReason: string | null };
 
 const formatDate = (d: Date) =>
   d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 
+const forStore = (store: string | null) => (store ? ` for ${store}` : '');
+const lostAccess = (reason: string): EmailCopy => ({
+  reason,
+  body: (accounts, store) =>
+    `CodAdmin lost access to the Meta Ads account ${accounts}${forStore(store)}. Your ad spend and results stop updating until you reconnect.`,
+});
+
 /**
  * Set the health of some rows of the current tenant. Rows already in that state are left alone.
  * A change to Disconnected or to the 7-day warning alerts the owner and admins once (one message for the batch).
  */
-async function applyHealth(rows: Row[], next: Health, alert: boolean): Promise<void> {
+async function applyHealth(rows: Row[], next: Health, alert: boolean, email?: EmailCopy): Promise<void> {
   const changed = rows.filter((r) => r.status !== next.status || r.statusReason !== next.reason);
   if (changed.length === 0) return;
 
@@ -44,6 +56,8 @@ async function applyHealth(rows: Row[], next: Health, alert: boolean): Promise<v
       recipients: 'owner',
       title,
       message: `${next.reason} (${names})`,
+      reason: email?.reason ?? next.reason,
+      ...(email && { emailMessage: (store: string | null) => email.body(names, store), emailNote: EMAIL_NOTE }),
       data: { source: 'meta_ads_token', adAccountIds: changed.map((r) => r.id) },
     });
   } catch (err: any) {
@@ -79,18 +93,27 @@ export async function checkAdsTokens(): Promise<void> {
     const now = Date.now();
     let next: Health = { status: 'connected', reason: null };
     let alert = true;
+    let email: EmailCopy | undefined;
     if (!info.isValid) {
       next = { status: 'disconnected', reason: REVOKED_REASON };
+      email = lostAccess('Meta access was removed');
     } else if (info.expiresAt && info.expiresAt.getTime() <= now) {
       next = { status: 'disconnected', reason: EXPIRED_REASON };
+      email = lostAccess('Meta access expired');
     } else if (!info.scopes.includes('ads_read')) {
       next = { status: 'disconnected', reason: MISSING_SCOPE_REASON };
     } else if (info.type !== 'SYSTEM_USER' && info.expiresAt && info.expiresAt.getTime() - now < WARN_DAYS * DAY_MS) {
       next = { status: 'connected', reason: `Expires on ${formatDate(info.expiresAt)}. Reconnect Meta Ads.` };
+      const date = formatDate(info.expiresAt);
+      email = {
+        reason: `Meta access expires on ${date}`,
+        body: (accounts, store) =>
+          `CodAdmin's access to the Meta Ads account ${accounts}${forStore(store)} ends on ${date}. Reconnect before then, or your ad spend and results stop updating.`,
+      };
     } else {
       alert = false;
     }
-    await applyHealth(group, next, alert);
+    await applyHealth(group, next, alert, email);
   }
 }
 
@@ -106,6 +129,6 @@ export async function metaAdsApiError(adAccountId: number, err: unknown): Promis
     where: { id: adAccountId },
     select: { id: true, name: true, status: true, statusReason: true },
   });
-  if (row) await applyHealth([row], { status: 'disconnected', reason: REVOKED_REASON }, true);
+  if (row) await applyHealth([row], { status: 'disconnected', reason: REVOKED_REASON }, true, lostAccess('Meta access was removed'));
   return true;
 }

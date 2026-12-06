@@ -4,6 +4,7 @@ import { getDbEmailConfig } from './messaging/providers/emailProvider';
 import { arkeselCallbackUrl } from './messaging/providers/arkeselSmsProvider';
 import { endpointChanged, SECRET_MASK } from '../utils/providerCrypto';
 import { resolveSmtpHost } from '../utils/smtpHost';
+import { renderBrandedEmail } from './email/layout';
 
 /** Settings helpers of the Connections page (M9-T27, F-1201 to F-1203). */
 
@@ -68,11 +69,17 @@ export async function sendSmtpTest(callerEmail: string, input: SmtpTestInput) {
     socketTimeout: SMTP_TIMEOUT_MS,
   });
   try {
+    const { html, text } = renderBrandedEmail({
+      title: 'Your SMTP settings work',
+      paragraphs: ['This is a test email from CodAdmin. Your SMTP settings work.'],
+      reason: 'you asked CodAdmin to test your SMTP settings',
+    });
     await transporter.sendMail({
       from: fromEmail,
       to: callerEmail,
-      subject: 'CodAdmin SMTP test',
-      text: 'This is a test email from CodAdmin. Your SMTP settings work.',
+      subject: 'Test email from CodAdmin: your SMTP settings work',
+      html,
+      text,
     });
   } catch (error: any) {
     throw new AppError(error?.message || 'The SMTP server refused the message', 400, 'SMTP_TEST_FAILED');

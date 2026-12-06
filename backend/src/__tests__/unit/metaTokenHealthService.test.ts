@@ -48,6 +48,11 @@ describe('checkAdsTokens', () => {
       data: { status: 'disconnected', statusReason: 'Meta access was removed. Reconnect Meta Ads.' },
     });
     expect(mockNotify).toHaveBeenCalledTimes(1); // one notify to the owner
+    const n = mockNotify.mock.calls[0][0];
+    expect(n.reason).toBe('Meta access was removed'); // short Reason row in the email
+    expect(n.message).toContain('Meta access was removed. Reconnect Meta Ads.'); // in-app text
+    expect(n.emailMessage('Kofi Store')).toBe(`CodAdmin lost access to the Meta Ads account ${row(1).name}, ${row(2).name} for Kofi Store. Your ad spend and results stop updating until you reconnect.`);
+    expect(n.emailNote).toBe('It takes about one minute. Your orders and other data are safe.');
   });
 
   it('does not alert again while the state stays the same', async () => {
@@ -70,6 +75,16 @@ describe('checkAdsTokens', () => {
     expect(mockNotify).toHaveBeenCalled();
   });
 
+  it('an expired token alerts with a short reason and a plain email body', async () => {
+    (prismaMock.metaAdAccount.findMany as any).mockResolvedValue([row(1)]);
+    mockDebug.mockResolvedValue(dbg({ expiresAt: new Date(Date.now() - DAY) }));
+    await runInTenant('tenant-a', () => checkAdsTokens());
+    const n = mockNotify.mock.calls[0][0];
+    expect(n.reason).toBe('Meta access expired');
+    expect(n.message).toBe('Meta access expired. Reconnect Meta Ads. (Acct 1)');
+    expect(n.emailMessage(null)).toBe('CodAdmin lost access to the Meta Ads account Acct 1. Your ad spend and results stop updating until you reconnect.');
+  });
+
   it('a user token expiring within 7 days stays connected with an expiry note and one alert', async () => {
     const expiresAt = new Date(Date.UTC(2030, 11, 12));
     jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] }).setSystemTime(expiresAt.getTime() - 3 * DAY);
@@ -81,6 +96,11 @@ describe('checkAdsTokens', () => {
         status: 'connected', statusReason: 'Expires on 12 Dec 2030. Reconnect Meta Ads.',
       });
       expect(mockNotify).toHaveBeenCalledTimes(1);
+      const n = mockNotify.mock.calls[0][0];
+      expect(n.reason).toBe('Meta access expires on 12 Dec 2030');
+      expect(n.message).toBe('Expires on 12 Dec 2030. Reconnect Meta Ads. (Acct 1)'); // in-app text
+      expect(n.emailMessage('Kofi Store')).toBe("CodAdmin's access to the Meta Ads account Acct 1 for Kofi Store ends on 12 Dec 2030. Reconnect before then, or your ad spend and results stop updating.");
+      expect(n.emailNote).toBe('It takes about one minute. Your orders and other data are safe.');
 
       // same state next day: no second alert
       jest.clearAllMocks();

@@ -74,6 +74,7 @@ export interface OrderItem {
   metadata?: {
     packageName?: string;
     upsellName?: string;
+    upsellSource?: 'product' | 'manual';
     upsellDescription?: string;
     originalPrice?: number;
     discountType?: string;

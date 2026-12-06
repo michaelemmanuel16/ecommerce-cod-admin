@@ -5,7 +5,10 @@ import { runInTenant } from '../../utils/tenantContext';
 import { getSocketInstance } from '../../utils/socketInstance';
 import { emitNotification } from '../../sockets';
 import { HUMAN_USERS_WHERE } from '../systemUserService';
-import { sendEmail } from '../emailService';
+import { sendBrandedEmail } from '../emailService';
+import { BrandedEmailInput } from '../email/layout';
+import { getFrontendUrl } from '../../utils/url';
+import { getStoreTimeZone } from '../kpi/dates';
 import { ChannelSet, getEventDef, isOwnerRole } from './inboxEvents';
 import { getTenantChannels } from './inboxChannels';
 import { pushInboxNew } from './inboxRealtime';
@@ -33,12 +36,18 @@ export interface NotifyInput {
   title: string;
   message: string;
   data?: Record<string, unknown>;
+  /** Why it happened (for example "Meta access expired"): shown as the Reason row in the email. Leave out when there is none. */
+  reason?: string;
+  /** The email's paragraph when it should differ from `message` (which the in-app bell shows). Gets the store name. */
+  emailMessage?: (storeName: string | null) => string;
+  /** Small grey line under the email's button. */
+  emailNote?: string;
   /** Update the person's unread row of this event instead of adding a copy (a daily job). */
   refreshUnread?: boolean;
 }
 
-interface Person { id: number; role: UserRole; email: string; phoneNumber: string | null }
-const PERSON_SELECT = { id: true, role: true, email: true, phoneNumber: true } as const;
+interface Person { id: number; role: UserRole; email: string; phoneNumber: string | null; firstName?: string | null }
+const PERSON_SELECT = { id: true, role: true, email: true, phoneNumber: true, firstName: true } as const;
 
 async function resolveRecipients(recipients: number[] | 'owner', actorId: number | null, ownerFallback = true): Promise<Person[]> {
   const ids = recipients === 'owner' ? [] : [...new Set(recipients)];
@@ -62,13 +71,59 @@ async function resolveRecipients(recipients: number[] | 'owner', actorId: number
   return prisma.user.findMany({ where: { id: { in: ownerIds } }, select: PERSON_SELECT });
 }
 
-const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+/** Events whose email asks the person to do something: subject "Action needed: ...", red tag. */
+const ACTION_EVENTS = new Set(['system_problem', 'queue_wait', 'no_assignee_available', 'overdue_collections', 'late_callback']);
+/** Roles with no Inbox settings page: no "Email settings" link for them. */
+const NO_SETTINGS_ROLES: readonly UserRole[] = ['sales_rep', 'delivery_agent'];
+
+/** "5 Dec 2026, 05:00 GMT" in the given zone. */
+export function formatEmailTime(at: Date, timeZone: string): string {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
+    timeZone, day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZoneName: 'short',
+  }).formatToParts(at).map((p) => [p.type, p.value]));
+  return `${parts.day} ${parts.month} ${parts.year}, ${parts.hour}:${parts.minute} ${parts.timeZoneName}`;
+}
+
+/** What the email says about the store: looked up once per notify, shared by every recipient. */
+interface EmailContext { storeName?: string | null; timeZone?: string; at?: Date }
+
+/** The branded email for one inbox notification. */
+export function inboxEmailContent(person: Pick<Person, 'role'> & { firstName?: string | null }, input: NotifyInput, ctx: EmailContext = {}): { subject: string; content: BrandedEmailInput } {
+  const firstName = person.firstName?.trim();
+  const details = [
+    ctx.storeName ? { label: 'Store', value: ctx.storeName } : null,
+    ctx.at ? { label: 'Time', value: formatEmailTime(ctx.at, ctx.timeZone || 'UTC') } : null,
+    input.reason ? { label: 'Reason', value: input.reason } : null,
+  ].filter((d): d is { label: string; value: string } => d !== null);
+  const action = ACTION_EVENTS.has(input.event);
+  const isConnection = input.event === 'system_problem';
+  return {
+    subject: action ? `Action needed: ${input.title}` : input.title,
+    content: {
+      title: input.title,
+      tag: action ? 'Action needed' : undefined,
+      // No first name on file: the greeting is left out.
+      greeting: firstName ? `Hi ${firstName},` : undefined,
+      paragraphs: [input.emailMessage ? input.emailMessage(ctx.storeName ?? null) : input.message],
+      details: details.length ? details : undefined,
+      // A connection problem opens Connections; everything else opens the Inbox.
+      button: isConnection
+        ? { label: 'Open Connections', url: `${getFrontendUrl()}/connections` }
+        : { label: 'Open in CodAdmin', url: `${getFrontendUrl()}${person.role === 'sales_rep' ? '/rep/inbox' : '/inbox'}` },
+      note: input.emailNote,
+      linkFallback: !action,
+      reason: 'you have email alerts turned on in CodAdmin',
+      showSettingsLink: !NO_SETTINGS_ROLES.includes(person.role),
+    },
+  };
+}
 
 /** Send the external copies. Each failure is logged and never reaches the caller. */
-async function sendExternal(person: Person, channels: ChannelSet, input: NotifyInput, available: Awaited<ReturnType<typeof getTenantChannels>>): Promise<void> {
+async function sendExternal(person: Person, channels: ChannelSet, input: NotifyInput, available: Awaited<ReturnType<typeof getTenantChannels>>, ctx: EmailContext): Promise<void> {
   const jobs: Array<[string, () => Promise<unknown>]> = [];
   if (channels.email && available.email.available && person.email) {
-    jobs.push(['email', () => sendEmail({ to: person.email, subject: input.title, html: `<p>${escapeHtml(input.message)}</p>` })]);
+    const { subject, content } = inboxEmailContent(person, input, ctx);
+    jobs.push(['email', () => sendBrandedEmail(person.email, subject, content)]);
   }
   await Promise.all(jobs.map(async ([channel, send]) => {
     try {
@@ -144,7 +199,16 @@ export async function notify(input: NotifyInput): Promise<Notification[]> {
     if (external.length > 0) {
       try {
         const available = await getTenantChannels();
-        await Promise.all(external.map((p) => sendExternal(p, resolved.get(p.id)!.channels, input, available)));
+        const wantsEmail = external.some((p) => resolved.get(p.id)!.channels.email);
+        // Store name once for every recipient; a failed lookup only drops the Store row.
+        let storeName: string | null = null;
+        if (wantsEmail) {
+          try {
+            storeName = (await prisma.tenant.findUnique({ where: { id: input.tenantId }, select: { name: true } }))?.name ?? null;
+          } catch { /* the Store row is left out */ }
+        }
+        const ctx: EmailContext = { storeName, timeZone: getStoreTimeZone(input.tenantId), at: new Date() };
+        await Promise.all(external.map((p) => sendExternal(p, resolved.get(p.id)!.channels, input, available, ctx)));
       } catch (error) {
         logger.warn('Inbox: external channels failed', { event: input.event, error: error instanceof Error ? error.message : String(error) });
       }

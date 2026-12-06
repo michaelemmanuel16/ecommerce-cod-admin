@@ -75,6 +75,12 @@ describe('email adapter: sender identity', () => {
     expect(id.from).toBe('"COD Admin" <no-reply@codadminpro.com>');
   });
 
+  it('uses the sender name for the From display name instead of the store name, with the same address', async () => {
+    (prismaMock.tenant.findUnique as any).mockResolvedValue({ name: 'Spur Shop' });
+    const id = await resolveSenderIdentity({ provider: 'resend', apiKey: 'k', fromEmail: 'no-reply@codadminpro.com', fromName: 'COD Admin' }, 't1', 'CodAdmin');
+    expect(id.from).toBe('"CodAdmin" <no-reply@codadminpro.com>');
+  });
+
   it('reports a Resend refusal as accepted: false', async () => {
     resendSend.mockResolvedValue({ error: { message: 'domain not verified' } });
     const r = await emailProvider.send({ tenantId: 't1', to: 'a@b.com', subject: 's', body: 'b', sendAs: 'platform' });

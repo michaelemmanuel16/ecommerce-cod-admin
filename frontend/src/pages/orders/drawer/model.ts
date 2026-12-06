@@ -3,6 +3,7 @@ import type { OrderDetail, OrderEditBody, PaymentTagCode } from '../../../servic
 import type { OrderStatus } from '../../../types';
 import { formatPhoneLocal, getStoreZone } from '../../../utils/format';
 import { personName } from '../../../utils/people';
+import { orderLineName } from '../../../utils/orderLineName';
 
 /** Which fields an edit may change, by status group (F-318). The server enforces the same table. */
 type EditGroup = 'full' | 'dispatched' | 'notes';
@@ -97,7 +98,7 @@ export function draftOf(o: OrderDetail): EditDraft {
     total: String(num(o.totalAmount)),
     shipping: num(o.totalAmount) - num(o.subtotal) + num(o.discount),
     totalTouched: false,
-    items: o.items.map((i) => ({ key: `i${i.id}`, productId: i.productId, name: i.metadata?.upsellName ?? i.product?.name ?? 'Unknown product', quantity: String(i.quantity), unitPrice: String(num(i.unitPrice)) })),
+    items: o.items.map((i) => ({ key: `i${i.id}`, productId: i.productId, name: orderLineName(i), quantity: String(i.quantity), unitPrice: String(num(i.unitPrice)) })),
   };
 }
 

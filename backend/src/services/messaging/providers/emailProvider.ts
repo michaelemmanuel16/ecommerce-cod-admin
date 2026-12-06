@@ -162,10 +162,12 @@ export function safeDisplayName(name: string | null | undefined): string {
 /**
  * Who the email is from. Tenant SMTP keeps the tenant's own from address. Every other
  * provider sends with the store name as the display name, and replies go to the store owner.
+ * A `senderName` (CodAdmin's own system emails) replaces the store name; the address stays the same.
  */
 export async function resolveSenderIdentity(
   config: EmailConfig,
   tenantId: string | null,
+  senderName?: string,
 ): Promise<{ from: string; replyTo?: string }> {
   let storeName: string | null = null;
   let ownerEmail: string | null = null;
@@ -183,7 +185,7 @@ export async function resolveSenderIdentity(
       logger.warn('Could not read store name or owner for the email sender', { error: error.message });
     }
   }
-  const displayName = safeDisplayName(storeName) || safeDisplayName(config.fromName) || 'COD Admin';
+  const displayName = safeDisplayName(senderName) || safeDisplayName(storeName) || safeDisplayName(config.fromName) || 'COD Admin';
   const from = `"${displayName}" <${config.fromEmail}>`;
   if (config.provider === 'smtp') return { from };
   return { from, replyTo: ownerEmail ?? undefined };
@@ -244,14 +246,16 @@ export const emailProvider: MessagingProvider = {
     logger.info('Sending email', { sendAs, provider: config.provider, to: maskEmail(input.to), subject: input.subject });
 
     try {
-      const identity = input.from ? { from: input.from, replyTo: undefined } : await resolveSenderIdentity(config, input.tenantId);
+      const identity = input.from ? { from: input.from, replyTo: undefined } : await resolveSenderIdentity(config, input.tenantId, input.senderName);
       const message = {
         to: input.to,
         from: identity.from,
         subject: input.subject ?? '',
         html: input.body ?? '',
         headers: input.headers,
+        ...(input.text ? { text: input.text } : {}),
       };
+      const replyTo = input.replyTo ?? identity.replyTo;
 
       let providerMessageId: string | undefined;
       switch (config.provider) {
@@ -260,7 +264,7 @@ export const emailProvider: MessagingProvider = {
             sgMail.setApiKey(config.apiKey);
             sgApiKey = config.apiKey;
           }
-          const res: any = await sgMail.send({ ...message, ...(identity.replyTo ? { replyTo: identity.replyTo } : {}) });
+          const res: any = await sgMail.send({ ...message, ...(replyTo ? { replyTo } : {}) });
           providerMessageId = res?.[0]?.headers?.['x-message-id'];
           break;
         }
@@ -273,14 +277,14 @@ export const emailProvider: MessagingProvider = {
           // refused send (unverified domain, bad key) read as sent, and the invite said "sent" when nothing went out.
           const res: any = await resendClient.emails.send({
             ...message,
-            ...(identity.replyTo ? { replyTo: identity.replyTo } : {}),
+            ...(replyTo ? { replyTo } : {}),
           });
           if (res?.error) throw new Error(`Resend refused the message: ${res.error.message}`);
           providerMessageId = res?.data?.id;
           break;
         }
         case 'smtp': {
-          const info = await (await getSmtpTransporter(config)).sendMail(message);
+          const info = await (await getSmtpTransporter(config)).sendMail({ ...message, ...(input.replyTo ? { replyTo: input.replyTo } : {}) });
           providerMessageId = info?.messageId;
           break;
         }

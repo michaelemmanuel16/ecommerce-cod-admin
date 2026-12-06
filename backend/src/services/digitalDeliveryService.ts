@@ -5,6 +5,8 @@ import logger from '../utils/logger';
 import { escapeHtml } from '../utils/sanitizer';
 import { getBackendUrl } from '../utils/url';
 import { sendEmail } from './emailService';
+import { htmlToText } from './email/layout';
+import { getStoreIdentity, wrapBuyerEmail } from './email/storeEmail';
 import { whatsappService } from './whatsappService';
 
 export const digitalDeliveryService = {
@@ -214,7 +216,8 @@ export const digitalDeliveryService = {
 };
 
 /**
- * Send a styled email with digital product download link.
+ * Send the email with the digital product download link. A store with no email provider of its own gets it in the
+ * store layout; a store with its own provider gets the same content with no frame.
  */
 async function sendDigitalProductEmail(
   email: string,
@@ -224,29 +227,26 @@ async function sendDigitalProductEmail(
   expiryHours: number,
   maxDownloads: number = 5,
 ): Promise<void> {
+  const store = await getStoreIdentity();
+  const storeName = store.name || 'The team';
+  const content = `<h1 style="margin:0 0 18px;font-size:22px;line-height:1.3;color:#14151f;font-weight:700;">Your download is ready</h1>
+        <p style="margin:0 0 14px;">Hi ${escapeHtml(firstName)},</p>
+        <p style="margin:0 0 24px;">Thank you for buying <b>${escapeHtml(productName)}</b>. Click the button to download it.</p>
+        <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="background:#5266eb;border-radius:10px;">
+          <a href="${escapeHtml(downloadUrl)}" style="display:inline-block;padding:13px 26px;font-size:15px;font-weight:600;color:#ffffff;text-decoration:none;">Download now</a>
+        </td></tr></table>
+        <p style="margin:24px 0 0;font-size:13px;color:#737484;">This link expires in ${expiryHours} hours. You can download the file up to ${maxDownloads} times.</p>
+        <p style="margin:12px 0 0;font-size:13px;color:#737484;">Button not working? Copy this link into your browser:<br><a href="${escapeHtml(downloadUrl)}" style="color:#5266eb;word-break:break-all;">${escapeHtml(downloadUrl)}</a></p>
+        <hr style="border:none;border-top:1px solid #e4e6ee;margin:28px 0 20px;">
+        <p style="margin:0;">Thanks,<br><b>${escapeHtml(storeName)}</b></p>`;
+
+  const framed = await wrapBuyerEmail(content, { relation: 'bought' });
+  const html = framed?.html
+    ?? `<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:20px;font-size:15px;line-height:1.6;color:#272735;">${content}</div>`;
   await sendEmail({
     to: email,
     subject: `Your download is ready: ${productName}`,
-    html: `
-      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
-        <h2 style="color: #1f2937;">Your purchase is complete! 🎉</h2>
-        <p>Hi ${escapeHtml(firstName)},</p>
-        <p>Thank you for purchasing <strong>${escapeHtml(productName)}</strong>. Your download is ready!</p>
-        <div style="text-align: center; margin: 30px 0;">
-          <a href="${downloadUrl}"
-             style="background-color: #2563eb; color: white; padding: 14px 28px; text-decoration: none; border-radius: 8px; font-weight: bold; display: inline-block;">
-            Download Now
-          </a>
-        </div>
-        <p style="color: #6b7280; font-size: 14px;">
-          This link expires in <strong>${expiryHours} hours</strong> and can be used up to ${maxDownloads} times.
-        </p>
-        <hr style="border: none; border-top: 1px solid #e5e7eb; margin: 20px 0;" />
-        <p style="color: #9ca3af; font-size: 12px;">
-          If the button doesn't work, copy and paste this link into your browser:<br/>
-          <a href="${downloadUrl}" style="color: #2563eb;">${downloadUrl}</a>
-        </p>
-      </div>
-    `,
+    html,
+    text: framed?.text ?? htmlToText(content),
   });
 }

@@ -8,6 +8,7 @@ import { personName } from '../../../utils/people';
 import { methodLabel, num, PAYMENT_TONE, telUrl } from './model';
 import { WhatsAppButton } from '../../../components/rep/WhatsAppButton';
 import { shortDate } from '../model';
+import { orderLineName } from '../../../utils/orderLineName';
 
 /** Items block: one row per line, then the total (mockup .oi). */
 export function ItemsView({ order }: { order: OrderDetail }) {
@@ -21,7 +22,7 @@ export function ItemsView({ order }: { order: OrderDetail }) {
         {order.items.map((i) => (
           <div className="oi" key={i.id}>
             <div>
-              <b>{i.metadata?.upsellName ?? i.product?.name ?? 'Unknown product'}</b>
+              <b>{orderLineName(i)}</b>
               <small>{formatCurrency(num(i.unitPrice))} each</small>
             </div>
             <span className="num">× {i.quantity}</span>

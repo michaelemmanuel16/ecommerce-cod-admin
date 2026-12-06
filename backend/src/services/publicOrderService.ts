@@ -233,6 +233,7 @@ export class PublicOrderService {
                 itemType: 'upsell',
                 metadata: {
                   upsellName: upsell.name,
+                  upsellSource: upsell.productId ? 'product' : 'manual',
                   upsellId: upsell.id,
                   items: upsell.items
                 }

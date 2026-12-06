@@ -32,6 +32,14 @@ export const registrationLimiter = rateLimit({
   ...commonSettings
 });
 
+// Landing-page contact form: 5 messages an hour per IP in production, relaxed in dev and test.
+export const contactLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000, // 1 hour
+  max: isDevelopment ? 1000 : 5,
+  message: { message: 'Too many messages from this address. Please try again later.' },
+  ...commonSettings
+});
+
 // Change password: 5 failed tries per 15 minutes for each signed-in user (F-1223).
 // Not relaxed in dev or test, and a successful change does not use up the budget.
 export const changePasswordLimiter = rateLimit({

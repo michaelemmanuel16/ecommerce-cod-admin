@@ -3,14 +3,14 @@ import { prismaMock } from '../mocks/prisma.mock';
 import { CHANNELS, EVENT_GROUPS, INBOX_EVENTS, INBOX_EVENT_NAMES, eventDefaultFor, getEventDef } from '../../services/inbox/inboxEvents';
 
 const mockSendEmail = jest.fn<(...a: any[]) => Promise<any>>();
-jest.mock('../../services/emailService', () => ({ sendEmail: (...a: any[]) => mockSendEmail(...a), getDbEmailConfig: jest.fn() }));
+jest.mock('../../services/emailService', () => ({ sendBrandedEmail: (...a: any[]) => mockSendEmail(...a), getDbEmailConfig: jest.fn() }));
 jest.mock('../../sockets', () => ({ emitNotification: jest.fn() }));
 jest.mock('../../utils/socketInstance', () => ({ getSocketInstance: () => null }));
 const mockChannels = jest.fn<() => Promise<any>>();
 jest.mock('../../services/inbox/inboxChannels', () => ({ getTenantChannels: () => mockChannels() }));
 jest.mock('../../utils/logger', () => ({ __esModule: true, default: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() } }));
 
-import { notify } from '../../services/inbox/inboxService';
+import { notify, inboxEmailContent } from '../../services/inbox/inboxService';
 import { getMyPreferences, savePreferences, saveRoleDefaults } from '../../services/inbox/inboxPreferences';
 import { runInTenant } from '../../utils/tenantContext';
 import logger from '../../utils/logger';
@@ -171,7 +171,61 @@ describe('external channels', () => {
   it('sends email when the person chose it', async () => {
     prefs({ inApp: true, email: true });
     await notify(base());
-    expect(mockSendEmail).toHaveBeenCalledWith(expect.objectContaining({ to: 'u1@x.test', subject: 'Hello' }));
+    expect(mockSendEmail).toHaveBeenCalledWith('u1@x.test', 'Hello', expect.objectContaining({ title: 'Hello', paragraphs: ['World'], tag: undefined }));
+  });
+
+  it('marks a connection problem as "Action needed" and links to Connections', () => {
+    const { subject, content } = inboxEmailContent({ role: 'admin' }, base({ event: 'system_problem', title: 'Meta Ads disconnected', message: 'Token expired' }));
+    expect(subject).toBe('Action needed: Meta Ads disconnected');
+    expect(content.tag).toBe('Action needed');
+    expect(content.button?.url).toMatch(/\/connections$/);
+  });
+
+  describe('greeting and details box', () => {
+    const at = new Date('2026-12-05T05:00:00Z');
+    it('greets by first name and lists Store, Time and Reason', () => {
+      const { content } = inboxEmailContent({ role: 'admin', firstName: 'Kofi' }, base({ reason: 'Meta access expired' }), { storeName: "Kofi's Store", timeZone: 'UTC', at });
+      expect(content.greeting).toBe('Hi Kofi,');
+      expect(content.details).toEqual([
+        { label: 'Store', value: "Kofi's Store" },
+        { label: 'Time', value: '5 Dec 2026, 05:00 UTC' },
+        { label: 'Reason', value: 'Meta access expired' },
+      ]);
+    });
+    it('uses the tenant time zone for the Time row', () => {
+      const { content } = inboxEmailContent({ role: 'admin', firstName: 'Kofi' }, base(), { at, timeZone: 'Africa/Accra' });
+      expect(content.details).toEqual([{ label: 'Time', value: '5 Dec 2026, 05:00 GMT' }]);
+    });
+    it('uses emailMessage and emailNote in the email only', () => {
+      const { content } = inboxEmailContent({ role: 'admin' }, base({ message: 'in-app text', emailMessage: (s: string | null) => `email text for ${s}`, emailNote: 'a note' }), { storeName: 'S' });
+      expect(content.paragraphs).toEqual(['email text for S']);
+      expect(content.note).toBe('a note');
+    });
+    it('leaves out the Reason row when the event has no reason', () => {
+      const { content } = inboxEmailContent({ role: 'admin', firstName: 'Kofi' }, base(), { storeName: 'S', at });
+      expect(content.details?.map((d) => d.label)).toEqual(['Store', 'Time']);
+    });
+    it('leaves out the greeting when there is no first name, and the box when there is nothing to show', () => {
+      const { content } = inboxEmailContent({ role: 'admin', firstName: '  ' }, base());
+      expect(content.greeting).toBeUndefined();
+      expect(content.details).toBeUndefined();
+    });
+    it('notify looks up the store once and sends the greeting, Store and Time rows', async () => {
+      (prismaMock.tenant.findUnique as any).mockResolvedValue({ name: 'Ama Shop' });
+      (prismaMock.user.findMany as any).mockResolvedValue([person(1, 'admin', { firstName: 'Ama' }), person(2, 'admin', { firstName: 'Kwame' })]);
+      (prismaMock.notificationPreference.findMany as any).mockResolvedValue([1, 2].map((userId) => ({ userId, event: 'system_problem', inApp: true, email: true })));
+      await notify(base({ event: 'system_problem', recipients: [1, 2], reason: 'Meta access expired' }));
+      expect(prismaMock.tenant.findUnique).toHaveBeenCalledTimes(1);
+      expect(mockSendEmail).toHaveBeenCalledTimes(2);
+      const c = mockSendEmail.mock.calls.find((x) => x[0] === 'u1@x.test')![2];
+      expect(c.greeting).toBe('Hi Ama,');
+      expect(c.details.map((d: any) => d.label)).toEqual(['Store', 'Time', 'Reason']);
+      expect(c.details[0].value).toBe('Ama Shop');
+    });
+  });
+
+  it('leaves out the settings link for a rep, who has no Inbox settings page', () => {
+    expect(inboxEmailContent({ role: 'sales_rep' }, base()).content.showSettingsLink).toBe(false);
   });
 
   it('sends nothing external by default', async () => {
