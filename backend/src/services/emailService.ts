@@ -313,8 +313,14 @@ export async function sendWorkflowEmail(
   // Footer fallback + RFC 8058 one-click headers for the marketing-class send.
   const { html: footedHtml, headers } = applyUnsubscribe(html, unsubscribeToken, unsubscribeUrl);
 
-  // A store with no email provider of its own gets the store layout around its content.
-  const framed = await wrapBuyerEmail(footedHtml, { relation: 'ordered' });
+  // A store with no email provider of its own gets the store layout around its content. The layout
+  // footer carries the Unsubscribe link (unless the store already placed it in its text), so the
+  // footer from applyUnsubscribe is not added too.
+  const hasOwnLink = !!unsubscribeToken && html.includes(unsubscribeToken);
+  const framed = await wrapBuyerEmail(html, {
+    relation: 'ordered',
+    unsubscribeUrl: unsubscribeUrl && !hasOwnLink ? unsubscribeUrl : undefined,
+  });
   const finalHtml = framed?.html ?? footedHtml;
 
   const result = await messageSender.send({

@@ -55,6 +55,9 @@ describe('workflow email frame', () => {
     expect(arg.body).toContain('You got this email because you ordered from Spur Shop.');
     expect(arg.body).toContain('<p>Order in</p>');
     expect(arg.text).toContain('Sent with CodAdmin');
+    expect(arg.body.match(/Unsubscribe/g)).toHaveLength(1);
+    expect(arg.body).not.toContain('<!--footer-->');
+    expect(arg.text).toContain('Unsubscribe: https://api.test/unsubscribe/tok');
     expect(arg.sendAs).toBe('platform');
   });
 
