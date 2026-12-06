@@ -60,6 +60,21 @@ describe('GET /api/auth/me', () => {
     expect((await get('stock')).body.homeRoute).toBe('/inventory');
   });
 
+  it('platform admin (no tenant) gets 200, not a no-tenant error', async () => {
+    const u = await prismaBase.user.create({
+      data: { email: `nav-platform-${SUFFIX}@codadmin.test`, password: 'x', firstName: 'Platform', lastName: 'Nav', role: 'super_admin', tenantId: null, isPlatformAdmin: true },
+    });
+    try {
+      const token = generateAccessToken({ id: u.id, email: u.email, role: 'super_admin', tenantId: null as any });
+      const res = await request(app).get('/api/auth/me').set(bearer(token));
+      expect(res.status).toBe(200);
+      expect(res.body.user).toMatchObject({ role: 'super_admin' });
+      expect(res.body.permissions).toBeDefined();
+    } finally {
+      await prismaBase.user.delete({ where: { id: u.id } });
+    }
+  });
+
   it('keeps the old fields and adds permissions, menu and roles', async () => {
     const res = await request(app).get('/api/auth/me').set(bearer(tokens.finance));
     expect(res.status).toBe(200);
