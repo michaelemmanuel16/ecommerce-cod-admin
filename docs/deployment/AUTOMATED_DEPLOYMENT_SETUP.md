@@ -327,7 +327,7 @@ The edge is the HOST nginx (`/etc/nginx/sites-enabled/`), not the `ecommerce-cod
 
 The deploy waits if the clock is within 3 minutes before or 2 minutes after 01:00, 02:00 or 03:00 server time. Those node-cron jobs would run twice if two backends overlapped. Old and new backends serve together for about a minute, so a migration must work with the old code (add columns, do not drop or rename in the same deploy).
 
-Any 502, 503 or 504 that still happens shows `deploy/nginx/updating.html` to page loads (the browser sends `Accept: text/html`). Requests under `/api`, `/socket.io`, `/mcp`, `/form` and `/health`, and asset requests, get a small JSON 503 instead. Each deploy copies the page to `/etc/nginx/codadmin/updating.html`.
+Any 502, 503 or 504 that still happens shows `deploy/nginx/updating.html` to page loads (the browser sends `Accept: text/html`). Checkout pages under `/form` get the page too, so a buyer sees it and the page reloads. Requests under `/api`, `/socket.io`, `/mcp` and `/health`, and asset requests, get a small JSON 503 instead. Each deploy copies the page to `/etc/nginx/codadmin/updating.html`.
 
 Until the one-time setup below is done, deploys keep the old stop-then-start behaviour. The deploy scripts detect the setup by itself.
 

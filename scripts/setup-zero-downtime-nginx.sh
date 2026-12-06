@@ -83,7 +83,7 @@ cat > "$WORK/snippet.txt" <<'SNIP'
     # BEGIN codadmin-zero-downtime (managed by scripts/setup-zero-downtime-nginx.sh)
     proxy_next_upstream error timeout http_502;
     # While the backend or frontend restarts: HTML page requests get the "updating" page,
-    # everything else (api, socket.io, mcp, form, health, assets) gets a small JSON 503.
+    # everything else (api, socket.io, mcp, health, assets) gets a small JSON 503.
     error_page 502 503 504 =503 /codadmin-updating;
     location = /codadmin-updating {
         internal;
@@ -171,10 +171,10 @@ done
 if cat "$WORK"/new/* 2>/dev/null | grep -q "codadmin_updating_html"; then
     cat > "$WORK/conf/codadmin-updating.conf" <<'MAP'
 # Managed by scripts/setup-zero-downtime-nginx.sh
-# 1 = the request is a page load (Accept has text/html) and not under /api, /socket.io, /mcp, /form or /health.
+# 1 = the request is a page load (Accept has text/html) and not under /api, /socket.io, /mcp or /health. Checkout pages (/form) get the page too.
 map "$request_uri|$http_accept" $codadmin_updating_html {
     default 0;
-    "~^/(api|socket\.io|mcp|form|health)([/?]|\|)" 0;
+    "~^/(api|socket\.io|mcp|health)([/?]|\|)" 0;
     "~\|.*text/html" 1;
 }
 MAP
