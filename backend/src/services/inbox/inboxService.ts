@@ -38,6 +38,10 @@ export interface NotifyInput {
   data?: Record<string, unknown>;
   /** Why it happened (for example "Meta access expired"): shown as the Reason row in the email. Leave out when there is none. */
   reason?: string;
+  /** The email's paragraph when it should differ from `message` (which the in-app bell shows). Gets the store name. */
+  emailMessage?: (storeName: string | null) => string;
+  /** Small grey line under the email's button. */
+  emailNote?: string;
   /** Update the person's unread row of this event instead of adding a copy (a daily job). */
   refreshUnread?: boolean;
 }
@@ -100,12 +104,13 @@ export function inboxEmailContent(person: Pick<Person, 'role'> & { firstName?: s
       tag: action ? 'Action needed' : undefined,
       // No first name on file: the greeting is left out.
       greeting: firstName ? `Hi ${firstName},` : undefined,
-      paragraphs: [input.message],
+      paragraphs: [input.emailMessage ? input.emailMessage(ctx.storeName ?? null) : input.message],
       details: details.length ? details : undefined,
       // A connection problem opens Connections; everything else opens the Inbox.
       button: isConnection
         ? { label: 'Open Connections', url: `${getFrontendUrl()}/connections` }
         : { label: 'Open in CodAdmin', url: `${getFrontendUrl()}${person.role === 'sales_rep' ? '/rep/inbox' : '/inbox'}` },
+      note: input.emailNote,
       linkFallback: !action,
       reason: 'you have email alerts turned on in CodAdmin',
       showSettingsLink: !NO_SETTINGS_ROLES.includes(person.role),

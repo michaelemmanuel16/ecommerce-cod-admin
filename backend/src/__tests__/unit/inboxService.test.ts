@@ -196,6 +196,11 @@ describe('external channels', () => {
       const { content } = inboxEmailContent({ role: 'admin', firstName: 'Kofi' }, base(), { at, timeZone: 'Africa/Accra' });
       expect(content.details).toEqual([{ label: 'Time', value: '5 Dec 2026, 05:00 GMT' }]);
     });
+    it('uses emailMessage and emailNote in the email only', () => {
+      const { content } = inboxEmailContent({ role: 'admin' }, base({ message: 'in-app text', emailMessage: (s: string | null) => `email text for ${s}`, emailNote: 'a note' }), { storeName: 'S' });
+      expect(content.paragraphs).toEqual(['email text for S']);
+      expect(content.note).toBe('a note');
+    });
     it('leaves out the Reason row when the event has no reason', () => {
       const { content } = inboxEmailContent({ role: 'admin', firstName: 'Kofi' }, base(), { storeName: 'S', at });
       expect(content.details?.map((d) => d.label)).toEqual(['Store', 'Time']);
