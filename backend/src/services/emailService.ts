@@ -1,7 +1,6 @@
 import { maskEmail } from '../utils/mask';
 import { MessageChannel, MessageStatus } from '@prisma/client';
 import prisma from '../utils/prisma';
-import { escapeHtml } from '../utils/sanitizer';
 import logger from '../utils/logger';
 import { getTenantId } from '../utils/tenantContext';
 import { renderEmailTemplate } from './emailTemplateService';
@@ -11,6 +10,8 @@ import { getCurrency } from '../utils/currency';
 import { INVITE_TTL_DAYS } from '../utils/inviteToken';
 import { emailProvider } from './messaging/providers/emailProvider';
 import { messageSender } from './messaging/messageSender';
+import { renderBrandedEmail, BrandedEmailInput } from './email/layout';
+import { wrapBuyerEmail } from './email/storeEmail';
 
 // The email adapter owns the provider calls and their config
 export { getDbEmailConfig, clearEmailConfigCache } from './messaging/providers/emailProvider';
@@ -28,6 +29,8 @@ interface SendEmailOptions {
   text?: string;
   /** Reply-To header (the contact form sets the visitor's address). */
   replyTo?: string;
+  /** From display name instead of the store name. */
+  senderName?: string;
 }
 
 /**
@@ -53,6 +56,7 @@ export async function sendEmail(options: SendEmailOptions, meta: SendEmailMeta =
     from: options.from,
     headers: options.headers,
     replyTo: options.replyTo,
+    senderName: options.senderName,
     text: options.text,
     sendAs: meta.as ?? 'tenant',
   });
@@ -61,21 +65,32 @@ export async function sendEmail(options: SendEmailOptions, meta: SendEmailMeta =
 
 // ---------- Pre-built email functions ----------
 
+/** The From name of every CodAdmin system email. The address is the one the email already used. */
+export const SYSTEM_SENDER_NAME = 'CodAdmin';
+
+/** Send one CodAdmin system email in the shared branded layout (HTML and plain text). */
+export async function sendBrandedEmail(
+  to: string,
+  subject: string,
+  content: BrandedEmailInput,
+  extra: Pick<SendEmailOptions, 'replyTo'> = {},
+): Promise<void> {
+  const { html, text } = renderBrandedEmail(content);
+  await sendEmail({ to, subject, html, text, senderName: SYSTEM_SENDER_NAME, ...extra });
+}
+
 export async function sendPasswordResetEmail(
   email: string,
   firstName: string,
   resetUrl: string
 ): Promise<void> {
-  await sendEmail({
-    to: email,
-    subject: 'Reset your password - COD Admin',
-    html: `
-      <p>Hi ${escapeHtml(firstName)},</p>
-      <p>We received a request to reset your password. Click the link below to set a new password:</p>
-      <p><a href="${resetUrl}">Reset your password</a></p>
-      <p>This link will expire in 15 minutes.</p>
-      <p>If you didn't request a password reset, you can safely ignore this email.</p>
-    `,
+  await sendBrandedEmail(email, 'Reset your CodAdmin password', {
+    title: 'Reset your password',
+    greeting: `Hi ${firstName},`,
+    paragraphs: ['We received a request to reset your password. Click the button to set a new one.'],
+    button: { label: 'Reset your password', url: resetUrl },
+    note: "This link expires in 15 minutes. If you didn't request a password reset, you can safely ignore this email.",
+    reason: 'someone asked to reset the password of your CodAdmin account',
   });
 }
 
@@ -85,15 +100,23 @@ export async function sendInviteEmail(
   inviterName: string,
   inviteUrl: string
 ): Promise<void> {
-  await sendEmail({
-    to: email,
-    subject: 'You are invited to join the team - COD Admin',
-    html: `
-      <p>Hi ${escapeHtml(firstName)},</p>
-      <p>${escapeHtml(inviterName)} invited you to join their team. Click the link below to choose your password:</p>
-      <p><a href="${inviteUrl}">Accept the invite</a></p>
-      <p>This link works once and expires in ${INVITE_TTL_DAYS} days.</p>
-    `,
+  let storeName = '';
+  const tenantId = getTenantId();
+  if (tenantId) {
+    try {
+      storeName = (await prisma.tenant.findUnique({ where: { id: tenantId }, select: { name: true } }))?.name?.trim() ?? '';
+    } catch (error: any) {
+      logger.warn('Could not read the store name for the invite email', { error: error.message });
+    }
+  }
+  const team = storeName || 'their team';
+  await sendBrandedEmail(email, `${inviterName} invited you to ${team} on CodAdmin`, {
+    title: storeName ? `You are invited to join ${storeName}` : 'You are invited to join the team',
+    greeting: `Hi ${firstName},`,
+    paragraphs: [`${inviterName} invited you to join ${storeName ? `the team at **${storeName}**` : 'their team'} on CodAdmin. Click the button to choose your password and sign in.`],
+    button: { label: 'Accept the invite', url: inviteUrl },
+    note: `This link works once and expires in ${INVITE_TTL_DAYS} days. If you did not expect this invite, you can ignore this email.`,
+    reason: `${inviterName} invited you to a team on CodAdmin`,
   });
 }
 
@@ -109,27 +132,23 @@ export interface ContactMessage {
 export async function sendContactEmail(contact: ContactMessage): Promise<void> {
   const store = contact.store?.trim() || '(not given)';
   const subject = `Contact: ${contact.topic} - ${contact.name}`.replace(/[\r\n]+/g, ' ').trim();
-  await sendEmail({
-    to: process.env.CONTACT_TO_EMAIL || 'support@codadminpro.com',
-    replyTo: contact.email,
+  await sendBrandedEmail(
+    process.env.CONTACT_TO_EMAIL || 'support@codadminpro.com',
     subject,
-    html: `
-      <p><strong>Name:</strong> ${escapeHtml(contact.name)}</p>
-      <p><strong>Email:</strong> ${escapeHtml(contact.email)}</p>
-      <p><strong>Store:</strong> ${escapeHtml(store)}</p>
-      <p><strong>Topic:</strong> ${escapeHtml(contact.topic)}</p>
-      <p><strong>Message:</strong></p>
-      <p>${escapeHtml(contact.message).replace(/\r?\n/g, '<br>')}</p>
-    `,
-    text: [
-      `Name: ${contact.name}`,
-      `Email: ${contact.email}`,
-      `Store: ${store}`,
-      `Topic: ${contact.topic}`,
-      '',
-      contact.message,
-    ].join('\n'),
-  });
+    {
+      title: 'New message from the contact form',
+      // One paragraph per line of the visitor's message; the layout escapes it.
+      paragraphs: contact.message.split(/\r?\n/).filter((l) => l.trim() !== ''),
+      details: [
+        { label: 'Name', value: contact.name },
+        { label: 'Email', value: contact.email },
+        { label: 'Store', value: store },
+        { label: 'Topic', value: contact.topic },
+      ],
+      reason: 'someone sent a message through the contact form on codadminpro.com',
+    },
+    { replyTo: contact.email },
+  );
 }
 
 export async function sendEmailChangedNotice(
@@ -137,28 +156,21 @@ export async function sendEmailChangedNotice(
   firstName: string,
   newEmail: string
 ): Promise<void> {
-  await sendEmail({
-    to: oldEmail,
-    subject: 'Your sign-in email was changed - COD Admin',
-    html: `
-      <p>Hi ${escapeHtml(firstName)},</p>
-      <p>The sign-in email on your account was changed to ${escapeHtml(newEmail)}.</p>
-      <p>If you did not do this, contact your account owner at once.</p>
-    `,
+  await sendBrandedEmail(oldEmail, 'Action needed: Your CodAdmin sign-in email was changed', {
+    title: 'Your sign-in email was changed',
+    tag: 'Action needed',
+    greeting: `Hi ${firstName},`,
+    paragraphs: [`The sign-in email on your account was changed to **${newEmail}**.`, 'If you did not do this, contact your account owner at once.'],
+    reason: 'the sign-in email of your CodAdmin account was changed',
   });
 }
 
-export async function sendTestEmail(toEmail: string, fromName?: string): Promise<void> {
-  await sendEmail({
-    to: toEmail,
-    subject: `Test Email from ${fromName || 'COD Admin'}`,
-    html: `
-      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-        <h2 style="color: #1f2937;">Email Configuration Test</h2>
-        <p>This is a test email to verify your email integration is working correctly.</p>
-        <p style="color: #6b7280; font-size: 14px;">Sent at: ${new Date().toLocaleString()}</p>
-      </div>
-    `,
+export async function sendTestEmail(toEmail: string): Promise<void> {
+  await sendBrandedEmail(toEmail, 'Test email from CodAdmin', {
+    title: 'Your email setup works',
+    paragraphs: ['This is a test email. If you can read it, your email integration is working.'],
+    details: [{ label: 'Sent', value: new Date().toUTCString() }],
+    reason: 'you asked CodAdmin to send a test email',
   });
 }
 
@@ -299,7 +311,17 @@ export async function sendWorkflowEmail(
   );
 
   // Footer fallback + RFC 8058 one-click headers for the marketing-class send.
-  const { html: finalHtml, headers } = applyUnsubscribe(html, unsubscribeToken, unsubscribeUrl);
+  const { html: footedHtml, headers } = applyUnsubscribe(html, unsubscribeToken, unsubscribeUrl);
+
+  // A store with no email provider of its own gets the store layout around its content. The layout
+  // footer carries the Unsubscribe link (unless the store already placed it in its text), so the
+  // footer from applyUnsubscribe is not added too.
+  const hasOwnLink = !!unsubscribeToken && html.includes(unsubscribeToken);
+  const framed = await wrapBuyerEmail(html, {
+    relation: 'ordered',
+    unsubscribeUrl: unsubscribeUrl && !hasOwnLink ? unsubscribeUrl : undefined,
+  });
+  const finalHtml = framed?.html ?? footedHtml;
 
   const result = await messageSender.send({
     tenantId: getTenantId(),
@@ -307,6 +329,7 @@ export async function sendWorkflowEmail(
     to,
     subject,
     body: finalHtml,
+    text: framed?.text,
     headers,
     sendAs: 'platform',
     templateName,

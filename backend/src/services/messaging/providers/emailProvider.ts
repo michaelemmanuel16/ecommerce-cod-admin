@@ -162,10 +162,12 @@ export function safeDisplayName(name: string | null | undefined): string {
 /**
  * Who the email is from. Tenant SMTP keeps the tenant's own from address. Every other
  * provider sends with the store name as the display name, and replies go to the store owner.
+ * A `senderName` (CodAdmin's own system emails) replaces the store name; the address stays the same.
  */
 export async function resolveSenderIdentity(
   config: EmailConfig,
   tenantId: string | null,
+  senderName?: string,
 ): Promise<{ from: string; replyTo?: string }> {
   let storeName: string | null = null;
   let ownerEmail: string | null = null;
@@ -183,7 +185,7 @@ export async function resolveSenderIdentity(
       logger.warn('Could not read store name or owner for the email sender', { error: error.message });
     }
   }
-  const displayName = safeDisplayName(storeName) || safeDisplayName(config.fromName) || 'COD Admin';
+  const displayName = safeDisplayName(senderName) || safeDisplayName(storeName) || safeDisplayName(config.fromName) || 'COD Admin';
   const from = `"${displayName}" <${config.fromEmail}>`;
   if (config.provider === 'smtp') return { from };
   return { from, replyTo: ownerEmail ?? undefined };
@@ -244,7 +246,7 @@ export const emailProvider: MessagingProvider = {
     logger.info('Sending email', { sendAs, provider: config.provider, to: maskEmail(input.to), subject: input.subject });
 
     try {
-      const identity = input.from ? { from: input.from, replyTo: undefined } : await resolveSenderIdentity(config, input.tenantId);
+      const identity = input.from ? { from: input.from, replyTo: undefined } : await resolveSenderIdentity(config, input.tenantId, input.senderName);
       const message = {
         to: input.to,
         from: identity.from,

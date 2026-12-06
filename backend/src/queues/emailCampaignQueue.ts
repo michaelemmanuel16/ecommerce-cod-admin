@@ -10,6 +10,7 @@ import {
   buildUnsubscribeUrl,
   applyUnsubscribe,
 } from '../services/unsubscribeService';
+import { wrapBuyerEmail } from '../services/email/storeEmail';
 
 // A synthesized Paystack placeholder (`<phone>@codadminpro.com`) is never a real
 // inbox; getRecipients already excludes it, but the worker re-checks so a stale
@@ -144,11 +145,15 @@ export async function processCampaignRecipient(
         unsubscribe_url: unsubscribeUrl,
       },
     );
-    const { html: finalHtml, headers } = applyUnsubscribe(
-      rendered.html,
-      unsubscribeToken,
-      unsubscribeUrl,
-    );
+    const unsub = applyUnsubscribe(rendered.html, unsubscribeToken, unsubscribeUrl);
+    const headers = unsub.headers;
+    // A store with no email provider of its own gets the store layout; its footer carries the Unsubscribe link
+    // (unless the store already placed the link in its text), so the footer from applyUnsubscribe is not added too.
+    const framed = await wrapBuyerEmail(rendered.html, {
+      relation: 'bought',
+      unsubscribeUrl: rendered.html.includes(unsubscribeToken) ? undefined : unsubscribeUrl,
+    });
+    const finalHtml = framed?.html ?? unsub.html;
 
     const log = existing
       ? await prisma.messageLog.update({
@@ -169,7 +174,7 @@ export async function processCampaignRecipient(
       });
 
     try {
-      await sendEmail({ to: to as string, subject: rendered.subject, html: finalHtml, headers }, { as: 'tenant' });
+      await sendEmail({ to: to as string, subject: rendered.subject, html: finalHtml, text: framed?.text, headers }, { as: 'tenant' });
       await prisma.messageLog.update({
         where: { id: log.id },
         data: { status: MessageStatus.sent, sentAt: new Date() },
