@@ -29,7 +29,7 @@ export interface OrderListRow {
     id: number;
     quantity: number;
     itemType?: string | null;
-    metadata?: { upsellName?: string } | null;
+    metadata?: { upsellName?: string; upsellSource?: 'product' | 'manual' } | null;
     product: { id: number; name: string; sku?: string | null } | null;
   }>;
   flags?: Array<{ code: string; label: string }>;
@@ -181,7 +181,7 @@ export interface OrderDetail {
     unitPrice: string | number;
     totalPrice: string | number;
     itemType?: string | null;
-    metadata?: { upsellName?: string } | null;
+    metadata?: { upsellName?: string; upsellSource?: 'product' | 'manual' } | null;
     product: { id: number; name: string } | null;
   }>;
   assignees: {

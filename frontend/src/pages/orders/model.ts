@@ -4,6 +4,7 @@ import type { OrderCounts, OrderListRow } from '../../services/orders.service';
 import { ORDER_STATUS_LABELS } from '../../utils/orderStatus';
 import { personName } from '../../utils/people';
 import { getStoreZone } from '../../utils/format';
+import { orderLineName } from '../../utils/orderLineName';
 
 /** Tab ids are the URL values of `?status=`: a status, `payment_issues` (two statuses) or `all`. */
 export type StatusTabId = 'all' | OrderStatus | 'payment_issues' | 'unpaid_by_agent';
@@ -83,7 +84,7 @@ export const customerName = (row: OrderListRow): string => personName(row.custom
 export function productSummary(row: OrderListRow): string {
   const [first, ...rest] = row.orderItems;
   if (!first) return '—';
-  const name = first.metadata?.upsellName ?? first.product?.name ?? 'Unknown product';
+  const name = orderLineName(first);
   return `${name} × ${first.quantity}${rest.length ? ` + ${rest.length} more` : ''}`;
 }
 

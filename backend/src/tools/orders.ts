@@ -5,6 +5,7 @@ import { AppError } from '../middleware/errorHandler';
 import { clearCache } from '../middleware/cache';
 import { resolveTenantId } from '../utils/tenantContext';
 import * as Money from '../utils/money';
+import { orderLineName } from '../utils/orderLineName';
 import orderService from '../services/orderService';
 import { deliveredRevenue } from '../services/kpi/revenue';
 import { rates } from '../services/kpi/rates';
@@ -59,9 +60,9 @@ registerToolDef(defineTool({
         customerPhone: o.customer?.phoneNumber,
         customerAltPhone: o.customer?.alternatePhone ?? null,
         agent: o.deliveryAgent ? `${o.deliveryAgent.firstName} ${o.deliveryAgent.lastName}` : null,
-        // Upsell rows point productId at the parent product; the real add-on name lives in metadata.upsellName.
+        // Upsell rows point productId at the parent product; orderLineName picks the Source product name or the Headline.
         items: o.orderItems.map((i) => ({
-          product: (i.metadata as { upsellName?: string } | null)?.upsellName ?? i.product?.name,
+          product: orderLineName(i, '') || undefined,
           qty: i.quantity,
           price: Money.toApi(i.unitPrice),
         })),
