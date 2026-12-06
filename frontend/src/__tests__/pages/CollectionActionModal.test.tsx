@@ -42,6 +42,19 @@ describe('Review collection modal (M5-T36, F-912)', () => {
     expect(within(dialog).getByText('GH\u20b52,100')).toBeInTheDocument();
   });
 
+  it('shows the transfer fee of a manual payout and what was received', () => {
+    open(dep({ amount: 18240, status: 'verified', transferFee: '230.00' }));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText('Transfer fee')).toBeInTheDocument();
+    expect(within(dialog).getByText('GH\u20b5230')).toBeInTheDocument();
+    expect(within(dialog).getByText('Received GH\u20b518,010 after the fee')).toBeInTheDocument();
+  });
+
+  it('shows no transfer fee line when there is none', () => {
+    open(dep({ transferFee: null }));
+    expect(screen.queryByText('Transfer fee')).not.toBeInTheDocument();
+  });
+
   it('shows a receipt image with its file name, and the receipt opens from both', () => {
     open(dep({ receiptUrl: 'https://files.example/r%201.png' }));
     expect(screen.getByRole('img', { name: 'Receipt' })).toHaveAttribute('src', 'https://files.example/r%201.png');

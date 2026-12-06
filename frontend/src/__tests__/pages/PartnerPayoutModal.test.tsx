@@ -90,7 +90,7 @@ describe('PartnerPayoutModal (M5-T37, F-908)', () => {
   it('saves with partner, amount, date and reference, then reloads the page data and closes', async () => {
     modal();
     await type(/^Amount/, '300');
-    await type('Reference or receipt number', 'MM-1');
+    await type(/^Reference or receipt number/, 'MM-1');
     await waitFor(() => expect(saveButton()).toBeEnabled());
     await userEvent.click(saveButton());
     await waitFor(() => expect(recordManual).toHaveBeenCalledTimes(1));
@@ -101,18 +101,37 @@ describe('PartnerPayoutModal (M5-T37, F-908)', () => {
     expect(onRecorded).toHaveBeenCalled();
   });
 
-  it('blocks save without a reference', async () => {
+  it('saves with no reference: the reference is optional and is left out of the request', async () => {
     modal();
     await type(/^Amount/, '100');
+    expect(screen.getByLabelText(/^Reference or receipt number/)).toBeInTheDocument();
+    expect(screen.getByText('Reference or receipt number').parentElement).toHaveTextContent('(optional)');
+    await waitFor(() => expect(saveButton()).toBeEnabled());
+    await userEvent.click(saveButton());
+    await waitFor(() => expect(recordManual).toHaveBeenCalledTimes(1));
+    expect(recordManual.mock.calls[0][0]).not.toHaveProperty('reference');
+    expect(recordManual.mock.calls[0][0]).not.toHaveProperty('transferFee');
+  });
+
+  it('sends an optional transfer fee, and blocks a fee that is not below the amount', async () => {
+    modal();
+    await type(/^Amount/, '300');
+    await type(/^Transfer fee/, '300');
     expect(saveButton()).toBeDisabled();
-    expect(screen.getByTestId('blocked-reason')).toHaveTextContent('Enter the reference or receipt number');
+    expect(screen.getByTestId('blocked-reason')).toHaveTextContent('The transfer fee must be 0 or more, and less than the amount');
+    await userEvent.clear(screen.getByLabelText(/^Transfer fee/));
+    await type(/^Transfer fee/, '2.5');
+    await waitFor(() => expect(saveButton()).toBeEnabled());
+    await userEvent.click(saveButton());
+    await waitFor(() => expect(recordManual).toHaveBeenCalledTimes(1));
+    expect(recordManual).toHaveBeenCalledWith(expect.objectContaining({ amount: '300', transferFee: '2.50' }));
   });
 
   it('shows a server refusal in the modal and stays open', async () => {
     recordManual.mockRejectedValue(refuse('This reference was used on 2026-10-20'));
     modal();
     await type(/^Amount/, '100');
-    await type('Reference or receipt number', 'MM-1');
+    await type(/^Reference or receipt number/, 'MM-1');
     await userEvent.click(saveButton());
     expect(await screen.findByRole('alert')).toHaveTextContent('This reference was used on 2026-10-20');
     expect(onClose).not.toHaveBeenCalled();
@@ -164,7 +183,7 @@ describe('Record payout button on the partner drawer', () => {
 describe('PartnerPayoutModal receipt photo', () => {
   const fill = async () => {
     await type(/^Amount/, '300');
-    await type('Reference or receipt number', 'MM-9');
+    await type(/^Reference or receipt number/, 'MM-9');
   };
 
   it('uploads the photo and sends its link with the payout', async () => {

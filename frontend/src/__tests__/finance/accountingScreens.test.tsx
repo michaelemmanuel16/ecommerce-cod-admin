@@ -43,6 +43,8 @@ const ACCOUNTS = [
   { id: 2, code: '2020', name: 'Commissions payable', accountType: 'liability', currentBalance: 2168, isActive: true },
   { id: 3, code: '4010', name: 'Product Sales Revenue', accountType: 'revenue', currentBalance: 92000, isActive: true },
   { id: 4, code: '5080', name: 'Meta ad spend', accountType: 'expense', currentBalance: 76200, isActive: true },
+  { id: 5, code: '5040', name: 'Delivery Agent Commission', accountType: 'expense', currentBalance: 415940, isActive: false },
+  { id: 6, code: '1020', name: 'Accounts Receivable - Agents', accountType: 'asset', currentBalance: 0, isActive: false },
 ];
 const line = (id: number, entry: string, debit: number, credit: number, balance: number) => ({
   id, accountId: 1, debitAmount: debit, creditAmount: credit, runningBalance: balance, description: `line ${id}`, createdAt: '2026-10-05',
@@ -93,6 +95,19 @@ describe('Accounting tab', () => {
     render(<AccountingAnalysis />);
     fireEvent.click(await screen.findByRole('button', { name: /5080 Meta ad spend/ }));
     await waitFor(() => expect(svc.getAccountLedger).toHaveBeenCalledWith(4, expect.anything()));
+  });
+
+  it('hides inactive accounts until Show inactive is switched on (display only: no second request)', async () => {
+    render(<AccountingAnalysis />);
+    await screen.findByRole('button', { name: /5080 Meta ad spend/ });
+    expect(screen.queryByRole('button', { name: /5040/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /1020/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('switch', { name: 'Show inactive' }));
+    expect(screen.getByRole('button', { name: /5040 Delivery Agent Commission/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /1020 Accounts Receivable/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('switch', { name: 'Show inactive' }));
+    expect(screen.queryByRole('button', { name: /5040/ })).not.toBeInTheDocument();
+    expect(svc.getAllGLAccounts).toHaveBeenCalledTimes(1);
   });
 
   it('one pick makes one ledger request, and coming back to General ledger does not ask for the chart again (M5 UI fix 7)', async () => {

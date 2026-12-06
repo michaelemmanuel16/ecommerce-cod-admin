@@ -32,6 +32,7 @@ export function CollectionActionModal({ deposit, cashHeld, onClose, onChanged }:
   const name = partnerName(deposit);
   const pending = deposit.status === 'pending';
   const receipt = isSafeReceiptUrl(deposit.receiptUrl) ? deposit.receiptUrl : null;
+  const fee = Number(deposit.transferFee ?? 0);
   const orders = ordersCovered(deposit.allocations);
 
   const run = async (work: () => Promise<void>, done: string) => {
@@ -97,6 +98,7 @@ export function CollectionActionModal({ deposit, cashHeld, onClose, onChanged }:
           </div>
           <div className="revfacts">
             <div className="drv"><small>Amount paid</small><b>{formatCurrency(deposit.amount)}</b><em>{DEPOSIT_METHOD_LABELS[deposit.depositMethod] || deposit.depositMethod} · {deposit.referenceNumber}</em></div>
+            {fee > 0 && <div className="drv"><small>Transfer fee</small><b>{formatCurrency(fee)}</b><em>{`Received ${formatCurrency(deposit.amount - fee)} after the fee`}</em></div>}
             <div className="drv">
               <small>Orders covered</small>
               <b>{orders === null ? '—' : orders.toLocaleString('en-GB')}</b>

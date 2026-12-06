@@ -15,7 +15,7 @@ export default defineConfig({
     // Keep manifest-only for mobile home screen support, no service worker.
     VitePWA({
       selfDestroying: true,
-      includeAssets: ['vite.svg', 'icons/*.png'],
+      includeAssets: ['favicon.svg', 'icons/*.png'],
       manifest: {
         name: 'COD Admin Pro',
         short_name: 'COD Admin',

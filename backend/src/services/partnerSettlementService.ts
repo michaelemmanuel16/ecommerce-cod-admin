@@ -12,6 +12,7 @@
  * same cover path as a verified deposit, reconcile what is paid in full, close the short_pay Findings this clears.
  */
 import { AuditChannel, FeeOutcome, Prisma, PartnerSettlement, PartnerSettlementLine } from '@prisma/client';
+import { randomBytes } from 'crypto';
 import { z } from 'zod';
 import prisma, { TransactionClient } from '../utils/prisma';
 import { AppError } from '../middleware/errorHandler';
@@ -36,6 +37,7 @@ import {
 } from '../validators/partnerPayoutSchema';
 import { formatIssues } from '../tools/shared';
 import { ymdOfUtc } from './kpi/dates';
+import { isUploadedFileUrl } from '../utils/uploadedFileUrl';
 
 /**
  * Who records the payout. `auditChannel` is set by the API route, which writes the one audit row of the call here;
@@ -60,7 +62,8 @@ type FindingRef = { id: number; type: string };
 /** What the settlement keeps in `payload`: the input as received (a paid list) and the Findings the call opened, so a repeat can return them. */
 /** `owedOrders`: a manual payout keeps how many orders the partner owed for, beside `expectedNet` (what they owed). */
 /** `receiptUrl`: a manual payout may keep the link of its uploaded receipt photo. */
-interface SettlementPayload { input?: unknown; findings: FindingRef[]; owedOrders?: number; receiptUrl?: string }
+/** `transferFee` (decimal string) and `feeExpenseId`: what the payment channel took from a manual payout, and the expense that books it. */
+interface SettlementPayload { input?: unknown; findings: FindingRef[]; owedOrders?: number; receiptUrl?: string; transferFee?: string; feeExpenseId?: number }
 
 const lineView = (l: PartnerSettlementLine) => ({
   id: l.id,
@@ -97,6 +100,7 @@ export function settlementView(s: SettlementWithLines, extra: { replayed?: boole
     lines: s.lines.map(lineView),
     findings: ((s.payload as unknown as SettlementPayload | null)?.findings ?? []),
     receiptUrl: (s.payload as unknown as SettlementPayload | null)?.receiptUrl ?? null,
+    transferFee: (s.payload as unknown as SettlementPayload | null)?.transferFee ?? null,
     warnings: extra.warnings ?? [],
     replayed: extra.replayed ?? false,
   };
@@ -199,6 +203,8 @@ interface SettleParams {
   lineOfOrder: Map<number, number>;
   /** Sum of fee true-ups already applied to collections (a paid list); 0 for a manual payout. */
   trueUp?: Money.Money;
+  /** A manual payout's receipt link, kept on the deposit so the review screen shows it. */
+  receiptUrl?: string;
 }
 
 /**
@@ -213,6 +219,7 @@ async function settle(tx: TransactionClient, p: SettleParams) {
       tenantId: p.settlement.tenantId, agentId: p.partnerId, amount: p.amount, status: 'verified', depositDate: p.depositDate,
       depositMethod: p.method, referenceNumber: `PS${p.settlement.id}-${p.settlement.reference}`,
       verifiedAt: new Date(), verifiedById: p.actorId, settlementId: p.settlement.id,
+      ...(p.receiptUrl ? { receiptUrl: p.receiptUrl } : {}),
     },
   });
   const { deposit: saved, excessFindingId } = await agentReconciliationService.settleDeposit(tx, deposit, p.actorId, plan);
@@ -504,6 +511,20 @@ export async function previewManualPayout(input: ManualPreviewInput) {
   };
 }
 
+/** Book what the payment channel took from a manual payout as a "Bank charges" expense in the payout's transaction. Returns the expense id. */
+async function bookTransferFee(
+  tx: TransactionClient,
+  p: { tenantId: string; actor: SettlementActor; amount: Money.Money; payoutDate: Date; reference: string },
+): Promise<number> {
+  const description = `Transfer fee on partner payout ${p.reference}`;
+  const expense = await tx.expense.create({
+    data: { tenantId: p.tenantId, category: 'Bank charges', amount: p.amount, description, expenseDate: p.payoutDate, recordedBy: p.actor.id, paidFrom: 'bank', source: 'manual' },
+  });
+  const entry = await GLAutomationService.createExpenseGLEntry(tx as any, expense.id, p.amount, description, p.actor.id, p.payoutDate);
+  await tx.expense.update({ where: { id: expense.id }, data: { journalEntryId: entry.id } });
+  return expense.id;
+}
+
 /**
  * Money from a partner with no paid-order list. The amount clears the partner's oldest unpaid orders first (FIFO); what is
  * left is held in 2040 and the response says how much. Same postings as a payout list: one verified deposit, collections
@@ -511,8 +532,10 @@ export async function previewManualPayout(input: ManualPreviewInput) {
  */
 export async function recordManualPayout(actor: SettlementActor, input: ManualPayoutInput): Promise<SettlementView> {
   const tenantId = resolveTenantId();
-  const { partnerId, amount, reference } = input;
+  const { partnerId, amount, transferFee } = input;
   const payoutDate = input.payoutDate ?? new Date();
+  // The reference is the idempotency key. Left empty, the payout gets its own unique one.
+  const reference = input.reference ?? `manual-${ymdOfUtc(payoutDate)}-${randomBytes(3).toString('hex')}`;
   const currency = await getCurrency();
   await loadPartner(partnerId);
 
@@ -534,10 +557,17 @@ export async function recordManualPayout(actor: SettlementActor, input: ManualPa
     const lines = await tx.partnerSettlementLine.findMany({ where: { settlementId: settlement.id }, orderBy: { id: 'asc' } });
     const { deposit, excessFindingId } = await settle(tx, {
       settlement, balanceId: balance.id, partnerId, amount, depositDate: payoutDate, method: 'manual', actorId: actor.id,
-      planned, lineOfOrder: new Map(lines.map((l) => [l.orderId!, l.id])),
+      planned, lineOfOrder: new Map(lines.map((l) => [l.orderId!, l.id])), receiptUrl: input.receiptUrl,
     });
 
-    const payload: SettlementPayload = { findings: excessFindingId === null ? [] : [{ type: 'excess_deposit', id: excessFindingId }], owedOrders, ...(input.receiptUrl ? { receiptUrl: input.receiptUrl } : {}) };
+    // The channel's fee is an ordinary "Bank charges" expense: DR 5100, CR 1010, so the cash account ends at amount minus fee
+    const feeExpenseId = transferFee && transferFee.gt(0) ? await bookTransferFee(tx, { tenantId, actor, amount: transferFee, payoutDate, reference }) : null;
+
+    const payload: SettlementPayload = {
+      findings: excessFindingId === null ? [] : [{ type: 'excess_deposit', id: excessFindingId }], owedOrders,
+      ...(input.receiptUrl ? { receiptUrl: input.receiptUrl } : {}),
+      ...(feeExpenseId !== null && transferFee ? { transferFee: Money.toApi(transferFee), feeExpenseId } : {}),
+    };
     const updated = await tx.partnerSettlement.update({
       where: { id: settlement.id },
       data: { expectedNet: unpaid, unappliedAmount: plan.remaining, status: plan.remaining.gt(0) ? 'over' : 'matched', depositId: deposit.id, payload: payload as unknown as Prisma.InputJsonValue },
@@ -555,4 +585,19 @@ export async function recordManualPayout(actor: SettlementActor, input: ManualPa
     after: { status: view.status, unappliedAmount: view.unappliedAmount },
   });
   return view;
+}
+
+/**
+ * Review-screen extras for a list of partner deposits: the receipt (a payout's deposit made before the receipt was copied to
+ * it falls back to the receipt kept on its settlement) and the transfer fee of a manual payout. Reads only; unsafe links are dropped.
+ */
+export async function withSettlementExtras<D extends { settlementId?: number | null; receiptUrl?: string | null }>(deposits: D[]) {
+  const ids = [...new Set(deposits.map((d) => d.settlementId).filter((id): id is number => typeof id === 'number'))];
+  const rows = ids.length ? await prisma.partnerSettlement.findMany({ where: { id: { in: ids } }, select: { id: true, payload: true } }) : [];
+  const payloadOf = new Map(rows.map((r) => [r.id, r.payload as unknown as SettlementPayload | null]));
+  return deposits.map((d) => {
+    const payload = d.settlementId != null ? payloadOf.get(d.settlementId) : null;
+    const fallback = payload?.receiptUrl && isUploadedFileUrl(payload.receiptUrl) ? payload.receiptUrl : null;
+    return { ...d, receiptUrl: d.receiptUrl ?? fallback, transferFee: payload?.transferFee ?? null };
+  });
 }

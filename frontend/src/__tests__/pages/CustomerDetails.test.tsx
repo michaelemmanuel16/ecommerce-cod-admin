@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { CustomerDetails } from '../../pages/CustomerDetails';
 import { ToastProvider } from '../../components/ui-v2';
+import { RepChatProvider } from '../../components/rep/RepChatPanel';
 import { useAuthStore } from '../../stores/authStore';
 import { useConfigStore } from '../../stores/configStore';
 import { DETAIL } from '../fixtures/customersList';
@@ -24,7 +25,7 @@ vi.mock('../../services/customers.service', () => ({
 
 const inboxSvc = vi.hoisted(() => ({ listReminders: vi.fn(), createReminder: vi.fn(), cancelReminder: vi.fn(), getThread: vi.fn(), mentionable: vi.fn(), addComment: vi.fn() }));
 vi.mock('../../services/inbox.service', async (orig) => ({ ...(await orig<typeof import('../../services/inbox.service')>()), inboxService: inboxSvc }));
-const messagesSvc = vi.hoisted(() => ({ forSubject: vi.fn() }));
+const messagesSvc = vi.hoisted(() => ({ forSubject: vi.fn(), forOrder: vi.fn(), start: vi.fn(), approvedTemplates: vi.fn(), whatsappConnected: vi.fn(), getConversation: vi.fn(), getThread: vi.fn() }));
 vi.mock('../../services/messages.service', () => ({ messagesService: messagesSvc }));
 const EMPTY_THREAD = { id: null, subjectType: 'customer', subjectId: 1, archived: false, unreadCount: 0, comments: [] };
 
@@ -38,11 +39,13 @@ function renderPage(url = '/customers/1') {
     <MemoryRouter initialEntries={[url]}>
       <ToastProvider>
         <Where />
-        <Routes>
-          <Route path="/customers" element={<div>CUSTOMERS LIST</div>} />
-          <Route path="/customers/:id" element={<CustomerDetails />} />
-          <Route path="/orders/:id" element={<div>ORDER PAGE</div>} />
-        </Routes>
+        <RepChatProvider>
+          <Routes>
+            <Route path="/customers" element={<div>CUSTOMERS LIST</div>} />
+            <Route path="/customers/:id" element={<CustomerDetails />} />
+            <Route path="/orders/:id" element={<div>ORDER PAGE</div>} />
+          </Routes>
+        </RepChatProvider>
       </ToastProvider>
     </MemoryRouter>,
   );
@@ -54,6 +57,9 @@ beforeEach(() => {
   [getCustomerDetail, deleteCustomer, updateCustomer, overrideCod].forEach((m) => m.mockReset());
   getCustomerDetail.mockResolvedValue(DETAIL);
   messagesSvc.forSubject.mockReset().mockResolvedValue({ items: [] });
+  messagesSvc.whatsappConnected.mockReset().mockResolvedValue(true);
+  messagesSvc.approvedTemplates.mockReset().mockResolvedValue([]);
+  messagesSvc.forOrder.mockReset().mockResolvedValue({ conversationId: null, orderId: DETAIL.orders[0]?.id, phone: '+233245550182', customerName: 'Abena Owusu', windowOpen: false });
   inboxSvc.listReminders.mockReset().mockResolvedValue([]);
   inboxSvc.getThread.mockReset().mockResolvedValue(EMPTY_THREAD);
   inboxSvc.mentionable.mockReset().mockResolvedValue([]);
@@ -67,8 +73,25 @@ describe('Customer detail: header, tiles, blocks (F-354)', () => {
     expect(await screen.findByRole('heading', { name: 'Abena Owusu' })).toBeInTheDocument();
     expect(screen.getByText(/024 555 0182 · Kumasi/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Call/ })).toHaveAttribute('href', 'tel:+233245550182');
-    expect(screen.getByRole('link', { name: /WhatsApp/ })).toHaveAttribute('href', 'https://wa.me/233245550182');
+    expect(screen.queryByRole('link', { name: /WhatsApp/ })).not.toBeInTheDocument();
     expect(screen.getByText('Low')).toBeInTheDocument();
+  });
+
+  it('WhatsApp opens the in-app chat of the latest order, never wa.me', async () => {
+    renderPage();
+    await screen.findByRole('heading', { name: 'Abena Owusu' });
+    await userEvent.click(screen.getByRole('button', { name: /WhatsApp/ }));
+    await screen.findByTestId('rep-chat-panel');
+    expect(messagesSvc.forOrder).toHaveBeenCalledWith(DETAIL.orders[0].id);
+    expect(document.querySelector('a[href*="wa.me"]')).toBeNull();
+  });
+
+  it('a customer with no orders gets a disabled WhatsApp button and a hint', async () => {
+    getCustomerDetail.mockResolvedValue({ ...DETAIL, orders: [] });
+    renderPage();
+    await screen.findByRole('heading', { name: 'Abena Owusu' });
+    expect(screen.getByRole('button', { name: /WhatsApp/ })).toBeDisabled();
+    expect(screen.getByText('No chat until the first order')).toBeInTheDocument();
   });
 
   it('shows the six tiles', async () => {

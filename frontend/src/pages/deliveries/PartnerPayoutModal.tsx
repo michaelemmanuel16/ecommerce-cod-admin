@@ -40,6 +40,7 @@ export function PartnerPayoutModal({ partnerId, partnerName, title, description,
   const [amount, setAmount] = useState('');
   const [date, setDate] = useState(todayYmd);
   const [reference, setReference] = useState('');
+  const [transferFee, setTransferFee] = useState('');
   const [preview, setPreview] = useState<ManualPayoutPreview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -73,7 +74,8 @@ export function PartnerPayoutModal({ partnerId, partnerName, title, description,
     );
   }, [partnerId, previewCents]);
 
-  const blocked = partnerId <= 0 ? 'Choose who paid' : amountCents <= 0 ? 'Enter an amount above zero' : reference.trim() === '' ? 'Enter the reference or receipt number' : null;
+  const feeCents = toCents(transferFee);
+  const blocked = partnerId <= 0 ? 'Choose who paid' : amountCents <= 0 ? 'Enter an amount above zero' : feeCents < 0 || (transferFee.trim() !== '' && feeCents >= amountCents) ? 'The transfer fee must be 0 or more, and less than the amount' : null;
   const unapplied = preview && preview.unappliedAmount > 0 ? preview.unappliedAmount : null;
 
   const save = async () => {
@@ -84,7 +86,8 @@ export function PartnerPayoutModal({ partnerId, partnerName, title, description,
       const saved = await partnerSettlementsService.recordManual({
         partnerId,
         amount: amount.trim(),
-        reference: reference.trim(),
+        ...(reference.trim() ? { reference: reference.trim() } : {}),
+        ...(feeCents > 0 ? { transferFee: (feeCents / 100).toFixed(2) } : {}),
         payoutDate: date,
         ...(receipt.url ? { receiptUrl: receipt.url } : {}),
       });
@@ -117,7 +120,8 @@ export function PartnerPayoutModal({ partnerId, partnerName, title, description,
         {lead}
         <Input label={`Amount (${currencySymbol()})`} type="number" min="0" step="0.01" inputMode="decimal" placeholder="0.00" value={amount} autoComplete="off" onChange={(e) => { setAmount(e.target.value); setError(null); }} />
         <Input label="Date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-        <Input label="Reference or receipt number" value={reference} autoComplete="off" onChange={(e) => { setReference(e.target.value); setError(null); }} />
+        <Input label="Reference or receipt number" optional value={reference} autoComplete="off" onChange={(e) => { setReference(e.target.value); setError(null); }} />
+        <Input label={`Transfer fee (${currencySymbol()})`} optional type="number" min="0" step="0.01" inputMode="decimal" placeholder="0.00" hint="What MoMo or the bank took from the transfer. Saved as a Bank charges expense." value={transferFee} autoComplete="off" onChange={(e) => { setTransferFee(e.target.value); setError(null); }} />
         <div className="fl span2">
           <label>Receipt photo <span className="opt">(optional)</span></label>
           <div className="revreceipt sm">
