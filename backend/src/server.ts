@@ -75,6 +75,7 @@ import uploadRoutes from './routes/uploadRoutes';
 import adminRoutes from './routes/adminRoutes';
 import checkoutFormRoutes from './routes/checkoutFormRoutes';
 import publicOrderRoutes from './routes/publicOrderRoutes';
+import publicContactRoutes from './routes/publicContactRoutes';
 import unsubscribeRoutes from './routes/unsubscribeRoutes';
 import callRoutes from './routes/callRoutes';
 import glRoutes from './routes/glRoutes';
@@ -369,6 +370,7 @@ app.use('/mcp', apiLimiter, mcpHttpTransport);
 // Public routes (no authentication required).
 // Mount the more specific unsubscribe path first so it isn't shadowed.
 app.use('/api/public/unsubscribe', unsubscribeRoutes);
+app.use('/api/public/contact', publicContactRoutes);
 app.use('/api/public', publicOrderRoutes);
 
 // Root route
