@@ -95,7 +95,9 @@ describe('POST /api/partner-settlements/manual', () => {
       [{ amount: 0 }, /amount must be above 0/],
       [{ amount: -5 }, /amount must be above 0/],
       [{ amount: 'abc' }, /amount must be a number/],
-      [{ amount: 100, reference: '  ' }, /reference is required/],
+      [{ amount: 100, transferFee: 100 }, /transferFee must be less than amount/],
+      [{ amount: 100, transferFee: 150 }, /transferFee must be less than amount/],
+      [{ amount: 100, transferFee: -1 }, /transferFee cannot be negative/],
       [{ amount: 100, payoutDate: '2026-02-30' }, /YYYY-MM-DD/],
       [{ amount: 100, partnerId: 'x' }, /partnerId/],
     ];
@@ -141,6 +143,56 @@ describe('POST /api/partner-settlements/manual', () => {
     expect(again.body.error).toBe('This reference was used on 2026-10-19');
     // another partner may use the same reference
     expect((await manual(owner.token, { partnerId: await mkPartner('mdup2'), amount: 10, reference })).status).toBe(201);
+  });
+
+  it('copies the receipt to the deposit and the review list serves it, with the transfer fee booked as a Bank charges expense', async () => {
+    const partner = await mkPartner('mfee');
+    await deliver(partner);
+    const receiptUrl = `/uploads/receipt-${SUFFIX}-1234.jpg`;
+    const [b1010, b5100] = [await balance('1010'), await balance('5100')];
+    const res = await manual(owner.token, { partnerId: partner, amount: 175, transferFee: '2.5', payoutDate: '2026-12-05', receiptUrl });
+    expect(res.status).toBe(201);
+    const s = res.body.settlement;
+    // no reference sent: one is made, unique
+    expect(s.reference).toMatch(/^manual-2026-12-05-[0-9a-f]{6}$/);
+    expect(s).toMatchObject({ receiptUrl, transferFee: '2.50' });
+
+    const deposit = await prismaBase.agentDeposit.findFirstOrThrow({ where: { tenantId, settlementId: s.id } });
+    expect(deposit.receiptUrl).toBe(receiptUrl);
+
+    // cash ends at amount minus fee: DR 1010 175, then DR 5100 / CR 1010 2.50
+    const expense = await prismaBase.expense.findFirstOrThrow({ where: { tenantId, description: { contains: s.reference } } });
+    expect(expense).toMatchObject({ category: 'Bank charges', paidFrom: 'bank', recordedBy: owner.id });
+    expect(Number(expense.amount)).toBe(2.5);
+    expect(expense.journalEntryId).not.toBeNull();
+    expect(await balance('1010')).toBe(b1010 + 172.5);
+    expect(await balance('5100')).toBe(b5100 + 2.5);
+
+    const list = await request(app).get(`/api/agent-reconciliation/deposits?agentId=${partner}`).set(bearer(owner.token));
+    expect(list.status).toBe(200);
+    expect(list.body[0]).toMatchObject({ id: deposit.id, receiptUrl, transferFee: '2.50' });
+  });
+
+  it('a deposit made before the receipt was copied falls back to the receipt on its settlement, with no data change', async () => {
+    const partner = await mkPartner('mold');
+    await deliver(partner);
+    const receiptUrl = `/uploads/old-${SUFFIX}-99.png`;
+    const res = await manual(owner.token, { partnerId: partner, amount: 100, reference: ref('OLD'), receiptUrl });
+    const deposit = await prismaBase.agentDeposit.findFirstOrThrow({ where: { tenantId, settlementId: res.body.settlement.id } });
+    await prismaBase.agentDeposit.update({ where: { id: deposit.id }, data: { receiptUrl: null } });
+    const list = await request(app).get(`/api/agent-reconciliation/deposits?agentId=${partner}`).set(bearer(owner.token));
+    expect(list.body[0]).toMatchObject({ id: deposit.id, receiptUrl, transferFee: null });
+    expect((await prismaBase.agentDeposit.findUniqueOrThrow({ where: { id: deposit.id } })).receiptUrl).toBeNull();
+  });
+
+  it('with no transfer fee no expense is booked; two payouts without a reference both save', async () => {
+    const partner = await mkPartner('mnoref');
+    const before = await prismaBase.expense.count({ where: { tenantId } });
+    const [a, b] = [await manual(owner.token, { partnerId: partner, amount: 10, reference: '', transferFee: 0 }), await manual(owner.token, { partnerId: partner, amount: 10 })];
+    expect([a.status, b.status]).toEqual([201, 201]);
+    expect(a.body.settlement.reference).not.toBe(b.body.settlement.reference);
+    expect(a.body.settlement.transferFee).toBeNull();
+    expect(await prismaBase.expense.count({ where: { tenantId } })).toBe(before);
   });
 
   it('closes a short_pay Finding when it covers the rest', async () => {

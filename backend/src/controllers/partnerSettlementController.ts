@@ -16,7 +16,7 @@ export const record = async (req: AuthRequest, res: Response): Promise<void> => 
 };
 
 /**
- * POST /api/partner-settlements/manual { partnerId, amount, payoutDate?, reference, notes? }: money from a partner with
+ * POST /api/partner-settlements/manual { partnerId, amount, payoutDate?, reference?, transferFee?, receiptUrl?, notes? }: money from a partner with
  * no paid-order list (F-908). FIFO to the partner's oldest unpaid orders; what is left over is held in 2040 and the
  * response says how much (`unappliedAmount`, `warnings`). 201 when saved; a used reference is 409.
  */

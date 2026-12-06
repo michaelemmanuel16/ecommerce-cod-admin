@@ -10,6 +10,7 @@ import { AnnouncementBanner } from './AnnouncementBanner';
 import { CommandPalette } from './CommandPalette';
 import { PlanBanner } from './PlanBanner';
 import { PreviewBanner } from './PreviewBanner';
+import { RepChatProvider } from '../rep/RepChatPanel';
 import { Sidebar } from './Sidebar';
 import { TopBar } from './TopBar';
 import { V2PageContext } from './useV2Page';
@@ -61,9 +62,11 @@ export function Shell() {
               {showBanners && user?.role === 'super_admin' && !user.isPlatformAdmin && <PlanBanner />}
               {configLoaded ? (
                 <V2PageContext.Provider value={setV2Page}>
-                  <div className={v2Page ? undefined : 'legacy-light'}>
-                    <Outlet />
-                  </div>
+                  <RepChatProvider orderLink={(id) => `/orders/${id}`}>
+                    <div className={v2Page ? undefined : 'legacy-light'}>
+                      <Outlet />
+                    </div>
+                  </RepChatProvider>
                 </V2PageContext.Provider>
               ) : (
                 <div aria-busy="true" aria-label="Loading">

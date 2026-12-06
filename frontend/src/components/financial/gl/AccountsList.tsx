@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Card, Skeleton, Tag } from '../../ui-v2';
 import { BlockError } from '../../../pages/dashboard/blocks/Frame';
 import { useBlock } from '../../../pages/financial/profit/useBlock';
@@ -35,7 +35,10 @@ export const AccountsList: React.FC<AccountsListProps> = ({ selectedId, onSelect
     // Both answers are cached, so coming back to General ledger does not ask again; a posted entry (refreshKey) does
     const chart = useBlock(`gl:accounts|${refreshKey}`, () => financialService.getAllGLAccounts({ limit: 200 }));
     const trialBalance = useBlock(`gl:trial|${dateRange.endDate ?? ''}|${refreshKey}`, () => financialService.getTrialBalance({ endDate: dateRange.endDate }));
-    const accounts: Account[] | undefined = chart.data?.accounts;
+    // Inactive accounts are hidden until the switch is on. Display only: the balances, the trial balance and the reports are not touched.
+    const [showInactive, setShowInactive] = useState(false);
+    const all: Account[] | undefined = chart.data?.accounts;
+    const accounts = all && (showInactive ? all : all.filter((a) => a.isActive));
     const trial = trialBalance.status === 'failed' ? undefined : trialBalance.data;
 
     // The first account opens its ledger, so the ledger card is never empty
@@ -51,6 +54,11 @@ export const AccountsList: React.FC<AccountsListProps> = ({ selectedId, onSelect
     return (
         <Card title="Chart of accounts" aside="Pick an account">
             <div className="coa">
+                <label className="sw">
+                    <input type="checkbox" role="switch" aria-label="Show inactive" checked={showInactive} onChange={(e) => setShowInactive(e.target.checked)} />
+                    <span className="tg" />
+                    Show inactive
+                </label>
                 {accounts.length === 0 && <p className="note">No accounts yet.</p>}
                 {GROUPS.map(([type, title]) => {
                     const rows = accounts.filter((a) => a.accountType === type);

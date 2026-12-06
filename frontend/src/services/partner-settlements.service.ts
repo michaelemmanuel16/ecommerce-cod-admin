@@ -22,7 +22,10 @@ export interface ManualPayoutPreview {
 export interface ManualPayoutBody {
   partnerId: number;
   amount: string;
-  reference: string;
+  /** Left out when empty: the server makes a unique one. */
+  reference?: string;
+  /** What the payment channel took from the transfer (decimal string). Left out when there is none. */
+  transferFee?: string;
   payoutDate?: string;
   /** The link POST /api/upload returned for the receipt photo. Left out when there is none. */
   receiptUrl?: string;

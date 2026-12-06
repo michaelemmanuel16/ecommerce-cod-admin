@@ -1,12 +1,26 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { vi } from 'vitest';
+import { ToastProvider } from '../../components/ui-v2';
+import { RepChatProvider } from '../../components/rep/RepChatPanel';
+import { messagesService } from '../../services/messages.service';
 import { PaymentView, CustomerView, ProofView } from '../../pages/orders/drawer/ViewBlocks';
 import { Timeline } from '../../pages/orders/drawer/Timeline';
 import { useConfigStore } from '../../stores/configStore';
 import { DETAIL, TIMELINE } from '../fixtures/orderDetail';
 import type { PaymentTagCode } from '../../services/orders.service';
 
-beforeEach(() => useConfigStore.setState({ currency: 'GHS', loaded: true }));
+vi.mock('../../services/messages.service', () => ({
+  messagesService: { forOrder: vi.fn(), start: vi.fn(), approvedTemplates: vi.fn(), whatsappConnected: vi.fn(), getConversation: vi.fn(), getThread: vi.fn() },
+}));
+vi.mock('../../pages/inbox/ThreadPanel', () => ({ ThreadPanel: () => null }));
+
+beforeEach(() => {
+  useConfigStore.setState({ currency: 'GHS', loaded: true });
+  vi.mocked(messagesService.whatsappConnected).mockResolvedValue(true);
+  vi.mocked(messagesService.approvedTemplates).mockResolvedValue([]);
+});
 
 describe('payment block and tag (F-323)', () => {
   const cases: Array<[PaymentTagCode, string, string]> = [
@@ -62,11 +76,17 @@ describe('proof of delivery block', () => {
 });
 
 describe('customer block (F-321)', () => {
-  it('Call uses tel:, WhatsApp uses https://wa.me/<number> with no plus, and the phone shows in local format', () => {
-    render(<CustomerView order={DETAIL} />);
+  it('Call uses tel:, WhatsApp opens the in-app chat of the order (never wa.me), and the phone shows in local format', async () => {
+    vi.mocked(messagesService.forOrder).mockResolvedValue({ conversationId: null, orderId: DETAIL.id, phone: '+233245550182', customerName: 'Abena Owusu', windowOpen: false });
+    render(<MemoryRouter><ToastProvider><RepChatProvider><CustomerView order={DETAIL} /></RepChatProvider></ToastProvider></MemoryRouter>);
     expect(screen.getByText('024 555 0182')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Call/ })).toHaveAttribute('href', 'tel:+233245550182');
-    expect(screen.getByRole('link', { name: /WhatsApp/ })).toHaveAttribute('href', 'https://wa.me/233245550182');
+    expect(screen.queryByRole('link', { name: /WhatsApp/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /WhatsApp/ }));
+    const panel = await screen.findByTestId('rep-chat-panel');
+    expect(messagesService.forOrder).toHaveBeenCalledWith(DETAIL.id);
+    expect(await within(panel).findByText('No messages yet')).toBeInTheDocument();
+    expect(document.querySelector('a[href*="wa.me"]')).toBeNull();
   });
 });
 

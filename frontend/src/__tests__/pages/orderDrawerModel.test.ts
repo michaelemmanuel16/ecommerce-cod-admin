@@ -1,10 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { buildEdit, draftOf, editGroup, linesTotal, telUrl, whatsappUrl } from '../../pages/orders/drawer/model';
+import { buildEdit, draftOf, editGroup, linesTotal, telUrl } from '../../pages/orders/drawer/model';
 import { DETAIL } from '../fixtures/orderDetail';
 
 describe('order drawer model (M3-T46, T47)', () => {
-  it('the WhatsApp link is wa.me with the E.164 number and no plus; the call link is tel:', () => {
-    expect(whatsappUrl('+233245550182')).toBe('https://wa.me/233245550182');
+  it('the call link is tel:', () => {
     expect(telUrl('+233245550182')).toBe('tel:+233245550182');
   });
 
