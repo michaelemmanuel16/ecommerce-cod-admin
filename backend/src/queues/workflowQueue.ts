@@ -1,4 +1,5 @@
 import Bull from 'bull';
+import { JOB_RETENTION_DEDUP } from './jobRetention';
 import prisma from '../utils/prisma';
 import logger from '../utils/logger';
 import { evaluateConditions } from '../utils/conditionEvaluator';
@@ -53,6 +54,7 @@ export function createWorkflowQueue(name = 'workflow-execution', redis: typeof r
   return new Bull(name, {
     redis,
     defaultJobOptions: {
+      ...JOB_RETENTION_DEDUP,
       attempts: 3,
       backoff: {
         type: 'exponential',

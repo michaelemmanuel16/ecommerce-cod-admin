@@ -1,4 +1,5 @@
 #!/bin/bash
+# shellcheck disable=SC2034  # BG_* variables are read by scripts/lib/bluegreen.sh
 
 # Staging Deployment Script
 # Deploys the application to staging environment
@@ -30,6 +31,29 @@ elif [ -f .env ]; then
     set +a
 else
     echo -e "${YELLOW}No .env file found, using docker-compose defaults${NC}"
+fi
+
+# Blue-green helpers (scripts/lib/bluegreen.sh). Blue = ports 3001/5174, green = 3003/5175.
+BG_ENV=staging
+BG_PROJECT=staging
+BG_COMPOSE_FILE=docker-compose.staging.yml
+BG_BACKEND_BASE=ecommerce-cod-backend-staging
+BG_FRONTEND_BASE=ecommerce-cod-frontend-staging
+BG_BLUE_BACKEND_PORT=3001
+BG_GREEN_BACKEND_PORT=3003
+BG_BLUE_FRONTEND_PORT=5174
+BG_GREEN_FRONTEND_PORT=5175
+BG_HEALTH_HOST=staging.codadminpro.com
+# shellcheck source=lib/bluegreen.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/bluegreen.sh"
+
+# Blue-green needs the one-time host nginx setup (scripts/setup-zero-downtime-nginx.sh).
+# Without it, or with ZERO_DOWNTIME_DEPLOY=0, the old stop-then-start update runs.
+BG_MODE=false
+ACTIVE_SLOT=blue
+if bg_enabled; then
+    BG_MODE=true
+    ACTIVE_SLOT=$(bg_read_active)
 fi
 
 echo -e "${GREEN}Starting staging deployment...${NC}"
@@ -86,14 +110,38 @@ else
     # Rolling update - only update app containers, leave postgres/redis untouched
     echo -e "${YELLOW}Existing deployment detected - performing rolling update...${NC}"
 
-    # Remove old app containers to prevent name conflicts
-    docker rm -f ecommerce-cod-backend-staging ecommerce-cod-frontend-staging 2>/dev/null || true
+    if [ "$BG_MODE" = true ]; then
+        # Blue-green: new version in the idle slot, move nginx to it, remove the old slot.
+        # Migrations run in the new backend's entrypoint before it turns healthy.
+        NEW_SLOT=$(bg_other "$ACTIVE_SLOT")
+        echo -e "${GREEN}Zero-downtime deploy: $ACTIVE_SLOT is serving, starting $NEW_SLOT${NC}"
+        bg_install_updating_page
+        bg_cron_guard
+        if ! bg_start_slot "$NEW_SLOT" || ! bg_wait_healthy "$NEW_SLOT"; then
+            echo -e "${RED}The $NEW_SLOT slot did not become healthy. Removing it. $ACTIVE_SLOT is still serving.${NC}"
+            docker logs "$(bg_backend_name "$NEW_SLOT")" --tail 50 2>&1 || true
+            bg_remove_slot "$NEW_SLOT"
+            exit 1
+        fi
+        if ! bg_switch_upstream "$NEW_SLOT"; then
+            echo -e "${RED}The nginx switch failed. Removing the $NEW_SLOT slot. $ACTIVE_SLOT is still serving.${NC}"
+            bg_remove_slot "$NEW_SLOT"
+            exit 1
+        fi
+        sleep "$BG_DRAIN_SECONDS"
+        bg_remove_slot "$ACTIVE_SLOT"
+        bg_save_active "$NEW_SLOT"
+        ACTIVE_SLOT=$NEW_SLOT
+    else
+        # Remove old app containers to prevent name conflicts
+        docker rm -f ecommerce-cod-backend-staging ecommerce-cod-frontend-staging 2>/dev/null || true
 
-    # Start app containers without touching infrastructure
-    docker-compose -p staging -f docker-compose.staging.yml up -d --no-deps backend frontend || {
-        echo -e "${RED}Failed to update app containers${NC}"
-        exit 1
-    }
+        # Start app containers without touching infrastructure
+        docker-compose -p staging -f docker-compose.staging.yml up -d --no-deps backend frontend || {
+            echo -e "${RED}Failed to update app containers${NC}"
+            exit 1
+        }
+    fi
 fi
 
 echo -e "${GREEN}✓ Containers updated${NC}"
@@ -104,7 +152,7 @@ docker image prune -f || true
 # Step 4: Wait for backend to be healthy
 echo -e "${BLUE}[4/6] Waiting for backend to be healthy...${NC}"
 for i in $(seq 1 12); do
-    HEALTH=$(docker inspect --format='{{.State.Health.Status}}' ecommerce-cod-backend-staging 2>/dev/null || echo "unknown")
+    HEALTH=$(docker inspect --format='{{.State.Health.Status}}' "$(bg_backend_name "$ACTIVE_SLOT")" 2>/dev/null || echo "unknown")
     if [ "$HEALTH" = "healthy" ]; then
         echo -e "${GREEN}✓ Backend is healthy${NC}"
         break
@@ -115,7 +163,9 @@ done
 
 # Step 5: Run database migrations
 echo -e "${BLUE}[5/6] Running database migrations...${NC}"
-if ! docker-compose -p staging -f docker-compose.staging.yml exec -T backend npx prisma migrate deploy; then
+if [ "$BG_MODE" = true ]; then
+    echo -e "${GREEN}✓ Migrations already ran in the new backend before it turned healthy${NC}"
+elif ! docker-compose -p staging -f docker-compose.staging.yml exec -T backend npx prisma migrate deploy; then
     echo -e "${RED}Error: prisma migrate deploy failed. Stopping the deployment.${NC}"
     exit 1
 fi
@@ -127,7 +177,7 @@ echo -e "${BLUE}[6/6] Final health checks...${NC}"
 MAX_RETRIES=5
 RETRY_COUNT=0
 while [ $RETRY_COUNT -lt $MAX_RETRIES ]; do
-    if curl -f http://localhost:3001/health > /dev/null 2>&1; then
+    if curl -f "http://localhost:$(bg_backend_port "$ACTIVE_SLOT")/health" > /dev/null 2>&1; then
         echo -e "${GREEN}✓ Backend (staging) is healthy${NC}"
         break
     else
@@ -147,10 +197,19 @@ while [ $RETRY_COUNT -lt $MAX_RETRIES ]; do
 done
 
 # Check frontend health (direct)
-if curl -f http://localhost:5174/health > /dev/null 2>&1; then
+if curl -f "http://localhost:$(bg_frontend_port "$ACTIVE_SLOT")/health" > /dev/null 2>&1; then
     echo -e "${GREEN}✓ Frontend (staging) is healthy${NC}"
 else
     echo -e "${YELLOW}⚠ Frontend health check failed (may need nginx configuration)${NC}"
+fi
+
+if [ "$BG_MODE" = true ]; then
+    if bg_check_through_nginx; then
+        echo -e "${GREEN}✓ nginx serves the $ACTIVE_SLOT slot${NC}"
+    else
+        echo -e "${RED}✗ Health check through nginx failed${NC}"
+        exit 1
+    fi
 fi
 
 echo ""

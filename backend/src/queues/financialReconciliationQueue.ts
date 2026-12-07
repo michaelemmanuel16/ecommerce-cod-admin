@@ -1,4 +1,5 @@
 import Bull from 'bull';
+import { JOB_RETENTION } from './jobRetention';
 import { FinancialSyncService } from '../services/financialSyncService';
 import { ORDER_GL_INCLUDE } from '../services/glAutomationService';
 import prisma from '../utils/prisma';
@@ -23,6 +24,7 @@ export const financialReconciliationQueue = process.env.NODE_ENV === 'test'
     : new Bull('financial-reconciliation', {
         redis: redisConfig,
         defaultJobOptions: {
+            ...JOB_RETENTION,
             attempts: 3,
             backoff: {
                 type: 'exponential',

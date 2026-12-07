@@ -1,4 +1,5 @@
 import Bull from 'bull';
+import { JOB_RETENTION } from './jobRetention';
 import agingService from '../services/agingService';
 import { checkAndNotifyLateCallbacks, notifyAdminsOverdueCollections } from '../services/notificationService';
 import logger from '../utils/logger';
@@ -21,6 +22,7 @@ export const agingQueue = process.env.NODE_ENV === 'test'
     : new Bull('agent-aging-refresh', {
         redis: redisConfig,
         defaultJobOptions: {
+            ...JOB_RETENTION,
             attempts: 3,
             backoff: {
                 type: 'exponential',
