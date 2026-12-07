@@ -1,4 +1,5 @@
 import Bull from 'bull';
+import { JOB_RETENTION } from './jobRetention';
 import logger from '../utils/logger';
 import { forEachTenant } from '../utils/tenantLoop';
 import { checkLedgerForTenant } from '../services/ledgerCheckService';
@@ -20,6 +21,7 @@ export const ledgerCheckQueue = process.env.NODE_ENV === 'test'
     : new Bull('ledger-check', {
         redis: redisConfig,
         defaultJobOptions: {
+            ...JOB_RETENTION,
             attempts: 3,
             backoff: {
                 type: 'exponential',

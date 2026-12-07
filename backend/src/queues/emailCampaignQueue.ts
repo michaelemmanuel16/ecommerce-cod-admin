@@ -1,4 +1,5 @@
 import Bull from 'bull';
+import { JOB_RETENTION_DEDUP } from './jobRetention';
 import prisma from '../utils/prisma';
 import logger from '../utils/logger';
 import { runJobInTenant } from '../utils/tenantContext';
@@ -35,6 +36,7 @@ export const emailCampaignQueue = process.env.NODE_ENV === 'test'
   : new Bull('email-campaign', {
     redis: redisConfig,
     defaultJobOptions: {
+      ...JOB_RETENTION_DEDUP,
       attempts: 3,
       backoff: { type: 'exponential', delay: 2000 },
     },

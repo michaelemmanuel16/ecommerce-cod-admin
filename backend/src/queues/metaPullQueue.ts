@@ -1,4 +1,5 @@
 import Bull from 'bull';
+import { JOB_RETENTION } from './jobRetention';
 import prisma from '../utils/prisma';
 import logger from '../utils/logger';
 import { forEachTenant } from '../utils/tenantLoop';
@@ -23,6 +24,7 @@ export const metaPullQueue = process.env.NODE_ENV === 'test'
     : new Bull('meta-ads-pull', {
         redis: redisConfig,
         defaultJobOptions: {
+            ...JOB_RETENTION,
             attempts: 2,
             backoff: {
                 type: 'exponential',

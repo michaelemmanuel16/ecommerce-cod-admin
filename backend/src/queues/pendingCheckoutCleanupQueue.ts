@@ -1,4 +1,5 @@
 import Bull from 'bull';
+import { JOB_RETENTION } from './jobRetention';
 import prisma from '../utils/prisma';
 import logger from '../utils/logger';
 import { forEachTenant } from '../utils/tenantLoop';
@@ -27,6 +28,7 @@ export const pendingCheckoutCleanupQueue = process.env.NODE_ENV === 'test'
         // A sweep asks the provider about many rows; the default 30 s lock would let a second worker start the same run.
         settings: { lockDuration: 5 * 60 * 1000 },
         defaultJobOptions: {
+            ...JOB_RETENTION,
             attempts: 3,
             backoff: {
                 type: 'exponential',

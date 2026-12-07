@@ -1,4 +1,5 @@
 import Bull from 'bull';
+import { JOB_RETENTION } from './jobRetention';
 import logger from '../utils/logger';
 import { forEachTenant } from '../utils/tenantLoop';
 import { CONNECTION_EVENT_RETENTION_DAYS, purgeOldConnectionEvents } from '../services/connections/connectionEventService';
@@ -19,7 +20,7 @@ export const connectionEventCleanupQueue = process.env.NODE_ENV === 'test'
     } as any)
     : new Bull('connection-event-cleanup', {
         redis: redisConfig,
-        defaultJobOptions: { attempts: 3, backoff: { type: 'exponential', delay: 5000 } },
+        defaultJobOptions: { ...JOB_RETENTION, attempts: 3, backoff: { type: 'exponential', delay: 5000 } },
     });
 
 export const processPurgeConnectionEvents = async () => {
