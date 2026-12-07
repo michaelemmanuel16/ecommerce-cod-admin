@@ -1,4 +1,5 @@
 import Bull from 'bull';
+import { JOB_RETENTION } from './jobRetention';
 import logger from '../utils/logger';
 import { runStockCheck } from '../services/stockCheckService';
 import { DEFAULT_TIME_ZONE } from '../services/kpi/dates';
@@ -19,6 +20,7 @@ export const stockCheckQueue = process.env.NODE_ENV === 'test'
     : new Bull('stock-check', {
         redis: redisConfig,
         defaultJobOptions: {
+            ...JOB_RETENTION,
             attempts: 3,
             backoff: {
                 type: 'exponential',

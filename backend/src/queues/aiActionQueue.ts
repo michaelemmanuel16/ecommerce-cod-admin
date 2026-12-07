@@ -1,4 +1,5 @@
 import Bull from 'bull';
+import { JOB_RETENTION } from './jobRetention';
 import logger from '../utils/logger';
 import { forEachTenant } from '../utils/tenantLoop';
 import { expireAiActions } from '../services/aiActionService';
@@ -19,7 +20,7 @@ export const aiActionQueue = process.env.NODE_ENV === 'test'
     } as any)
     : new Bull('ai-action-expiry', {
         redis: redisConfig,
-        defaultJobOptions: { attempts: 3, backoff: { type: 'exponential', delay: 5000 } },
+        defaultJobOptions: { ...JOB_RETENTION, attempts: 3, backoff: { type: 'exponential', delay: 5000 } },
     });
 
 // Proposed for more than 24 h -> expired; confirmed for more than 15 min -> failed. Once per tenant, each in its own tenant context.

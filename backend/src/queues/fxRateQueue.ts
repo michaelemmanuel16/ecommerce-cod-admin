@@ -1,4 +1,5 @@
 import Bull from 'bull';
+import { JOB_RETENTION } from './jobRetention';
 import { refreshAutoRates } from '../services/fxService';
 import logger from '../utils/logger';
 import { forEachTenant } from '../utils/tenantLoop';
@@ -20,6 +21,7 @@ export const fxRateQueue = process.env.NODE_ENV === 'test'
     : new Bull('fx-rate-refresh', {
         redis: redisConfig,
         defaultJobOptions: {
+            ...JOB_RETENTION,
             attempts: 3,
             backoff: {
                 type: 'exponential',
