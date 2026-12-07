@@ -6,6 +6,9 @@ on:
     paths:
       - 'backend/**'
       - 'scripts/deploy*.sh'
+      - 'scripts/lib/**'
+      - 'scripts/setup-zero-downtime-nginx.sh'
+      - 'deploy/**'
       - 'scripts/tests/**'
       - '.github/workflows/backend-ci.yml'
       - '.github/actions/setup-backend/**'
@@ -35,6 +38,9 @@ jobs:
 
       - name: Deploy scripts stop when migrate deploy fails
         run: bash scripts/tests/deploy-guard.sh
+
+      - name: Blue-green deploy tests
+        run: bash scripts/tests/bluegreen.sh
 
   # One entry for the unit tests (everything outside __tests__/integration) and one per integration shard.
   # SHARD_TOTAL (below) is the number of numeric entries in the matrix. Each entry has its own Postgres and Redis,
