@@ -764,3 +764,117 @@ describe('WebhookService API-key /import with a configured product', () => {
     ).rejects.toMatchObject({ statusCode: 404 });
   });
 });
+
+describe('WebhookService add-on item lines (webhook addonItems mapping)', () => {
+  const webhookService = new WebhookService();
+  const mainProduct = { id: 5, name: 'Magic Groove', sku: 'MG-1', price: 225 };
+  const catalogue = [
+    { id: 11, sku: 'ADD-KIDS', tenantId: 'tenant-1' },
+    { id: 12, sku: 'ADD-PEN', tenantId: 'tenant-1' },
+    { id: 99, sku: 'OTHER-TENANT', tenantId: 'tenant-2' },
+  ];
+  const baseMapping = { customerPhone: 'customer_phone', deliveryAddress: 'address', package: 'package', totalAmount: 'amount' } as Record<string, string>;
+  const config = (fieldMapping: Record<string, string>) => ({
+    id: 9, tenantId: 'tenant-1', name: 'Bot', apiKey: 'key-1', isActive: true,
+    productId: 5, product: mainProduct, fieldMapping,
+  });
+  const addons = [
+    { sku: 'ADD-KIDS', quantity: 1, unitPrice: 90 },
+    { sku: 'ADD-PEN', quantity: 2, unitPrice: 15.5 },
+  ];
+  const body = (extra: Record<string, unknown> = {}) => ({
+    customer_phone: '+233200000001', address: '1 Main St', package: 'BUY ONE SET - GH₵225', amount: 345, ...extra,
+  });
+
+  const run = async (fieldMapping: Record<string, string>, payload: Record<string, unknown>) => {
+    (orderService.createOrder as any).mockResolvedValue({ id: 1 });
+    prismaMock.webhookLog.create.mockResolvedValue({ id: 'log-1' } as any);
+    prismaMock.webhookLog.update.mockResolvedValue({} as any);
+    prismaMock.webhookConfig.findFirst.mockResolvedValue(config(fieldMapping) as any);
+    prismaMock.customer.findMany.mockResolvedValue([{ id: 7, phoneNumber: '+233200000001' } as any]);
+    prismaMock.order.count.mockResolvedValue(0);
+    prismaMock.order.findMany.mockResolvedValue([] as any);
+    // Emulates the tenant scope: a SKU only matches inside the tenant named in the query
+    prismaMock.product.findFirst.mockImplementation(((args: any) => {
+      const sku = args?.where?.sku?.equals ?? args?.where?.OR?.[1]?.sku?.equals;
+      const found = catalogue.find((p) => p.sku.toLowerCase() === String(sku).toLowerCase() && p.tenantId === args?.where?.tenantId);
+      return Promise.resolve(found ?? null);
+    }) as any);
+    const result = await webhookService.processWebhook({
+      apiKey: 'key-1', body: payload, headers: {}, endpoint: '/import', method: 'POST',
+    } as any);
+    return { result, order: (orderService.createOrder as any).mock.calls[0]?.[0] };
+  };
+
+  it('adds one item line per add-on and keeps the mapped total', async () => {
+    const { result, order } = await run({ ...baseMapping, addonItems: 'addons' }, body({ addons }));
+    expect(result.results.failed).toBe(0);
+    expect(order.orderItems).toHaveLength(3);
+    expect(order.orderItems.slice(1).map((i: any) => [i.productId, i.quantity, Number(i.unitPrice)])).toEqual([[11, 1, 90], [12, 2, 15.5]]);
+    expect(Number(order.totalAmount)).toBe(345);
+    expect(order.notes ?? '').not.toContain('Add-on not matched');
+  });
+
+  it('adds the add-on lines to subtotal and total when no totalAmount is mapped', async () => {
+    const { mapping } = { mapping: { ...baseMapping, addonItems: 'addons' } };
+    delete (mapping as any).totalAmount;
+    const { order } = await run(mapping, body({ addons }));
+    expect(Number(order.subtotal)).toBe(225 + 90 + 31);
+    expect(Number(order.totalAmount)).toBe(225 + 90 + 31);
+  });
+
+  it('without the addonItems mapping the order is exactly as before (one item, addons key ignored)', async () => {
+    const { order } = await run(baseMapping, body({ addons }));
+    expect(order.orderItems).toHaveLength(1);
+    expect(order.orderItems[0].productId).toBe(5);
+    expect(order.notes).toBe('Package: BUY ONE SET - GH₵225');
+    expect(Number(order.totalAmount)).toBe(345);
+    expect(prismaMock.product.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('skips an unknown SKU, notes it, and still creates the order', async () => {
+    const { result, order } = await run({ ...baseMapping, addonItems: 'addons' }, body({
+      addons: [addons[0], { sku: 'NOPE-1', quantity: 1, unitPrice: 10 }],
+    }));
+    expect(result.results.failed).toBe(0);
+    expect(order.orderItems).toHaveLength(2);
+    expect(order.notes).toContain('Add-on not matched: NOPE-1');
+  });
+
+  it('does not match a SKU that belongs to another tenant', async () => {
+    const { order } = await run({ ...baseMapping, addonItems: 'addons' }, body({
+      addons: [{ sku: 'OTHER-TENANT', quantity: 1, unitPrice: 10 }],
+    }));
+    expect(order.orderItems).toHaveLength(1);
+    expect(order.notes).toContain('Add-on not matched: OTHER-TENANT');
+  });
+
+  it('skips invalid entries (no sku, quantity below 1, bad price) with a note', async () => {
+    const { result, order } = await run({ ...baseMapping, addonItems: 'addons' }, body({
+      addons: [{ quantity: 1, unitPrice: 5 }, { sku: 'ADD-KIDS', quantity: 0, unitPrice: 5 }, { sku: 'ADD-PEN', quantity: 1, unitPrice: 'abc' }],
+    }));
+    expect(result.results.failed).toBe(0);
+    expect(order.orderItems).toHaveLength(1);
+    expect(order.notes).toContain('Add-on not matched: ADD-KIDS');
+    expect(order.notes).toContain('Add-on not matched: ADD-PEN');
+  });
+
+  it('accepts addons as a JSON string', async () => {
+    const { order } = await run({ ...baseMapping, addonItems: 'addons' }, body({ addons: JSON.stringify(addons) }));
+    expect(order.orderItems).toHaveLength(3);
+  });
+
+  it('still skips a repeated external order id', async () => {
+    prismaMock.order.findMany.mockResolvedValue([{ externalOrderId: 'ext-1' }] as any);
+    prismaMock.webhookLog.create.mockResolvedValue({ id: 'log-1' } as any);
+    prismaMock.webhookLog.update.mockResolvedValue({} as any);
+    prismaMock.webhookConfig.findFirst.mockResolvedValue(config({ ...baseMapping, addonItems: 'addons', externalOrderId: 'order_id' }) as any);
+    prismaMock.customer.findMany.mockResolvedValue([{ id: 7, phoneNumber: '+233200000001' } as any]);
+    prismaMock.product.findFirst.mockResolvedValue(catalogue[0] as any);
+    const result = await webhookService.processWebhook({
+      apiKey: 'key-1', body: body({ addons, order_id: 'ext-1' }), headers: {}, endpoint: '/import', method: 'POST',
+    } as any);
+    expect(result.results.skipped).toBe(1);
+    expect(orderService.createOrder).not.toHaveBeenCalled();
+  });
+});

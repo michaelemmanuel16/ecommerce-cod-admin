@@ -25,7 +25,7 @@ const ATTRIBUTION_RAW_KEYS = {
 const KNOWN_FIELDS = new Set([
   'customerPhone', 'alternativePhone', 'customerFirstName', 'customerLastName', 'customerEmail',
   'deliveryAddress', 'deliveryState', 'deliveryArea', 'notes', 'quantity', 'package', 'price',
-  'subtotal', 'shippingCost', 'deliveryFee', 'totalAmount', 'productName',
+  'subtotal', 'shippingCost', 'deliveryFee', 'totalAmount', 'productName', 'addonItems',
   // M8b ad data: stored on the order's attribution columns, not in the notes.
   ...Object.keys(ATTRIBUTION_RAW_KEYS),
 ]);
@@ -625,11 +625,17 @@ export class WebhookService {
           if (productName && !product) extraNotes.push(`Product not matched: ${productName}`);
         }
 
+        // Add-on item lines: only when the config maps `addonItems`. Without it the order is built as before.
+        const addonLines = 'addonItems' in mapping
+          ? await this.buildAddonLines(mappedData.addonItems, webhookConfig?.tenantId, extraNotes)
+          : [];
+        const addonTotal = Money.sum(addonLines.map((l) => Money.mul(l.quantity, l.unitPrice)));
+
         // Calculate totals
         // The parsed price from package field is the TOTAL price for the package, not per-unit
         // Example: "BUY THREE SETS - GH₵675" means 3 sets for 675 total (not 675 each)
         const itemTotal = price; // Use price as-is (it's already the total)
-        const subtotal = mappedData.subtotal ? this.parseMoneyField(mappedData.subtotal) : itemTotal;
+        const subtotal = mappedData.subtotal ? this.parseMoneyField(mappedData.subtotal) : Money.add(itemTotal, addonTotal);
         const shippingCost = this.parseMoneyField(mappedData.shippingCost || mappedData.deliveryFee || externalOrder.shipping_cost || externalOrder.delivery_fee);
         const totalAmount = Money.roundHalfUp(
           mappedData.totalAmount ? this.parseMoneyField(mappedData.totalAmount) : Money.add(subtotal, shippingCost)
@@ -670,11 +676,14 @@ export class WebhookService {
         try {
           createdOrder = await orderService.createOrder({
             customerId: customer.id,
-            orderItems: product ? [{
-              productId: product.id,
-              quantity,
-              unitPrice: quantity > 0 ? Money.roundHalfUp(Money.div(price, quantity), 4) : price,
-            }] : [],
+            orderItems: [
+              ...(product ? [{
+                productId: product.id,
+                quantity,
+                unitPrice: quantity > 0 ? Money.roundHalfUp(Money.div(price, quantity), 4) : price,
+              }] : []),
+              ...addonLines,
+            ],
             subtotal,
             shippingCost,
             totalAmount,
@@ -744,6 +753,46 @@ export class WebhookService {
     return Object.entries(mapping)
       .filter(([internal, external]) => !KNOWN_FIELDS.has(internal) && externalData[external] !== undefined && externalData[external] !== '')
       .map(([internal, external]) => `${internal}: ${typeof externalData[external] === 'object' ? JSON.stringify(externalData[external]) : externalData[external]}`);
+  }
+
+  /**
+   * Add-on item lines from the payload value mapped to `addonItems`: an array, or a JSON string of one, of
+   * { sku, quantity, unitPrice }. The SKU is looked up inside the config's tenant only. An entry that does not
+   * match or is not valid is skipped with an "Add-on not matched" note. It never fails the order.
+   */
+  private async buildAddonLines(
+    raw: unknown,
+    tenantId: string | null | undefined,
+    notes: string[],
+  ): Promise<Array<{ productId: number; quantity: number; unitPrice: Money.Money }>> {
+    if (raw === undefined || raw === null || raw === '') return [];
+    let entries: unknown = raw;
+    if (typeof raw === 'string') {
+      try { entries = JSON.parse(raw); } catch { entries = null; }
+    }
+    if (!Array.isArray(entries)) {
+      notes.push('Add-on not matched: add-ons could not be read');
+      return [];
+    }
+    const lines: Array<{ productId: number; quantity: number; unitPrice: Money.Money }> = [];
+    for (const entry of entries) {
+      const sku = typeof entry?.sku === 'string' ? entry.sku.trim() : '';
+      const quantity = Number(entry?.quantity);
+      const unitPrice = Money.tryParse(typeof entry?.unitPrice === 'string' ? entry.unitPrice.trim() : entry?.unitPrice);
+      if (!sku || !Number.isInteger(quantity) || quantity < 1 || !unitPrice || Money.lt(unitPrice, 0)) {
+        notes.push(`Add-on not matched: ${sku || '(no sku)'}`);
+        continue;
+      }
+      const product = await prisma.product.findFirst({
+        where: { sku: { equals: sku, mode: 'insensitive' }, ...(tenantId ? { tenantId } : {}) },
+      });
+      if (!product) {
+        notes.push(`Add-on not matched: ${sku}`);
+        continue;
+      }
+      lines.push({ productId: product.id, quantity, unitPrice: Money.roundHalfUp(unitPrice, 4) });
+    }
+    return lines;
   }
 
   /**
