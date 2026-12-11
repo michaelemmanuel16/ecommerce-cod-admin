@@ -12,8 +12,8 @@ import { generateApiKey, generateSecret } from '../../utils/webhookValidation';
 const INTERNAL_FIELDS: Array<[string, string]> = [
   ['customerPhone', 'Phone'], ['alternativePhone', 'Other phone'], ['customerFirstName', 'Customer name'],
   ['customerLastName', 'Last name'], ['customerEmail', 'Email'], ['deliveryAddress', 'Address'],
-  ['deliveryState', 'Region'], ['deliveryArea', 'Area'], ['quantity', 'Quantity'], ['package', 'Package'],
-  ['price', 'Price'], ['totalAmount', 'Total'], ['notes', 'Notes'],
+  ['deliveryState', 'Region'], ['deliveryArea', 'Area'], ['quantity', 'Quantity'],
+  ['totalAmount', 'Total'], ['addonItems', 'Add-on items'], ['notes', 'Notes'],
 ];
 
 interface Row { external: string; internal: string }
