@@ -866,6 +866,20 @@ describe('WebhookService add-on item lines (webhook addonItems mapping)', () => 
     expect(order.orderItems).toHaveLength(3);
   });
 
+  it('adds no add-on lines when the payload has more than 20 add-ons', async () => {
+    const many = Array.from({ length: 21 }, () => addons[0]);
+    const { result, order } = await run({ ...baseMapping, addonItems: 'addons' }, body({ addons: many }));
+    expect(result.results.failed).toBe(0);
+    expect(order.orderItems).toHaveLength(1);
+    expect(order.notes).toContain('Add-on not matched: 21 add-on(s) not added');
+  });
+
+  it('notes a JSON string that is not a list', async () => {
+    const { order } = await run({ ...baseMapping, addonItems: 'addons' }, body({ addons: '42' }));
+    expect(order.orderItems).toHaveLength(1);
+    expect(order.notes).toContain('Add-on not matched: add-ons could not be read');
+  });
+
   it('still skips a repeated external order id', async () => {
     prismaMock.order.findMany.mockResolvedValue([{ externalOrderId: 'ext-1' }] as any);
     prismaMock.webhookLog.create.mockResolvedValue({ id: 'log-1' } as any);

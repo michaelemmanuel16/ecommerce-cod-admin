@@ -21,6 +21,7 @@ const ATTRIBUTION_RAW_KEYS = {
   clientIp: 'client_ip', clientUserAgent: 'client_user_agent', eventSourceUrl: 'event_source_url',
 } as const;
 
+const MAX_ADDON_ENTRIES = 20;
 /** Internal field names a mapping may fill. A mapped value for any other name goes to the order notes. */
 const KNOWN_FIELDS = new Set([
   'customerPhone', 'alternativePhone', 'customerFirstName', 'customerLastName', 'customerEmail',
@@ -774,6 +775,11 @@ export class WebhookService {
       notes.push('Add-on not matched: add-ons could not be read');
       return [];
     }
+    // Never look up SKUs across tenants; cap the list so one payload cannot flood the order.
+    if (!tenantId || entries.length > MAX_ADDON_ENTRIES) {
+      notes.push(`Add-on not matched: ${entries.length} add-on(s) not added`);
+      return [];
+    }
     const lines: Array<{ productId: number; quantity: number; unitPrice: Money.Money; itemType: 'upsell' }> = [];
     for (const entry of entries) {
       const sku = typeof entry?.sku === 'string' ? entry.sku.trim() : '';
@@ -784,7 +790,7 @@ export class WebhookService {
         continue;
       }
       const product = await prisma.product.findFirst({
-        where: { sku: { equals: sku, mode: 'insensitive' }, ...(tenantId ? { tenantId } : {}) },
+        where: { sku: { equals: sku, mode: 'insensitive' }, tenantId },
       });
       if (!product) {
         notes.push(`Add-on not matched: ${sku}`);
