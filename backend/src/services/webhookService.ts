@@ -764,7 +764,7 @@ export class WebhookService {
     raw: unknown,
     tenantId: string | null | undefined,
     notes: string[],
-  ): Promise<Array<{ productId: number; quantity: number; unitPrice: Money.Money }>> {
+  ): Promise<Array<{ productId: number; quantity: number; unitPrice: Money.Money; itemType: 'upsell' }>> {
     if (raw === undefined || raw === null || raw === '') return [];
     let entries: unknown = raw;
     if (typeof raw === 'string') {
@@ -774,7 +774,7 @@ export class WebhookService {
       notes.push('Add-on not matched: add-ons could not be read');
       return [];
     }
-    const lines: Array<{ productId: number; quantity: number; unitPrice: Money.Money }> = [];
+    const lines: Array<{ productId: number; quantity: number; unitPrice: Money.Money; itemType: 'upsell' }> = [];
     for (const entry of entries) {
       const sku = typeof entry?.sku === 'string' ? entry.sku.trim() : '';
       const quantity = Number(entry?.quantity);
@@ -790,7 +790,8 @@ export class WebhookService {
         notes.push(`Add-on not matched: ${sku}`);
         continue;
       }
-      lines.push({ productId: product.id, quantity, unitPrice: Money.roundHalfUp(unitPrice, 4) });
+      // 'upsell', like checkout-form add-ons, so the upsell report counts them.
+      lines.push({ productId: product.id, quantity, unitPrice: Money.roundHalfUp(unitPrice, 4), itemType: 'upsell' });
     }
     return lines;
   }

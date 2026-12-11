@@ -811,6 +811,8 @@ describe('WebhookService add-on item lines (webhook addonItems mapping)', () => 
     expect(result.results.failed).toBe(0);
     expect(order.orderItems).toHaveLength(3);
     expect(order.orderItems.slice(1).map((i: any) => [i.productId, i.quantity, Number(i.unitPrice)])).toEqual([[11, 1, 90], [12, 2, 15.5]]);
+    expect(order.orderItems.slice(1).every((i: any) => i.itemType === 'upsell')).toBe(true);
+    expect(order.orderItems[0].itemType).toBeUndefined();
     expect(Number(order.totalAmount)).toBe(345);
     expect(order.notes ?? '').not.toContain('Add-on not matched');
   });
