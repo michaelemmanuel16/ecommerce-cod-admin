@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import clsx from 'clsx';
 import { PanelLeftClose, PanelLeftOpen, Zap } from 'lucide-react';
 import { Country } from 'country-state-city';
@@ -29,6 +29,7 @@ function countryOf(currency: string): string {
 
 export function Sidebar({ collapsed, onToggleCollapsed, mobileOpen, onNavigate }: SidebarProps) {
   const { pathname } = useLocation();
+  const navigate = useNavigate();
   const user = useAuthStore((s) => s.user);
   const menu = useAuthStore((s) => s.menu);
   const roles = useAuthStore((s) => s.roles);
@@ -63,7 +64,16 @@ export function Sidebar({ collapsed, onToggleCollapsed, mobileOpen, onNavigate }
       >
         <item.icon />
         <span className="lbl">{item.label}</span>
-        {n > 0 && <span className="pill" aria-label={`${n} waiting`}>{n > 99 ? '99+' : n}</span>}
+        {n > 0 && (
+          <span
+            className="pill"
+            aria-label={`${n} waiting`}
+            title={item.countTo ? `Open the ${n} waiting` : undefined}
+            onClick={item.countTo ? (e) => { e.preventDefault(); e.stopPropagation(); navigate(item.countTo as string); onNavigate(); } : undefined}
+          >
+            {n > 99 ? '99+' : n}
+          </span>
+        )}
       </Link>
     );
   };
