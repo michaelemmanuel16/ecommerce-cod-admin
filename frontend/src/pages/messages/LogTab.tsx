@@ -55,8 +55,11 @@ export function LogTab() {
     if (retrying.has(id)) return;
     setRetrying((s) => new Set(s).add(id));
     try {
-      await messagesService.retry(id);
-      say('Message sent again');
+      // The API answers 201 for every attempt it logged: a send that failed again or a switched-off channel is not "sent"
+      const r = await messagesService.retry(id);
+      if (r.sent) say('Message sent again');
+      else if (r.skipped) say('Not sent: this channel is switched off in Connections');
+      else say(r.error ? `Not sent: ${r.error}` : 'Not sent: the provider refused the message');
       void data.reload();
     } catch (err) {
       say(await apiMessage(err, 'Could not send the message again'));
