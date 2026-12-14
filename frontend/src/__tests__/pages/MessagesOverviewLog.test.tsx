@@ -6,7 +6,7 @@ import { ToastProvider } from '../../components/ui-v2';
 import { Messages } from '../../pages/Messages';
 import { figures, logRow } from '../fixtures/messages';
 
-const svc = vi.hoisted(() => ({ overview: vi.fn(), log: vi.fn(), listConversations: vi.fn() }));
+const svc = vi.hoisted(() => ({ overview: vi.fn(), log: vi.fn(), listConversations: vi.fn(), retry: vi.fn() }));
 vi.mock('../../services/messages.service', () => ({ messagesService: svc }));
 vi.mock('../../services/communication.service', () => ({ communicationService: { getCampaigns: vi.fn().mockResolvedValue([]) } }));
 vi.mock('../../hooks/usePermissions', () => ({
@@ -127,5 +127,71 @@ describe('Messages page: Message log', () => {
     await user.click(screen.getByRole('button', { name: 'Previous page' }));
     expect(await screen.findByText('Ama Mensah')).toBeInTheDocument();
     expect(svc.log.mock.calls.at(-1)![0].cursor).toBeUndefined();
+  });
+});
+
+describe('Messages page: Retry on failed rows', () => {
+  it('shows Retry on failed rows only', async () => {
+    renderPage('/messages?tab=log');
+    await screen.findByText('Ama Mensah');
+    expect(screen.getAllByRole('button', { name: 'Retry' })).toHaveLength(1);
+    const failed = screen.getByText('Number is not on WhatsApp').closest('tr') as HTMLElement;
+    expect(within(failed).getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+  });
+
+  it('calls the service with the row id, says it sent, and reloads the list', async () => {
+    svc.retry.mockResolvedValue({ sent: true, skipped: false });
+    const user = userEvent.setup();
+    renderPage('/messages?tab=log');
+    await screen.findByText('Ama Mensah');
+    const calls = svc.log.mock.calls.length;
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(svc.retry).toHaveBeenCalledWith(2);
+    expect(await screen.findByText('Message sent again')).toBeInTheDocument();
+    await waitFor(() => expect(svc.log.mock.calls.length).toBeGreaterThan(calls));
+  });
+
+  it('shows the server sentence when the retry is refused', async () => {
+    const body = JSON.stringify({ message: 'This message was already sent again' });
+    svc.retry.mockRejectedValue({ response: { status: 409, data: { message: 'This message was already sent again' } }, message: body });
+    const user = userEvent.setup();
+    renderPage('/messages?tab=log');
+    await screen.findByText('Ama Mensah');
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('This message was already sent again')).toBeInTheDocument();
+  });
+
+  it('disables the button and says Sending while the call runs', async () => {
+    let done!: (v: { sent: boolean; skipped: boolean }) => void;
+    svc.retry.mockReturnValue(new Promise((r) => { done = r; }));
+    const user = userEvent.setup();
+    renderPage('/messages?tab=log');
+    await screen.findByText('Ama Mensah');
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    const busy = await screen.findByRole('button', { name: 'Sending…' });
+    expect(busy).toBeDisabled();
+    await user.click(busy);
+    expect(svc.retry).toHaveBeenCalledTimes(1);
+    done({ sent: true, skipped: false });
+    await screen.findByRole('button', { name: 'Retry' });
+  });
+
+  it('says it was not sent when the provider fails again', async () => {
+    svc.retry.mockResolvedValue({ sent: false, skipped: false, error: 'WhatsApp API error 500' });
+    const user = userEvent.setup();
+    renderPage('/messages?tab=log');
+    await screen.findByText('Ama Mensah');
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Not sent: WhatsApp API error 500')).toBeInTheDocument();
+    expect(screen.queryByText('Message sent again')).not.toBeInTheDocument();
+  });
+
+  it('says the channel is off when the send was skipped', async () => {
+    svc.retry.mockResolvedValue({ sent: false, skipped: true, error: 'provider_disabled' });
+    const user = userEvent.setup();
+    renderPage('/messages?tab=log');
+    await screen.findByText('Ama Mensah');
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Not sent: this channel is switched off in Connections')).toBeInTheDocument();
   });
 });
