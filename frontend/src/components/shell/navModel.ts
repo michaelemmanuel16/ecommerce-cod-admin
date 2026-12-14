@@ -17,6 +17,8 @@ export interface NavItem {
   to: string | null;
   /** Count shown as the coral pill. */
   count?: keyof NavCounts;
+  /** Where a click on the pill goes, when not `to`: the list of the things it counts. */
+  countTo?: string;
   /** Lit only on `to` itself, not on pages under it. */
   exact?: boolean;
   /**
@@ -73,7 +75,7 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     label: 'Money',
     items: [
-      { key: 'finance', label: 'Finance', icon: Wallet, to: '/finance', count: 'financeOpen' },
+      { key: 'finance', label: 'Finance', icon: Wallet, to: '/finance', count: 'financeOpen', countTo: '/finance/findings' },
       { key: 'marketing', label: 'Marketing', icon: Megaphone, to: '/marketing' },
       { key: 'reports', label: 'Reports', icon: BarChart3, to: '/reports' },
       { key: 'earningsHistory', label: 'Earnings history', icon: History, to: '/earnings-history' },

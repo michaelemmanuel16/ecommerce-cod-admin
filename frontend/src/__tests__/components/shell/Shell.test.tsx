@@ -44,6 +44,8 @@ function renderShell(path = '/orders') {
           <Route path="orders" element={<p>Orders page</p>} />
           <Route path="restyled" element={<RestyledPage />} />
           <Route path="customers" element={<p>Customers page</p>} />
+          <Route path="finance" element={<p>Finance page</p>} />
+          <Route path="finance/findings" element={<p>Findings page</p>} />
         </Route>
       </Routes>
     </MemoryRouter>,
@@ -80,6 +82,15 @@ describe('Shell', () => {
     expect(within(orders).queryByText('64')).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('link', { name: /Customers/ }));
     expect(await screen.findByText('Customers page')).toBeInTheDocument();
+  });
+
+  it('opens the Findings list from the Finance pill, and the Finance page from the rest of the link', async () => {
+    renderShell();
+    const finance = await screen.findByRole('link', { name: /Finance/ });
+    await userEvent.click(await within(finance).findByText('2'));
+    expect(await screen.findByText('Findings page')).toBeInTheDocument();
+    await userEvent.click(within(screen.getByRole('link', { name: /Finance/ })).getByText('Finance'));
+    expect(await screen.findByText('Finance page')).toBeInTheDocument();
   });
 
   it('shows only menu keys that have a page: Targets opens /targets', async () => {
