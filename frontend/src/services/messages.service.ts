@@ -90,6 +90,12 @@ export const messagesService = {
     return data;
   },
 
+  /** POST /api/messages/:id/retry: sends a failed message again as a new log row. The API refuses it with a sentence (already retried, opted out, ...). */
+  async retry(id: number): Promise<{ sent: boolean; skipped: boolean; error?: string }> {
+    const { data } = await apiClient.post<{ sent: boolean; skipped: boolean; error?: string }>(`/api/messages/${id}/retry`, {}, quiet);
+    return data;
+  },
+
   /** GET /api/orders/:id/messages or /api/customers/:id/messages: what was sent about one order or to one customer, with status. */
   async forSubject(type: 'order' | 'customer', id: number): Promise<TrackedMessages> {
     const { data } = await apiClient.get<TrackedMessages>(`/api/${type}s/${id}/messages`, { skipCache: true, ...quiet });
