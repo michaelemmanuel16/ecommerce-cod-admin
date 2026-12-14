@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Search, List } from 'lucide-react';
 import { BlockError } from '../dashboard/blocks/Frame';
-import { EmptyState, Pagination, Select, Skeleton, Table, Tag } from '../../components/ui-v2';
+import { Button, EmptyState, Pagination, Select, Skeleton, Table, Tag, useToast } from '../../components/ui-v2';
 import { messagesService } from '../../services/messages.service';
 import { formatStamp } from '../../utils/format';
+import { apiMessage } from '../orders/importText';
 import { CHANNEL_LABEL, STATUS_LABEL, STATUS_TONE, clipReason } from './format';
 import { datesFor, isLogRangeKey, LOG_RANGES, type LogRangeKey } from './range';
 import { useLoad } from './useLoad';
@@ -21,6 +22,9 @@ const isChannel = (v: string | null): v is Channel => v === 'whatsapp' || v === 
  */
 export function LogTab() {
   const [params] = useSearchParams();
+  const say = useToast();
+  // Ids of failed rows being sent again: one click each, no double send
+  const [retrying, setRetrying] = useState<Set<number>>(new Set());
   // A tile on the Overview opens the log with its status, range and channel in the address
   const [channel, setChannel] = useState<Channel | ''>(() => (isChannel(params.get('channel')) ? (params.get('channel') as Channel) : ''));
   const [status, setStatus] = useState<LogStatus | ''>(() => (isStatus(params.get('status')) ? (params.get('status') as LogStatus) : ''));
@@ -46,6 +50,20 @@ export function LogTab() {
     `${channel}|${status}|${range}|${recipient}|${cursor ?? ''}`,
   );
   const filtered = !!(channel || status || recipient || range !== 'any');
+
+  const retry = async (id: number) => {
+    if (retrying.has(id)) return;
+    setRetrying((s) => new Set(s).add(id));
+    try {
+      await messagesService.retry(id);
+      say('Message sent again');
+      void data.reload();
+    } catch (err) {
+      say(await apiMessage(err, 'Could not send the message again'));
+    } finally {
+      setRetrying((s) => { const n = new Set(s); n.delete(id); return n; });
+    }
+  };
 
   const go = (next: number) => {
     if (next > page && data.data?.nextCursor) setCursors((c) => [...c, data.data!.nextCursor!]);
@@ -100,7 +118,7 @@ export function LogTab() {
               { key: 'tpl', header: 'Template', render: (r) => r.templateName ?? '-' },
               {
                 key: 'status', header: 'Status',
-                render: (r) => <><Tag tone={STATUS_TONE[r.status] ?? 'n'}>{STATUS_LABEL[r.status]}</Tag>{r.status === 'failed' && r.errorMessage && <span className="pct err" title={r.errorMessage}>{clipReason(r.errorMessage)}</span>}</>,
+                render: (r) => <><Tag tone={STATUS_TONE[r.status] ?? 'n'}>{STATUS_LABEL[r.status]}</Tag>{r.status === 'failed' && r.errorMessage && <span className="pct err" title={r.errorMessage}>{clipReason(r.errorMessage)}</span>}{r.status === 'failed' && <Button size="mini" style={{ marginLeft: 10 }} disabled={retrying.has(r.id)} onClick={() => void retry(r.id)}>{retrying.has(r.id) ? 'Sending…' : 'Retry'}</Button>}</>,
               },
               { key: 'order', header: 'Order', render: (r) => (r.order ? <Link className="lnk" to={`/orders/${r.order.id}`}>#{r.order.id}</Link> : '-') },
             ]}
