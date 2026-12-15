@@ -2,6 +2,7 @@ import { Response } from 'express';
 import { AuthRequest } from '../types';
 import { AppError } from '../middleware/errorHandler';
 import { listFindings, updateFinding } from '../services/findingService';
+import { getLedgerGapDetail } from '../services/ledgerGapDetailService';
 import { findingListQuerySchema, findingPatchSchema } from '../validators/findingSchema';
 import { formatIssues } from '../tools/shared';
 
@@ -23,4 +24,9 @@ export const update = async (req: AuthRequest, res: Response): Promise<void> => 
   const parsed = findingPatchSchema.safeParse(req.body ?? {});
   if (!parsed.success) throw new AppError(formatIssues(parsed.error), 400);
   res.json({ finding: await updateFinding(req.user!, idOf(req.params.id), parsed.data) });
+};
+
+/** GET /api/findings/:id/detail: the orders behind a ledger_gap Finding (read only). Other types give 400. */
+export const detail = async (req: AuthRequest, res: Response): Promise<void> => {
+  res.json(await getLedgerGapDetail(idOf(req.params.id)));
 };
