@@ -16,6 +16,7 @@ import { resolveTenantId } from '../utils/tenantContext';
 import { deliveredRevenueByDay, deliveredRevenueByOrder } from './kpi/revenue';
 import { getStoreTimeZone, localDate, shiftYmd, startOfDay, YMD } from './kpi/dates';
 import { dayLabel, ledgerByDay } from './ledgerCheckService';
+import { formatOrderNumber } from '../utils/orderNumber';
 
 const TOLERANCE = '0.01';
 /** Journal entries of these source types point at an order through sourceId. */
@@ -159,7 +160,7 @@ export async function getLedgerGapDetail(findingId: number): Promise<LedgerGapDe
     const entryDays = entryDaysOf.get(id) ?? [];
     return {
       orderId: id,
-      orderRef: `#${id}`,
+      orderRef: formatOrderNumber(id),
       status,
       orderAmount: Money.toApi(orderAmount),
       ledgerAmount: Money.toApi(ledgerAmount),
