@@ -49,12 +49,48 @@ export interface FindingChange {
   explanation?: string;
 }
 
+export type LedgerGapReasonCode = 'date_moved' | 'not_booked' | 'booked_not_delivered' | 'amount_differs' | 'no_order' | 'other';
+
+/** One order (or ledger entry with no order) behind a ledger gap day. Amounts are in the store currency. */
+export interface LedgerGapLine {
+  orderId: number | null;
+  orderRef: string | null;
+  status: string | null;
+  orderAmount: number;
+  ledgerAmount: number;
+  difference: number;
+  /** Store-zone day, YYYY-MM-DD. */
+  deliveryDate: string | null;
+  ledgerEntryDates: string[];
+  reason: { code: LedgerGapReasonCode; text: string };
+}
+
+export interface LedgerGapDetail {
+  day: string;
+  orderRevenue: number;
+  ledgerRevenue: number;
+  gap: number;
+  lines: LedgerGapLine[];
+}
+
 const row = (f: Finding): Finding => ({ ...f, amount: f.amount === null || f.amount === undefined ? null : parseMoney(f.amount) });
 
 export const findingsService = {
   async list(filters: FindingFilters): Promise<FindingList> {
     const { data } = await apiClient.get<FindingList>('/api/findings', { params: filters, quiet: true });
     return { findings: data.findings.map(row), pagination: data.pagination };
+  },
+
+  /** GET /api/findings/:id/detail: the orders behind a ledger_gap Finding. */
+  async detail(id: number): Promise<LedgerGapDetail> {
+    const { data } = await apiClient.get<LedgerGapDetail>(`/api/findings/${id}/detail`, { quiet: true });
+    return {
+      day: data.day,
+      orderRevenue: parseMoney(data.orderRevenue),
+      ledgerRevenue: parseMoney(data.ledgerRevenue),
+      gap: parseMoney(data.gap),
+      lines: data.lines.map((l) => ({ ...l, orderAmount: parseMoney(l.orderAmount), ledgerAmount: parseMoney(l.ledgerAmount), difference: parseMoney(l.difference) })),
+    };
   },
 
   async update(id: number, change: FindingChange): Promise<Finding> {

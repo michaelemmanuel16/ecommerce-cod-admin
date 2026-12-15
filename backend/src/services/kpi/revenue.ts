@@ -143,40 +143,68 @@ interface SignedRevenueRow {
  * a returned order that has a `delivered` history row adds at the booked time and subtracts at returnedAt.
  * orders.* timestamps are UTC `timestamp without time zone`, so they are tagged UTC first and then moved to the zone.
  */
-async function signedRevenueRows(tenantId: string, from: Date, to: Date, scope: RevenueScope): Promise<SignedRevenueRow[]> {
-  const zone = getStoreTimeZone(tenantId);
+function revenueMoves(tenantId: string, from: Date, to: Date, scope: RevenueScope): Prisma.Sql {
   const rep = scope.customerRepId !== undefined ? Prisma.sql`AND o.customer_rep_id = ${scope.customerRepId}` : Prisma.empty;
   const agent = scope.deliveryAgentId !== undefined ? Prisma.sql`AND o.delivery_agent_id = ${scope.deliveryAgentId}` : Prisma.empty;
+  return Prisma.sql`
+    SELECT COALESCE(o.delivery_date, o.updated_at) AS at, NULL::timestamp AS rate_at, o.delivery_area AS area, o.customer_rep_id AS rep_id,
+           CASE WHEN o.status::text = 'delivered' THEN 'physical' ELSE 'digital' END AS kind,
+           o.total_amount AS amount, 1 AS orders, o.currency AS currency, o.delivery_state AS state, o.id AS order_id
+    FROM orders o
+    WHERE o.tenant_id = ${tenantId} AND o.deleted_at IS NULL ${rep} ${agent}
+      AND COALESCE(o.delivery_date, o.updated_at) >= ${from} AND COALESCE(o.delivery_date, o.updated_at) < ${to}
+      AND (o.status::text = 'delivered'
+           OR (o.status::text = 'digital_delivered' AND o.payment_status::text = 'paid' AND o.total_amount > 0))
+    UNION ALL
+    SELECT b.booked_at, NULL, o.delivery_area, o.customer_rep_id, 'physical', o.total_amount, 1, o.currency, o.delivery_state, o.id
+    FROM orders o
+    JOIN LATERAL (SELECT MAX(h.created_at) AS booked_at FROM order_history h WHERE h.order_id = o.id AND h.status::text = 'delivered') b
+      ON b.booked_at IS NOT NULL
+    WHERE o.tenant_id = ${tenantId} AND o.deleted_at IS NULL ${rep} ${agent} AND o.status::text = 'returned'
+      AND b.booked_at >= ${from} AND b.booked_at < ${to}
+    UNION ALL
+    SELECT o.returned_at, b.booked_at, o.delivery_area, o.customer_rep_id, 'physical', -o.total_amount, -1, o.currency, o.delivery_state, o.id
+    FROM orders o
+    JOIN LATERAL (SELECT MAX(h.created_at) AS booked_at FROM order_history h WHERE h.order_id = o.id AND h.status::text = 'delivered') b
+      ON b.booked_at IS NOT NULL
+    WHERE o.tenant_id = ${tenantId} AND o.deleted_at IS NULL ${rep} ${agent} AND o.status::text = 'returned'
+      AND o.returned_at >= ${from} AND o.returned_at < ${to}`;
+}
+
+async function signedRevenueRows(tenantId: string, from: Date, to: Date, scope: RevenueScope): Promise<SignedRevenueRow[]> {
+  const zone = getStoreTimeZone(tenantId);
   return runInTenant(tenantId, () => prisma.$queryRaw<SignedRevenueRow[]>`
-    WITH moves AS (
-      SELECT COALESCE(o.delivery_date, o.updated_at) AS at, NULL::timestamp AS rate_at, o.delivery_area AS area, o.customer_rep_id AS rep_id,
-             CASE WHEN o.status::text = 'delivered' THEN 'physical' ELSE 'digital' END AS kind,
-             o.total_amount AS amount, 1 AS orders, o.currency AS currency, o.delivery_state AS state
-      FROM orders o
-      WHERE o.tenant_id = ${tenantId} AND o.deleted_at IS NULL ${rep} ${agent}
-        AND COALESCE(o.delivery_date, o.updated_at) >= ${from} AND COALESCE(o.delivery_date, o.updated_at) < ${to}
-        AND (o.status::text = 'delivered'
-             OR (o.status::text = 'digital_delivered' AND o.payment_status::text = 'paid' AND o.total_amount > 0))
-      UNION ALL
-      SELECT b.booked_at, NULL, o.delivery_area, o.customer_rep_id, 'physical', o.total_amount, 1, o.currency, o.delivery_state
-      FROM orders o
-      JOIN LATERAL (SELECT MAX(h.created_at) AS booked_at FROM order_history h WHERE h.order_id = o.id AND h.status::text = 'delivered') b
-        ON b.booked_at IS NOT NULL
-      WHERE o.tenant_id = ${tenantId} AND o.deleted_at IS NULL ${rep} ${agent} AND o.status::text = 'returned'
-        AND b.booked_at >= ${from} AND b.booked_at < ${to}
-      UNION ALL
-      SELECT o.returned_at, b.booked_at, o.delivery_area, o.customer_rep_id, 'physical', -o.total_amount, -1, o.currency, o.delivery_state
-      FROM orders o
-      JOIN LATERAL (SELECT MAX(h.created_at) AS booked_at FROM order_history h WHERE h.order_id = o.id AND h.status::text = 'delivered') b
-        ON b.booked_at IS NOT NULL
-      WHERE o.tenant_id = ${tenantId} AND o.deleted_at IS NULL ${rep} ${agent} AND o.status::text = 'returned'
-        AND o.returned_at >= ${from} AND o.returned_at < ${to}
-    )
+    WITH moves AS (${revenueMoves(tenantId, from, to, scope)})
     SELECT TO_CHAR((at AT TIME ZONE 'UTC') AT TIME ZONE ${zone}, 'YYYY-MM-DD') AS day,
            TO_CHAR((COALESCE(rate_at, at) AT TIME ZONE 'UTC') AT TIME ZONE ${zone}, 'YYYY-MM-DD') AS "rateDay",
            currency, area, rep_id AS "repId", kind, state, SUM(amount)::text AS amount, SUM(orders)::int AS orders
     FROM moves
     GROUP BY 1, 2, 3, 4, 5, 6, 7`);
+}
+
+/**
+ * Signed delivered revenue per order in [from, to), in the store currency: the same rows as deliveredRevenueByDay
+ * (one shared `revenueMoves` query), split by order instead of by day. Read-only; the ledger check detail uses it to
+ * name the orders behind a gap. An order delivered and returned in the range nets to 0.
+ */
+export async function deliveredRevenueByOrder(tenantId: string, from: Date, to: Date): Promise<Map<number, Money.Money>> {
+  const zone = getStoreTimeZone(tenantId);
+  const [rows, currency] = await Promise.all([
+    runInTenant(tenantId, () => prisma.$queryRaw<Array<{ orderId: number; currency: string | null; rateDay: string; amount: string }>>`
+      WITH moves AS (${revenueMoves(tenantId, from, to, {})})
+      SELECT order_id AS "orderId", currency,
+             TO_CHAR((COALESCE(rate_at, at) AT TIME ZONE 'UTC') AT TIME ZONE ${zone}, 'YYYY-MM-DD') AS "rateDay",
+             SUM(amount)::text AS amount
+      FROM moves GROUP BY 1, 2, 3`),
+    currencyOfTenant(tenantId),
+  ]);
+  const converter = makeConverter(tenantId, currency);
+  await converter.warm(rows.map((r) => ({ currency: r.currency, ymd: r.rateDay })));
+  const byOrder = new Map<number, Money.Money>();
+  for (const r of rows) {
+    byOrder.set(r.orderId, Money.add(byOrder.get(r.orderId) ?? Money.ZERO, converter.convert(Money.parse(r.amount), r.currency, r.rateDay)));
+  }
+  return byOrder;
 }
 
 interface StoreCurrencyRow extends Omit<SignedRevenueRow, 'amount'> {
