@@ -7,14 +7,73 @@ import { Button, ConfirmDialog, EmptyState, Modal, Pagination, Select, Table, Ta
 import { GuardedButtonV2 } from '../../components/financial/GuardedButtonV2';
 import { ListSkeleton } from '../deliveries/ListSkeleton';
 import {
-  FINDING_TYPES, findingAssignees, findingsService, type Assignee, type Finding, type FindingFilters, type FindingStatus, type FindingType,
+  FINDING_TYPES, findingAssignees, findingsService, type Assignee, type Finding, type FindingFilters, type FindingStatus, type FindingType, type LedgerGapLine,
 } from '../../services/findings.service';
 import { apiErrorMessage } from '../../utils/apiError';
 import { formatCurrency, formatDate } from '../../utils/format';
-import { STATUS_LABEL, STATUS_TONE, TYPE_LABEL } from './findingsModel';
+import { dayLabel, findingTitle, ledgerGapExplanation, STATUS_LABEL, STATUS_TONE, TYPE_LABEL } from './findingsModel';
 
 const PAGE_SIZE = 25;
 const STATUSES: FindingStatus[] = ['open', 'explained', 'closed', 'written_off'];
+
+/** What is wrong with one ledger gap day: how many orders differ, and the first reasons in plain words. Shown in the Resolve window. */
+function GapSummary({ finding }: { finding: Finding }) {
+  const detail = useBlock(`finding-detail:${finding.id}`, () => findingsService.detail(finding.id));
+  const lines = detail.data?.lines ?? [];
+  if (detail.status === 'failed' && !detail.data) return <p className="fmeta">The detail for {dayLabel(finding.subjectId)} could not load.</p>;
+  if (!detail.data) return <p className="fmeta" role="status">Loading the orders for {dayLabel(finding.subjectId)}.</p>;
+  if (lines.length === 0) return <p className="fmeta">{dayLabel(finding.subjectId)}: no order-level difference found.</p>;
+  return (
+    <div className="fmeta">
+      <p><b>{dayLabel(finding.subjectId)}</b>: {lines.length === 1 ? '1 order differs.' : `${lines.length} orders differ.`}</p>
+      <ul>
+        {lines.slice(0, 3).map((l) => <li key={l.orderId ?? l.reason.text}>{l.orderRef ? `${l.orderRef}: ` : ''}{l.reason.text}</li>)}
+      </ul>
+      {lines.length > 3 && <p>and {lines.length - 3} more.</p>}
+    </div>
+  );
+}
+
+const money = (n: number) => formatCurrency(n);
+
+/** The orders behind one ledger gap day: totals, then each order where the orders and the books differ, with the reason. */
+function GapDetailModal({ finding, onClose }: { finding: Finding; onClose: () => void }) {
+  const detail = useBlock(`finding-detail:${finding.id}`, () => findingsService.detail(finding.id));
+  const data = detail.data;
+  const columns: Column<LedgerGapLine>[] = [
+    {
+      key: 'order',
+      header: 'Order',
+      render: (l) => (l.orderId !== null ? <Link className="linkbtn" to={`/orders/${l.orderId}`}>{l.orderRef}</Link> : <span className="mut">No order</span>),
+    },
+    { key: 'orders', header: 'In orders', right: true, render: (l) => <span className="num">{money(l.orderAmount)}</span> },
+    { key: 'books', header: 'In books', right: true, render: (l) => <span className="num">{money(l.ledgerAmount)}</span> },
+    { key: 'delivered', header: 'Delivered', render: (l) => (l.deliveryDate ? dayLabel(l.deliveryDate) : <span className="mut">—</span>) },
+    { key: 'booked', header: 'Booked on', render: (l) => (l.ledgerEntryDates.length > 0 ? l.ledgerEntryDates.map(dayLabel).join(', ') : <span className="mut">Not booked</span>) },
+    { key: 'why', header: 'Why', render: (l) => <span className="fnote">{l.reason.text}</span> },
+  ];
+
+  let body;
+  if (!data && detail.status === 'failed') body = <EmptyState title="The detail could not load." action={<Button onClick={detail.retry}>Try again</Button>} />;
+  else if (!data) body = <ListSkeleton label="Loading the orders" rows={3} height={44} />;
+  else {
+    body = (
+      <div className="fform">
+        <p className="fmeta">
+          Orders <b className="num">{money(data.orderRevenue)}</b> · Books <b className="num">{money(data.ledgerRevenue)}</b> · Gap <b className="num">{money(data.gap)}</b>
+        </p>
+        {data.lines.length > 0
+          ? <Table label="Orders that differ" columns={columns} rows={data.lines} rowKey={(l) => l.orderId ?? l.reason.text} />
+          : <EmptyState title="No order-level difference found" text="The gap may be rounding or a ledger entry with no order." />}
+      </div>
+    );
+  }
+  return (
+    <Modal open onClose={onClose} size="xl" title={findingTitle(finding)} description={ledgerGapExplanation(finding.amount) ?? undefined} footer={<Button onClick={onClose}>Close</Button>}>
+      {body}
+    </Modal>
+  );
+}
 
 /** Resolve one Finding: give it to someone, explain it, or (owner only) write it off. A note is required to explain or write off. */
 function ResolveModal({ finding, people, onClose, onDone }: { finding: Finding; people: Assignee[]; onClose: () => void; onDone: () => void }) {
@@ -48,7 +107,7 @@ function ResolveModal({ finding, people, onClose, onDone }: { finding: Finding; 
       <Modal
         open
         onClose={onClose}
-        title={TYPE_LABEL[finding.type]}
+        title={findingTitle(finding)}
         description={finding.note ?? undefined}
         footer={
           <>
@@ -60,6 +119,7 @@ function ResolveModal({ finding, people, onClose, onDone }: { finding: Finding; 
         }
       >
         <div className="fform">
+          {finding.type === 'ledger_gap' && <GapSummary finding={finding} />}
           {finding.amount !== null && <p className="fmeta">Amount <b className="num">{formatCurrency(finding.amount)}</b></p>}
           <Select label="Assigned to" value={assignee} onChange={(e) => setAssignee(e.target.value)} hint={people.length === 0 ? 'Only the owner, admins and managers can pick a person.' : undefined} disabled={people.length === 0}>
             <option value="">Nobody</option>
@@ -109,6 +169,7 @@ export function Findings() {
   const list = useBlock(`findings:${JSON.stringify(filters)}`, () => findingsService.list(filters));
   const people: Assignee[] = useBlock('findings:assignees', findingAssignees).data ?? [];
   const [resolving, setResolving] = useState<Finding | null>(null);
+  const [viewing, setViewing] = useState<Finding | null>(null);
   const data = list.data;
 
   const set = (key: string, value: string) =>
@@ -125,7 +186,10 @@ export function Findings() {
       header: 'Finding',
       render: (f) => (
         <div className="fnote">
-          <b>{TYPE_LABEL[f.type]}</b>
+          {f.type === 'ledger_gap'
+            ? <button type="button" className="linkbtn" aria-label={`See the orders behind ${findingTitle(f)}`} onClick={() => setViewing(f)}>{findingTitle(f)}</button>
+            : <b>{TYPE_LABEL[f.type]}</b>}
+          {f.type === 'ledger_gap' && ledgerGapExplanation(f.amount) && <small>{ledgerGapExplanation(f.amount)}</small>}
           {f.note && <small>{f.note}</small>}
           {f.explanation && <small>Note: {f.explanation}</small>}
         </div>
@@ -139,7 +203,7 @@ export function Findings() {
       key: 'act',
       header: 'Action',
       right: true,
-      render: (f) => (f.status === 'open' ? <Button size="mini" variant="primary" aria-label={`Resolve ${TYPE_LABEL[f.type]}`} onClick={() => setResolving(f)}>Resolve</Button> : null),
+      render: (f) => (f.status === 'open' ? <Button size="mini" variant="primary" aria-label={`Resolve ${findingTitle(f)}`} onClick={() => setResolving(f)}>Resolve</Button> : null),
     },
   ], []);
 
@@ -187,6 +251,7 @@ export function Findings() {
         )}
       </div>
 
+      {viewing && <GapDetailModal finding={viewing} onClose={() => setViewing(null)} />}
       {resolving && <ResolveModal finding={resolving} people={people} onClose={() => setResolving(null)} onDone={list.retry} />}
     </section>
   );
