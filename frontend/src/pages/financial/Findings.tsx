@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ShieldCheck } from 'lucide-react';
 import { useBlock } from './profit/useBlock';
 import { useV2Page } from '../../components/shell/useV2Page';
+import { useShellStore } from '../../stores/shellStore';
 import { Button, ConfirmDialog, EmptyState, Modal, Pagination, Select, Table, Tag, useToast, type Column } from '../../components/ui-v2';
 import { GuardedButtonV2 } from '../../components/financial/GuardedButtonV2';
 import { ListSkeleton } from '../deliveries/ListSkeleton';
@@ -90,6 +91,7 @@ function ResolveModal({ finding, people, onClose, onDone }: { finding: Finding; 
     setError(null);
     try {
       await findingsService.update(finding.id, change);
+      void useShellStore.getState().fetchCounts(); // the Finance pill counts open Findings
       say(done);
       onDone();
       onClose();

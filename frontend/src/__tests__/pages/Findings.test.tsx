@@ -6,6 +6,7 @@ import { Findings } from '../../pages/financial/Findings';
 import { ToastProvider } from '../../components/ui-v2';
 import { clearBlockCache } from '../../pages/financial/profit/useBlock';
 import { useConfigStore } from '../../stores/configStore';
+import { useShellStore } from '../../stores/shellStore';
 import type { Finding } from '../../services/findings.service';
 
 const svc = vi.hoisted(() => ({ list: vi.fn(), update: vi.fn(), assignees: vi.fn() }));
@@ -62,6 +63,16 @@ describe('Findings page (M5-T35, F-909)', () => {
     await userEvent.type(screen.getByLabelText('Note'), 'Logiswift sent the rest on 14 Oct');
     await userEvent.click(explain);
     await waitFor(() => expect(svc.update).toHaveBeenCalledWith(1, { status: 'explained', explanation: 'Logiswift sent the rest on 14 Oct' }));
+  });
+
+  it('refreshes the sidebar counts after a Finding is saved, so the Finance pill drops', async () => {
+    const fetchCounts = vi.fn().mockResolvedValue(undefined);
+    useShellStore.setState({ fetchCounts });
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Resolve Short payment' }));
+    await userEvent.type(screen.getByLabelText('Note'), 'Paid in full');
+    await userEvent.click(screen.getByRole('button', { name: 'Mark explained' }));
+    await waitFor(() => expect(fetchCounts).toHaveBeenCalledTimes(1));
   });
 
   it('assigns a Finding without a note', async () => {
