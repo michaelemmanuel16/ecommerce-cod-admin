@@ -25,8 +25,11 @@ const finding = (over: Partial<Finding> = {}): Finding => ({
 const page = (findings: Finding[]) => ({ findings, pagination: { page: 1, limit: 25, total: findings.length, pages: 1 } });
 const open = (url = '/finance/findings') => render(<MemoryRouter initialEntries={[url]}><ToastProvider><Findings /></ToastProvider></MemoryRouter>);
 
+const realFetchCounts = useShellStore.getState().fetchCounts;
+
 beforeEach(() => {
   clearBlockCache();
+  useShellStore.setState({ fetchCounts: realFetchCounts });
   Object.values(svc).forEach((m) => m.mockReset());
   role = 'super_admin';
   useConfigStore.setState({ currency: 'GHS' });
