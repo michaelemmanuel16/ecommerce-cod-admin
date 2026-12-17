@@ -10,7 +10,7 @@ import { openFindingOnce } from './findingService';
  * Nightly stock check (F-660, M4-T17). `Product.stockQuantity` is a cache of the sum of on-hand over the active physical
  * locations. For each physical product (archived ones too) whose cache differs from that sum, one open `stock_gap` Finding
  * is opened, keyed by the product (subject `product_cache`), amount = |difference| x cost. A later run only updates the
- * amount of the open Finding. The check never changes a quantity: stockService is the only writer.
+ * amount of the open Finding; one the owner closed stays closed until the amount changes. The check never changes a quantity: stockService is the only writer.
  */
 
 export interface StockCheckResult { checked: number; differing: number[] }
@@ -30,7 +30,7 @@ export async function checkStockForTenant(tenantId: string): Promise<StockCheckR
         tenantId, type: 'stock_gap', subjectType: 'product_cache', subjectId: String(p.id),
         amount: Money.mul(Math.abs(p.stockQuantity - real), Money.orZero(p.cogs)),
         note: `${p.name} (${p.sku}): the stored total is ${p.stockQuantity}, the locations hold ${real}`,
-      }, { updateAmount: true });
+      }, { updateAmount: true, reopenOnChange: true });
     }
     return { checked: products.length, differing };
   });

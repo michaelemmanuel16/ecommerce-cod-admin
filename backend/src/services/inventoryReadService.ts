@@ -8,6 +8,7 @@ import { RESERVING } from './stockService';
 import { TRANSFER_INCLUDE, present as presentTransfer } from './transferService';
 import { LEGACY_ENDS, legacyEndNames } from '../utils/transferEnds';
 import { getStoreTimeZone, parseBound } from './kpi/dates';
+import { syncFindings } from './findingService';
 
 /**
  * Inventory read APIs (F-651, F-652, F-603, F-659, F-656, M4-T15). Nothing here is stored: on hand comes from the levels,
@@ -434,15 +435,8 @@ export async function returnsSummary(f: { from?: string; to?: string; partnerId?
       });
     }
   }
-  // One Finding per return with missing units, none twice: read the open ones once, create the rest
-  if (gaps.length > 0) {
-    const open = new Set((await prisma.finding.findMany({
-      where: { type: 'stock_gap', subjectType: 'return_missing', status: 'open', subjectId: { in: gaps.map((g) => g.subjectId) } },
-      select: { subjectId: true },
-    })).map((f) => f.subjectId));
-    const fresh = gaps.filter((g) => !open.has(g.subjectId));
-    if (fresh.length > 0) await prisma.finding.createMany({ data: fresh });
-  }
+  // One Finding per return with missing units; one the owner closed stays closed while the missing value is the same
+  await syncFindings(gaps as Prisma.FindingUncheckedCreateInput[]);
   const list = [...partners.values()].map((p) => ({ ...p, value: Money.toApi(p.value) }));
   return {
     partners: list,
