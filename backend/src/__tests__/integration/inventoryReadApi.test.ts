@@ -292,6 +292,14 @@ describe('GET /returns/summary', () => {
     expect(await prismaBase.finding.count({ where: { tenantId, subjectType: 'return_missing' } })).toBe(1);
   });
 
+  it('a return_missing Finding the owner explained stays closed on the next read', async () => {
+    await prismaBase.finding.updateMany({ where: { tenantId, subjectType: 'return_missing' }, data: { status: 'explained', explanation: 'known', resolvedAt: new Date() } });
+    await get('owner', '/returns/summary');
+    await get('owner', '/returns/summary');
+    const findings = await prismaBase.finding.findMany({ where: { tenantId, subjectType: 'return_missing' } });
+    expect(findings.map((f) => f.status)).toEqual(['explained']);
+  });
+
   it('400 for a bad date or partner', async () => {
     for (const q of ['from=x', 'to=2026-99', 'partnerId=0']) expect([q, (await get('owner', `/returns/summary?${q}`)).status]).toEqual([q, 400]);
   });

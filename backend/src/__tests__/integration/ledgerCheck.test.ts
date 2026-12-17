@@ -70,4 +70,53 @@ describe('order-versus-ledger check (M1-T28)', () => {
     const health = await runInTenant(tenantId, () => getLedgerHealth());
     expect(health.openGaps).toEqual([{ day: row.day, amount: '7.00' }]);
   });
+
+  it('a day the owner explained stays closed on the next run; a different gap opens one new Finding that says so', async () => {
+    const [open] = await findings();
+    await prismaBase.finding.update({ where: { id: open.id }, data: { status: 'explained', explanation: 'known', resolvedAt: new Date('2026-10-10T10:00:00Z') } });
+
+    await checkLedgerForTenant(tenantId, NOW);
+    await checkLedgerForTenant(tenantId, NOW);
+    const same = await findings();
+    expect(same).toHaveLength(1);
+    expect(same[0]).toMatchObject({ id: open.id, status: 'explained' });
+    expect((await runInTenant(tenantId, () => getLedgerHealth())).openGaps).toEqual([]);
+
+    // The gap changes from 7 to 9: the old Finding stays closed, one new open one starts with the current note
+    await prismaBase.$executeRawUnsafe(
+      `UPDATE account_transactions SET credit_amount = credit_amount - 2
+       WHERE id = (SELECT t.id FROM account_transactions t JOIN journal_entries j ON j.id = t.journal_entry_id JOIN accounts a ON a.id = t.account_id
+                   WHERE t.tenant_id = $1 AND a.code = '4010' AND t.credit_amount > 2 AND j.entry_date >= '2026-10-05' AND j.entry_date < '2026-10-06' ORDER BY t.id LIMIT 1)`, tenantId);
+    await checkLedgerForTenant(tenantId, NOW);
+    await checkLedgerForTenant(tenantId, NOW);
+    const after = await findings();
+    expect(after.map((f) => f.status)).toEqual(['explained', 'open']);
+    expect(after[1].amount?.toString()).toBe('9');
+    expect(after[1].note).toMatch(/^5 Oct: orders .*, books .*\. Was 7\.00 when closed on 10 Oct\.$/);
+  });
+
+  it('paystack_unsettled: closed with the same amount stays closed; a new amount opens a new one', async () => {
+    const paystack = () => prismaBase.finding.findMany({ where: { tenantId, type: 'paystack_unsettled' }, orderBy: { id: 'asc' } });
+    const account = await prismaBase.account.findFirstOrThrow({ where: { tenantId, code: '1030' } });
+    const original = account.currentBalance;
+    try {
+      await prismaBase.account.update({ where: { id: account.id }, data: { currentBalance: 500 } });
+      await prismaBase.finding.deleteMany({ where: { tenantId, type: 'paystack_unsettled' } });
+      await checkLedgerForTenant(tenantId, NOW);
+      const [first] = await paystack();
+      expect(first).toBeDefined();
+      await prismaBase.finding.update({ where: { id: first.id }, data: { status: 'explained', explanation: 'known', resolvedAt: new Date('2026-10-12T10:00:00Z') } });
+
+      await checkLedgerForTenant(tenantId, NOW);
+      expect(await paystack()).toHaveLength(1);
+
+      await prismaBase.account.update({ where: { id: account.id }, data: { currentBalance: Number(first.amount) + 1000 } });
+      await checkLedgerForTenant(tenantId, NOW);
+      const after = await paystack();
+      expect(after.map((f) => f.status)).toEqual(['explained', 'open']);
+      expect(after[1].note).toContain('when closed on 12 Oct.');
+    } finally {
+      await prismaBase.account.update({ where: { id: account.id }, data: { currentBalance: original } });
+    }
+  });
 });

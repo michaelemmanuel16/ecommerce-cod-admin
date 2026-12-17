@@ -159,3 +159,17 @@ describe('tenants and locking', () => {
     expect(await prismaBase.expense.findUnique({ where: { id: exp.id } })).not.toBeNull();
   });
 });
+
+describe('missing rate, owner explained', () => {
+  it('an explained fx_missing stays closed on the next run, for a day with no rate', async () => {
+    const eur = await mkAccount(tenantId, 'EUR', 'act_eur');
+    await setSpend(eur, tenantId, D2, 500, 'c1', 'EUR');
+    await run(eur, [D2]);
+    const mine = () => prismaBase.finding.findMany({ where: { tenantId, type: 'fx_missing', subjectId: `${eur}:${D2}` }, orderBy: { id: 'asc' } });
+    expect((await mine()).map((f) => f.status)).toEqual(['open']);
+    await prismaBase.finding.updateMany({ where: { tenantId, type: 'fx_missing', subjectId: `${eur}:${D2}` }, data: { status: 'explained', explanation: 'known', resolvedAt: new Date() } });
+    await run(eur, [D2]);
+    await run(eur, [D2]);
+    expect((await mine()).map((f) => f.status)).toEqual(['explained']);
+  });
+});

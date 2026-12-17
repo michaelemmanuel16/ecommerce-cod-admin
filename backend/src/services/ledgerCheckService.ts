@@ -5,7 +5,8 @@
  * revenue definition) with the net credits (credit minus debit) on GL 4010 plus 4020, grouped by journal
  * `entryDate` store day. A difference above GH₵0.01 opens one `ledger_gap` Finding for that day
  * (subjectType 'day', subjectId 'YYYY-MM-DD', amount = order revenue minus ledger). A later run updates the
- * amount of the day's open Finding instead of adding another. Findings are never closed or deleted here.
+ * amount of the day's open Finding instead of adding another. A day the owner closed (explained, written off) stays
+ * closed while the gap is the same; a different gap opens a new Finding. Findings are never closed or deleted here.
  *
  * Both sides cover the same orders. 4010 holds delivered physical orders (revenue entry at deliveryDate, return
  * reversal at returnedAt). 4020 holds digital sales, posted at Paystack settlement; the KPI counts a paid
@@ -19,7 +20,7 @@ import logger from '../utils/logger';
 import { runInTenant } from '../utils/tenantContext';
 import * as Money from '../utils/money';
 import { GL_ACCOUNTS } from '../config/glAccounts';
-import { openFindingOnce } from './findingService';
+import { openFindingOnce, syncFindings } from './findingService';
 import { deliveredRevenueByDay } from './kpi/revenue';
 import { currencyOfTenant } from '../utils/currency';
 import { getStoreTimeZone, localDate, shiftYmd, startOfDay } from './kpi/dates';
@@ -66,7 +67,7 @@ export async function ledgerByDay(tenantId: string, from: Date, to: Date): Promi
 /**
  * Paystack money that has sat too long (F-934). Payouts clear the oldest sales first, so the part of the 1030 balance
  * above the debits of the last 7 days is old unsettled money. When there is some, one `paystack_unsettled` Finding opens
- * with that amount. While one is open the next runs only update its amount. Runs inside the tenant context.
+ * with that amount. While one is open the next runs only update its amount; a closed one stands until the amount changes. Runs inside the tenant context.
  */
 async function checkPaystackUnsettled(tenantId: string, now: Date): Promise<void> {
   const cutoff = new Date(now.getTime() - PAYSTACK_UNSETTLED_DAYS * 24 * 60 * 60 * 1000);
@@ -88,7 +89,7 @@ async function checkPaystackUnsettled(tenantId: string, now: Date): Promise<void
     subjectId: GL_ACCOUNTS.PAYSTACK_RECEIVABLE,
     amount: old,
     note: `Paystack receivable (1030) holds sales older than ${PAYSTACK_UNSETTLED_DAYS} days with no payout.`,
-  }, { updateAmount: true });
+  }, { updateAmount: true, reopenOnChange: true });
 }
 
 /** Check one tenant. `now` is a parameter so tests can run on a fixed date. */
@@ -116,22 +117,12 @@ export async function checkLedgerForTenant(tenantId: string, now: Date = new Dat
     const gapDays = [...gaps.keys()];
     const noteOf = (day: string) => ledgerGapNote(day, orders.get(day) ?? Money.ZERO, ledger.get(day) ?? Money.ZERO, currency);
 
-    // One open Finding per gap day: add the missing ones, update the amount of the others. Never closed or deleted.
-    const open = await prisma.finding.findMany({
-      where: { tenantId, type: 'ledger_gap', status: 'open', subjectType: 'day', subjectId: { in: gapDays } },
-    });
-    const openByDay = new Map(open.map((f) => [f.subjectId, f]));
-    const missing = gapDays.filter((day) => !openByDay.has(day));
-    await Promise.all([
-      missing.length
-        ? prisma.finding.createMany({
-            data: missing.map((day) => ({ tenantId, type: 'ledger_gap' as const, status: 'open' as const, subjectType: 'day', subjectId: day, amount: gaps.get(day), note: noteOf(day) })),
-          })
-        : undefined,
-      ...[...openByDay.values()]
-        .filter((f) => !Money.parse(f.amount ?? 0).eq(gaps.get(f.subjectId) as Money.Money) || f.note !== noteOf(f.subjectId))
-        .map((f) => prisma.finding.update({ where: { id: f.id }, data: { amount: gaps.get(f.subjectId), note: noteOf(f.subjectId) } })),
-    ]);
+    // One Finding per gap day: add the missing ones, update the open ones. A day the owner closed stays closed
+    // while its amount is the same; a new amount opens a new Finding (findingService.syncFindings). Never deleted here.
+    await syncFindings(
+      gapDays.map((day) => ({ tenantId, type: 'ledger_gap' as const, status: 'open' as const, subjectType: 'day', subjectId: day, amount: gaps.get(day), note: noteOf(day) })),
+      { updateOpen: true },
+    );
 
     await checkPaystackUnsettled(tenantId, now);
 
