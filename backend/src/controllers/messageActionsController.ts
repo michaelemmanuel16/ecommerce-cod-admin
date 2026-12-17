@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { NextFunction, Response } from 'express';
 import { AuthRequest } from '../types';
 import { AppError } from '../middleware/errorHandler';
+import { hasPermission } from '../services/permissionService';
 import { retryMessage, resendAsSms } from '../services/messaging/messageActions';
 
 const idOf = (req: AuthRequest): number => {
@@ -20,7 +21,10 @@ export const retry = async (req: AuthRequest, res: Response, next: NextFunction)
   try {
     const body = retryBody.safeParse(req.body ?? {});
     if (!body.success) throw new AppError(body.error.issues[0].message, 400, 'VALIDATION_ERROR');
-    const result = await retryMessage(idOf(req), { id: req.user!.id, role: req.user!.role }, body.data);
+    const result = await retryMessage(idOf(req), { id: req.user!.id, role: req.user!.role }, {
+      ...body.data,
+      canEditCustomer: body.data.to ? await hasPermission(req.user!, 'customers', 'update') : false,
+    });
     res.status(201).json(result);
   } catch (error) {
     next(error);

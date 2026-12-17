@@ -21,7 +21,7 @@ const STAFF_ROLES: UserRole[] = ['super_admin', 'admin', 'manager'];
 async function loadForActor(id: number, actor: Actor) {
   const log = await prisma.messageLog.findFirst({
     where: { id },
-    include: { customer: { select: { phoneNumber: true, smsOptOut: true, whatsappOptOut: true, emailOptOut: true } } },
+    include: { customer: { select: { phoneNumber: true, alternatePhone: true, smsOptOut: true, whatsappOptOut: true, emailOptOut: true } } },
   });
   if (!log) throw new AppError('Message not found', 404, 'MESSAGE_NOT_FOUND');
 
@@ -94,8 +94,14 @@ const lock = (tx: Tx, key: number) => tx.$executeRaw`SELECT pg_advisory_xact_loc
  * With `opts.to` (WhatsApp or SMS only) it goes to that number instead of the one on the failed row; the customer's main phone is not changed.
  * With `opts.saveAsAlternate` too, the number becomes the customer's alternative phone when that is empty (never overwritten), once the gates pass.
  */
-export async function retryMessage(id: number, actor: Actor, opts?: { to?: string; saveAsAlternate?: boolean }): Promise<SendMessageResult> {
+export async function retryMessage(id: number, actor: Actor, opts?: { to?: string; saveAsAlternate?: boolean; canEditCustomer?: boolean }): Promise<SendMessageResult> {
   const log = await loadForActor(id, actor);
+  // A number that is not already on the customer needs the right to edit customers; a saved number of the customer does not
+  if (opts?.to && !opts.canEditCustomer) {
+    const want = formatPhoneNumber(opts.to);
+    const known = [log.customer?.phoneNumber, log.customer?.alternatePhone].some((p) => !!p && formatPhoneNumber(p) === want);
+    if (!known) throw new AppError('You cannot send this message to a new number', 403, 'INSUFFICIENT_PERMISSION');
+  }
   if (opts?.to && log.channel === MessageChannel.email) {
     throw new AppError('An email cannot be sent to a phone number', 400, 'MESSAGE_IS_EMAIL');
   }
@@ -123,7 +129,7 @@ export async function retryMessage(id: number, actor: Actor, opts?: { to?: strin
     if ((await extraSendsInLineage(tx, root)) >= MAX_EXTRA_SENDS_PER_MESSAGE) {
       throw new AppError(`A message can be sent again ${MAX_EXTRA_SENDS_PER_MESSAGE} times`, 409, 'MESSAGE_RETRY_LIMIT');
     }
-    if (opts?.to && opts.saveAsAlternate && log.customerId) {
+    if (opts?.to && opts.saveAsAlternate && opts.canEditCustomer && log.customerId) {
       const stored = normalizePhoneForStorage(opts.to);
       // Only an empty alternative phone is filled, and never with the main phone
       if (stored && stored !== log.customer?.phoneNumber) {

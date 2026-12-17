@@ -28,7 +28,7 @@ describe('retryMessage to a different number', () => {
   });
 
   it('sends to the new number, formatted, with the same body and links', async () => {
-    await retryMessage(7, actor, { to: '+233 24 555 0182'.replace(/\s/g, '') });
+    await retryMessage(7, actor, { to: '+233 24 555 0182'.replace(/\s/g, ''), canEditCustomer: true });
     const input = sendMock.mock.calls[0][0];
     expect(input).toMatchObject({
       channel: 'whatsapp', to: '233245550182', body: 'Your order is out', orderId: 5, customerId: 9, conversationId: 3, retryOfId: 7,
@@ -38,14 +38,26 @@ describe('retryMessage to a different number', () => {
 
   it('refuses when the new number opted out, and sends nothing', async () => {
     optedOutMock.mockResolvedValue(true);
-    await expect(retryMessage(7, actor, { to: '233245550182' })).rejects.toMatchObject({ statusCode: 409 });
+    await expect(retryMessage(7, actor, { to: '233245550182', canEditCustomer: true })).rejects.toMatchObject({ statusCode: 409 });
     expect(sendMock).not.toHaveBeenCalled();
   });
 
   it('refuses an email with a number: 400', async () => {
     (prismaMock.messageLog.findFirst as any).mockResolvedValue(failed({ channel: 'email' }));
-    await expect(retryMessage(7, actor, { to: '233245550182' })).rejects.toMatchObject({ statusCode: 400 });
+    await expect(retryMessage(7, actor, { to: '233245550182', canEditCustomer: true })).rejects.toMatchObject({ statusCode: 400 });
     expect(sendMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses a new number without the right to edit customers: 403, nothing sent', async () => {
+    await expect(retryMessage(7, actor, { to: '233245550182', saveAsAlternate: true })).rejects.toMatchObject({ statusCode: 403 });
+    expect(sendMock).not.toHaveBeenCalled();
+  });
+
+  it('sends to a number already on the customer without that right', async () => {
+    const row = failed();
+    (prismaMock.messageLog.findFirst as any).mockResolvedValue({ ...row, customer: { ...row.customer, alternatePhone: '0245550182' } });
+    await retryMessage(7, actor, { to: '233245550182' });
+    expect(sendMock.mock.calls[0][0]).toMatchObject({ to: '233245550182' });
   });
 
   it('without a number it sends to the number on the failed row, as before', async () => {
@@ -65,7 +77,7 @@ describe('saving the new number as the alternative phone', () => {
     sendMock.mockReset().mockResolvedValue({ messageLogId: 8, status: 'sent', sent: true, skipped: false });
     optedOutMock.mockReset().mockResolvedValue(false);
     (prismaMock.messageLog.findFirst as any).mockReset().mockResolvedValue(failed());
-    await retryMessage(7, actor, opts);
+    await retryMessage(7, actor, { canEditCustomer: true, ...opts });
     await sendMock.mock.calls[0][1](tx);
     return tx;
   };
