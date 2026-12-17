@@ -1,6 +1,8 @@
+import { z } from 'zod';
 import { NextFunction, Response } from 'express';
 import { AuthRequest } from '../types';
 import { AppError } from '../middleware/errorHandler';
+import { hasPermission } from '../services/permissionService';
 import { retryMessage, resendAsSms } from '../services/messaging/messageActions';
 
 const idOf = (req: AuthRequest): number => {
@@ -9,10 +11,20 @@ const idOf = (req: AuthRequest): number => {
   return id;
 };
 
-/** POST /api/messages/:id/retry */
+const retryBody = z.object({
+  to: z.string().trim().regex(/^\+?\d{9,15}$/, 'Enter a phone number with 9 to 15 digits, for example 233241110000').optional(),
+  saveAsAlternate: z.boolean().optional(),
+});
+
+/** POST /api/messages/:id/retry { to?, saveAsAlternate? }: `to` sends it to another number */
 export const retry = async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
   try {
-    const result = await retryMessage(idOf(req), { id: req.user!.id, role: req.user!.role });
+    const body = retryBody.safeParse(req.body ?? {});
+    if (!body.success) throw new AppError(body.error.issues[0].message, 400, 'VALIDATION_ERROR');
+    const result = await retryMessage(idOf(req), { id: req.user!.id, role: req.user!.role }, {
+      ...body.data,
+      canEditCustomer: body.data.to ? await hasPermission(req.user!, 'customers', 'update') : false,
+    });
     res.status(201).json(result);
   } catch (error) {
     next(error);
