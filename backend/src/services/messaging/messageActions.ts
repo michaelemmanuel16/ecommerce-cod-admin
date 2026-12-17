@@ -129,12 +129,12 @@ export async function retryMessage(id: number, actor: Actor, opts?: { to?: strin
     if ((await extraSendsInLineage(tx, root)) >= MAX_EXTRA_SENDS_PER_MESSAGE) {
       throw new AppError(`A message can be sent again ${MAX_EXTRA_SENDS_PER_MESSAGE} times`, 409, 'MESSAGE_RETRY_LIMIT');
     }
-    if (opts?.to && opts.saveAsAlternate && opts.canEditCustomer && log.customerId) {
+    if (opts?.to && opts.saveAsAlternate && opts.canEditCustomer && log.customerId && log.tenantId) {
       const stored = normalizePhoneForStorage(opts.to);
       // Only an empty alternative phone is filled, and never with the main phone
       if (stored && stored !== log.customer?.phoneNumber) {
         await tx.customer.updateMany({
-          where: { id: log.customerId, tenantId: log.tenantId ?? undefined, alternatePhone: null },
+          where: { id: log.customerId, tenantId: log.tenantId, alternatePhone: null },
           data: { alternatePhone: stored },
         });
       }

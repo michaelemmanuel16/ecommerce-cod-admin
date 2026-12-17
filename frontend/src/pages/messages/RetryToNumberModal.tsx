@@ -34,6 +34,7 @@ export function RetryToNumberModal({ row, busy, onSend, onClose }: {
       <div className="fld">
         <Input
           label="Phone number" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter' && !busy && phone.trim()) send(); }}
           hint={row.recipient ? `The number that failed: ${row.recipient}` : undefined} error={error ?? undefined}
         />
       </div>

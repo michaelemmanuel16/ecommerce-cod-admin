@@ -29,7 +29,7 @@ export function RetryMenu({ row, busy, onSame, onKnown, onNew }: RetryMenuProps)
         aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}
       >
         {busy ? 'Sending…' : 'Retry'}
-        {!busy && <ChevronDown style={{ width: 13, height: 13 }} />}
+        {!busy && <ChevronDown aria-hidden="true" style={{ width: 13, height: 13 }} />}
       </button>
       {open && triggerRef.current && (
         <FloatingMenu anchor={triggerRef.current} label="Send again to" align="left" width={280} onClose={() => setOpen(false)}>
