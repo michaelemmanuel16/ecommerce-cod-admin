@@ -192,7 +192,7 @@ export class AgentReconciliationService {
                     subjectId: String(error.agentId),
                     amount: error.shortfall,
                     note: `Verifying ${error.what} was refused: it would take the partner ${Money.toApi(error.shortfall)} below zero cash held.`,
-                }, { updateAmount: true }).catch((e) => logger.error('Could not open the below-zero Finding', e));
+                }, { updateAmount: true, reopenOnChange: true }).catch((e) => logger.error('Could not open the below-zero Finding', e));
             }
             throw error;
         }

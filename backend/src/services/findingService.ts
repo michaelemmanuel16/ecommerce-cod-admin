@@ -11,26 +11,74 @@ import { GLAutomationService } from './glAutomationService';
 import { notify } from './inbox/inboxService';
 import logger from '../utils/logger';
 import { ResolveStatus } from '../validators/findingSchema';
+import { getStoreTimeZone, localDate } from './kpi/dates';
+
+/** The "d Mon" label of an instant in the tenant's store zone ("8 Nov"). */
+function closedOnLabel(tenantId: string, instant: Date): string {
+  const [, month, day] = localDate(instant, getStoreTimeZone(tenantId)).split('-').map(Number);
+  return `${day} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][month - 1]}`;
+}
+
+type LatestFinding = { id: number; status: FindingStatus; amount: Prisma.Decimal | null; resolvedAt: Date | null; createdAt: Date };
+
+const sameAmount = (a: Prisma.Decimal | null | undefined, b: Prisma.Decimal | Money.MoneyInput | null | undefined): boolean =>
+  a == null || b == null ? a == null && b == null : Money.parse(a).eq(Money.parse(b as Money.MoneyInput));
+
+/**
+ * The rule for a check that runs again and again over the same subject (the one place for it). `latest` is the newest
+ * Finding of the key in any status (null when none).
+ *   none               -> create an open Finding
+ *   open               -> `update` (the caller refreshes amount / note)
+ *   closed, same amount -> `keep`: the owner's decision stands
+ *   closed, new amount  -> create a new open Finding whose note says what the amount was when it was closed
+ * `systemClosedIsNew`: a Finding the system itself closed when its cause cleared (status `closed`) is not an owner
+ * decision, so the same amount appearing again is a new problem and opens a new Finding.
+ */
+function reopenDecision(
+  latest: LatestFinding | null | undefined,
+  data: Prisma.FindingUncheckedCreateInput,
+  systemClosedIsNew: boolean,
+): { action: 'create' | 'update' | 'keep'; data: Prisma.FindingUncheckedCreateInput } {
+  if (!latest) return { action: 'create', data };
+  if (latest.status === 'open') return { action: 'update', data };
+  if (systemClosedIsNew && latest.status === 'closed') return { action: 'create', data };
+  if (sameAmount(latest.amount, data.amount as Prisma.Decimal | null | undefined)) return { action: 'keep', data };
+  const was = ` Was ${Money.toApi(latest.amount ?? 0)} when closed on ${closedOnLabel(data.tenantId, latest.resolvedAt ?? latest.createdAt)}.`;
+  return { action: 'create', data: { ...data, note: ((data.note ?? '') + was).trim() } };
+}
+
+/** The tail `reopenDecision` adds to the note of a Finding that comes back. */
+const WAS_TAIL = / Was \S+ when closed on \d{1,2} [A-Z][a-z]{2}\.$/;
+
+const latestSelect = { id: true, status: true, amount: true, resolvedAt: true, createdAt: true } as const;
 
 /**
  * Open a Finding unless one for the same (type, subjectType, subjectId) already exists in the current tenant.
  * Default: an open one counts. `includeClosed`: any status counts, so a resolved Finding is not re-created.
+ * `reopenOnChange`: for a check that repeats. Reads the latest Finding of the key in any status; a closed one with the
+ * same amount stands, one with a different amount opens a new Finding that says what the amount was when it closed
+ * (see `reopenDecision`). `systemClosedIsNew` goes with it.
  * `updateAmount`: an existing open Finding gets the new amount. Runs inside the tenant context.
  * `db`: pass a transaction client to write in the caller's transaction (stockService does).
  * Returns the id of the Finding that now stands for the key (the existing one, or the new one).
  */
 export async function openFindingOnce(
   data: Prisma.FindingUncheckedCreateInput,
-  opts: { includeClosed?: boolean; updateAmount?: boolean } = {},
+  opts: { includeClosed?: boolean; updateAmount?: boolean; reopenOnChange?: boolean; systemClosedIsNew?: boolean } = {},
   db: Pick<TransactionClient, 'finding'> = prisma,
 ): Promise<number> {
+  const key = { type: data.type, subjectType: data.subjectType, subjectId: data.subjectId };
+  if (opts.reopenOnChange) {
+    const latest = await db.finding.findFirst({ where: key, orderBy: { id: 'desc' }, select: latestSelect });
+    const decision = reopenDecision(latest, data, !!opts.systemClosedIsNew);
+    if (decision.action === 'create') return (await db.finding.create({ data: decision.data, select: { id: true } })).id;
+    if (decision.action === 'update' && opts.updateAmount && data.amount != null && !sameAmount(latest!.amount, data.amount as Prisma.Decimal)) {
+      await db.finding.update({ where: { id: latest!.id }, data: { amount: data.amount } });
+    }
+    return latest!.id;
+  }
   const existing = await db.finding.findFirst({
-    where: {
-      type: data.type,
-      subjectType: data.subjectType,
-      subjectId: data.subjectId,
-      ...(opts.includeClosed ? {} : { status: 'open' }),
-    },
+    where: { ...key, ...(opts.includeClosed ? {} : { status: 'open' }) },
     select: { id: true, status: true, amount: true },
   });
   if (!existing) {
@@ -41,6 +89,44 @@ export async function openFindingOnce(
     await db.finding.update({ where: { id: existing.id }, data: { amount: data.amount } });
   }
   return existing.id;
+}
+
+/**
+ * `openFindingOnce` with `reopenOnChange` for many keys of one (type, subjectType), one read and at most one createMany
+ * (the ledger check opens a Finding per gap day). Same rule. `updateOpen`: an open Finding whose amount or note
+ * changed gets the new ones. Returns the number of Findings created.
+ */
+export async function syncFindings(
+  items: Prisma.FindingUncheckedCreateInput[],
+  opts: { updateOpen?: boolean; systemClosedIsNew?: boolean } = {},
+  db: Pick<TransactionClient, 'finding'> = prisma,
+): Promise<number> {
+  if (items.length === 0) return 0;
+  const where = { OR: [...new Set(items.map((i) => `${i.type}|${i.subjectType}`))].map((k) => {
+    const [type, subjectType] = k.split('|');
+    return { type: type as FindingType, subjectType, subjectId: { in: items.filter((i) => `${i.type}|${i.subjectType}` === k).map((i) => i.subjectId) } };
+  }) };
+  const rows = await db.finding.findMany({ where, orderBy: { id: 'desc' }, select: { ...latestSelect, type: true, subjectType: true, subjectId: true, note: true } });
+  const keyOf = (f: { type: string; subjectType: string; subjectId: string }) => `${f.type}|${f.subjectType}|${f.subjectId}`;
+  const latestOf = new Map<string, (typeof rows)[number]>();
+  for (const r of rows) if (!latestOf.has(keyOf(r))) latestOf.set(keyOf(r), r);
+
+  const toCreate: Prisma.FindingUncheckedCreateInput[] = [];
+  const updates: Array<ReturnType<typeof db.finding.update>> = [];
+  for (const item of items) {
+    const latest = latestOf.get(keyOf(item));
+    const decision = reopenDecision(latest, item, !!opts.systemClosedIsNew);
+    if (decision.action === 'create') toCreate.push(decision.data);
+    else if (decision.action === 'update' && opts.updateOpen) {
+      // A refreshed note keeps the "Was ... when closed" tail the Finding was opened with
+      const note = item.note ? item.note + (WAS_TAIL.exec(latest!.note ?? '')?.[0] ?? '') : item.note;
+      if (!sameAmount(latest!.amount, item.amount as Prisma.Decimal | null | undefined) || (note ?? null) !== latest!.note) {
+        updates.push(db.finding.update({ where: { id: latest!.id }, data: { amount: item.amount, note } }));
+      }
+    }
+  }
+  await Promise.all([toCreate.length ? db.finding.createMany({ data: toCreate }) : undefined, ...updates]);
+  return toCreate.length;
 }
 
 /**

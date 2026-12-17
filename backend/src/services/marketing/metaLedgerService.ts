@@ -17,6 +17,7 @@ import { GLAutomationService } from '../glAutomationService';
 import { getSystemUserId } from '../systemUserService';
 import { rateOn } from '../fxService';
 import { utcDateOfYmd } from '../kpi/dates';
+import { openFindingOnce } from '../findingService';
 
 export interface MetaLedgerResult {
   posted: number;
@@ -57,15 +58,11 @@ export async function postMetaSpend(adAccountId: number, dates: string[]): Promi
     }
     if (!rate) {
       result.waitingForRate += 1;
-      const open = await prisma.finding.findFirst({ where: { type: 'fx_missing', status: 'open', subjectType: FINDING_SUBJECT, subjectId } });
-      if (!open) {
-        await prisma.finding.create({
-          data: {
-            type: 'fx_missing', subjectType: FINDING_SUBJECT, subjectId, tenantId,
-            note: `No ${account.currency} to ${store} rate for ${ymd}. Meta spend for that day is not in the ledger yet. Add the rate in Settings, FX.`,
-          },
-        });
-      }
+      // One the owner closed stays closed; one the system closed when the rate was added is a new problem if the rate goes missing again
+      await openFindingOnce({
+        type: 'fx_missing', subjectType: FINDING_SUBJECT, subjectId, tenantId,
+        note: `No ${account.currency} to ${store} rate for ${ymd}. Meta spend for that day is not in the ledger yet. Add the rate in Settings, FX.`,
+      }, { reopenOnChange: true, systemClosedIsNew: true });
       continue;
     }
 

@@ -90,10 +90,20 @@ describe('nightly stock check', () => {
     expect(await findings(tenantA)).toHaveLength(3);
   });
 
-  it('a closed Finding does not stop a new one while the gap remains', async () => {
-    await prismaBase.finding.updateMany({ where: { tenantId: tenantA, subjectId: String(pens) }, data: { status: 'closed' } });
+  it('a closed Finding stays closed while the gap is the same; a new gap opens a new one that says what it was', async () => {
+    const ofPens = async () => (await findings(tenantA)).filter((r) => r.subjectId === String(pens));
+    await prismaBase.finding.updateMany({ where: { tenantId: tenantA, subjectId: String(pens) }, data: { status: 'explained', resolvedAt: new Date('2026-12-01T10:00:00Z') } });
     await checkStockForTenant(tenantA);
-    expect((await findings(tenantA)).filter((r) => r.subjectId === String(pens))).toHaveLength(2);
+    await checkStockForTenant(tenantA);
+    expect((await ofPens()).map((r) => r.status)).toEqual(['explained']);
+
+    await setCache(pens, 72); // 10 off, cost 30: 300
+    await checkStockForTenant(tenantA);
+    const rows = await ofPens();
+    expect(rows.map((r) => r.status)).toEqual(['explained', 'open']);
+    expect(rows[1].amount?.toFixed(2)).toBe('300.00');
+    expect(rows[1].note).toContain('Was 240.00 when closed on 1 Dec.');
+    await setCache(pens, 70);
   });
 
   it('after the cache is put right the job opens nothing new', async () => {

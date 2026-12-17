@@ -194,7 +194,7 @@ export class AgingService {
         subjectId: String(b.agentId),
         amount: owed,
         note: `${fullName(b.agent) || `Partner #${b.agentId}`} has deposited ${Money.toApi(owed)} more than it collected.`,
-      }, { updateAmount: true });
+      }, { updateAmount: true, reopenOnChange: true, systemClosedIsNew: true });
     }
     const still = new Set(negative.map((b) => String(b.agentId)));
     const open = await prisma.finding.findMany({ where: { type: 'negative_cash_held', subjectType: 'delivery_partner', status: 'open' }, select: { id: true, subjectId: true } });

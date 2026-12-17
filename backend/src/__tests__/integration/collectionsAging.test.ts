@@ -185,6 +185,14 @@ describe('M5-T13: collection status path', () => {
     await expect(inTenant(() => agentReconciliationService.verifyDeposit(dep.id, owner.id))).rejects.toMatchObject({ errorCode: 'BALANCE_BELOW_ZERO' });
     await inTenant(() => agingService.syncNegativeCashFindings());
     expect((await prismaBase.finding.findMany({ where: own })).map((f) => f.status)).toEqual(['open']);
+
+    // Explained, then the same refusal again: the owner's decision stands. A bigger shortfall opens a new Finding.
+    await prismaBase.finding.updateMany({ where: own, data: { status: 'explained', explanation: 'known', resolvedAt: new Date() } });
+    await expect(inTenant(() => agentReconciliationService.verifyDeposit(dep.id, owner.id))).rejects.toMatchObject({ errorCode: 'BALANCE_BELOW_ZERO' });
+    expect((await prismaBase.finding.findMany({ where: own })).map((f) => f.status)).toEqual(['explained']);
+    await setBalance(p, 50);
+    await expect(inTenant(() => agentReconciliationService.verifyDeposit(dep.id, owner.id))).rejects.toMatchObject({ errorCode: 'BALANCE_BELOW_ZERO' });
+    expect((await prismaBase.finding.findMany({ where: own, orderBy: { id: 'asc' } })).map((f) => f.status)).toEqual(['explained', 'open']);
   });
 });
 
@@ -266,6 +274,31 @@ describe('M5-T14: aging buckets, cash held, fee-net amounts', () => {
     await setBalance(p, 0);
     await inTenant(() => agingService.syncNegativeCashFindings());
     expect((await prismaBase.finding.findUniqueOrThrow({ where: { id: finding.id } })).status).toBe('closed');
+  });
+
+  it('an explained cash-held Finding is not reopened at the same amount; a new amount opens a new one; a recovered one reopens', async () => {
+    const p = (await mkPartner(tenantId, 'negcash2')).id;
+    const own = { tenantId, type: 'negative_cash_held' as const, subjectType: 'delivery_partner', subjectId: String(p) };
+    const statuses = async () => (await prismaBase.finding.findMany({ where: own, orderBy: { id: 'asc' } })).map((f) => f.status);
+    await setBalance(p, -75);
+    await inTenant(() => agingService.syncNegativeCashFindings());
+    await prismaBase.finding.updateMany({ where: own, data: { status: 'explained', explanation: 'known', resolvedAt: new Date() } });
+
+    await inTenant(() => agingService.syncNegativeCashFindings());
+    await inTenant(() => agingService.syncNegativeCashFindings());
+    expect(await statuses()).toEqual(['explained']);
+
+    await setBalance(p, -90);
+    await inTenant(() => agingService.syncNegativeCashFindings());
+    expect(await statuses()).toEqual(['explained', 'open']);
+
+    // The system closes it when the balance recovers; the same shortfall later is a new problem
+    await setBalance(p, 0);
+    await inTenant(() => agingService.syncNegativeCashFindings());
+    expect(await statuses()).toEqual(['explained', 'closed']);
+    await setBalance(p, -90);
+    await inTenant(() => agingService.syncNegativeCashFindings());
+    expect(await statuses()).toEqual(['explained', 'closed', 'open']);
   });
 });
 
