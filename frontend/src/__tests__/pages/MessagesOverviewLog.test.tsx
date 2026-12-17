@@ -146,6 +146,7 @@ describe('Messages page: Retry on failed rows', () => {
     await screen.findByText('Ama Mensah');
     const calls = svc.log.mock.calls.length;
     await user.click(screen.getByRole('button', { name: 'Retry' }));
+    await user.click(await screen.findByRole('menuitem', { name: /Same number/ }));
     expect(svc.retry).toHaveBeenCalledWith(2);
     expect(await screen.findByText('Message sent again')).toBeInTheDocument();
     await waitFor(() => expect(svc.log.mock.calls.length).toBeGreaterThan(calls));
@@ -158,7 +159,92 @@ describe('Messages page: Retry on failed rows', () => {
     renderPage('/messages?tab=log');
     await screen.findByText('Ama Mensah');
     await user.click(screen.getByRole('button', { name: 'Retry' }));
+    await user.click(await screen.findByRole('menuitem', { name: /Same number/ }));
     expect(await screen.findByText('This message was already sent again')).toBeInTheDocument();
+  });
+
+  const failedRow = (over: Record<string, unknown> = {}) => logRow({
+    id: 2, status: 'failed', errorMessage: 'Number is not on WhatsApp', recipient: '+233249999999',
+    knownNumbers: [{ label: 'Alternative phone', phone: '0244000111' }, { label: 'Main phone', phone: '+233245550182' }],
+    canSaveAlternate: true, ...over,
+  });
+  const openMenu = async (row: ReturnType<typeof failedRow>) => {
+    svc.log.mockResolvedValue({ items: [row], total: 1, nextCursor: null });
+    svc.retry.mockResolvedValue({ sent: true, skipped: false });
+    const user = userEvent.setup();
+    renderPage('/messages?tab=log');
+    await screen.findByText('Ama Mensah');
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    return user;
+  };
+  const rowsOf = () => screen.getAllByRole('menuitem').map((i) => i.textContent);
+
+  it('the menu lists the same number, the known numbers, then Add a new number', async () => {
+    await openMenu(failedRow());
+    expect(await screen.findByRole('menu')).toBeInTheDocument();
+    expect(rowsOf()).toEqual([
+      'Same number+233249999999', 'Alternative phone0244000111', 'Main phone+233245550182', 'Add a new number…',
+    ]);
+  });
+
+  it('a known number retries with that number', async () => {
+    const user = await openMenu(failedRow());
+    await user.click(await screen.findByRole('menuitem', { name: /Main phone/ }));
+    expect(svc.retry).toHaveBeenCalledWith(2, '+233245550182', undefined);
+    expect(await screen.findByText('Message sent again')).toBeInTheDocument();
+  });
+
+  it('works with the keyboard: arrows move, Enter chooses, Escape closes', async () => {
+    const user = await openMenu(failedRow());
+    expect(await screen.findByRole('menuitem', { name: /Same number/ })).toHaveFocus();
+    await user.keyboard('{ArrowDown}');
+    expect(screen.getByRole('menuitem', { name: /Alternative phone/ })).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(svc.retry).toHaveBeenCalledWith(2, '0244000111', undefined);
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    await screen.findByRole('menu');
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  });
+
+  it('Add a new number opens the dialog with the field and the ticked save box; unticking sends false', async () => {
+    const user = await openMenu(failedRow());
+    await user.click(await screen.findByRole('menuitem', { name: 'Add a new number…' }));
+    expect(await screen.findByText('The number that failed: +233249999999')).toBeInTheDocument();
+    const box = screen.getByLabelText(/Save as this customer's alternative phone/);
+    expect(box).toBeChecked();
+    await user.type(screen.getByLabelText('Phone number'), '024 666 0000');
+    await user.click(box);
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect(svc.retry).toHaveBeenCalledWith(2, '0246660000', false);
+    await waitFor(() => expect(screen.queryByLabelText('Phone number')).not.toBeInTheDocument());
+  });
+
+  it('sends true when the box stays ticked, and does not call for a too short number', async () => {
+    const user = await openMenu(failedRow());
+    await user.click(await screen.findByRole('menuitem', { name: 'Add a new number…' }));
+    await user.type(await screen.findByLabelText('Phone number'), '123');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByText(/9 to 15 digits/)).toBeInTheDocument();
+    expect(svc.retry).not.toHaveBeenCalled();
+    await user.clear(screen.getByLabelText('Phone number'));
+    await user.type(screen.getByLabelText('Phone number'), '0246660000');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect(svc.retry).toHaveBeenCalledWith(2, '0246660000', true);
+  });
+
+  it('hides the save box when the customer already has an alternative phone', async () => {
+    const user = await openMenu(failedRow({ canSaveAlternate: false }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Add a new number…' }));
+    expect(await screen.findByLabelText('Phone number')).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Save as this customer/)).not.toBeInTheDocument();
+  });
+
+  it('an email keeps the plain Retry button: no menu', async () => {
+    const user = await openMenu(failedRow({ channel: 'email', knownNumbers: undefined }));
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    expect(svc.retry).toHaveBeenCalledWith(2);
+    void user;
   });
 
   it('disables the button and says Sending while the call runs', async () => {
@@ -168,6 +254,7 @@ describe('Messages page: Retry on failed rows', () => {
     renderPage('/messages?tab=log');
     await screen.findByText('Ama Mensah');
     await user.click(screen.getByRole('button', { name: 'Retry' }));
+    await user.click(await screen.findByRole('menuitem', { name: /Same number/ }));
     const busy = await screen.findByRole('button', { name: 'Sending…' });
     expect(busy).toBeDisabled();
     await user.click(busy);
@@ -182,6 +269,7 @@ describe('Messages page: Retry on failed rows', () => {
     renderPage('/messages?tab=log');
     await screen.findByText('Ama Mensah');
     await user.click(screen.getByRole('button', { name: 'Retry' }));
+    await user.click(await screen.findByRole('menuitem', { name: /Same number/ }));
     expect(await screen.findByText('Not sent: WhatsApp API error 500')).toBeInTheDocument();
     expect(screen.queryByText('Message sent again')).not.toBeInTheDocument();
   });
@@ -192,6 +280,7 @@ describe('Messages page: Retry on failed rows', () => {
     renderPage('/messages?tab=log');
     await screen.findByText('Ama Mensah');
     await user.click(screen.getByRole('button', { name: 'Retry' }));
+    await user.click(await screen.findByRole('menuitem', { name: /Same number/ }));
     expect(await screen.findByText('Not sent: this channel is switched off in Connections')).toBeInTheDocument();
   });
 });

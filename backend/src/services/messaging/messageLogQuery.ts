@@ -1,6 +1,7 @@
 import { MessageChannel, Prisma } from '@prisma/client';
 import prisma from '../../utils/prisma';
 import { AppError } from '../../middleware/errorHandler';
+import { formatPhoneNumber } from '../whatsappService';
 import { Actor } from './conversationService';
 import { filterWhere, LogFilters, messageScope, statusesFor } from './messageStats';
 
@@ -20,6 +21,26 @@ function decodeCursor(cursor: string): { at: Date; id: number } {
 }
 
 const nameOf = (c: { firstName: string; lastName: string }) => `${c.firstName} ${c.lastName}`.trim();
+
+export interface KnownNumber { label: 'Main phone' | 'Alternative phone'; phone: string }
+
+/**
+ * Other numbers of the customer a failed message can go to: the alternative phone first, then the main phone.
+ * Compared after phone formatting; the number that failed and repeats are left out.
+ */
+export function knownNumbersOf(customer: { phoneNumber: string; alternatePhone: string | null } | undefined, failedTo: string | null): KnownNumber[] {
+  if (!customer) return [];
+  const seen = new Set<string>(failedTo ? [formatPhoneNumber(failedTo)] : []);
+  const out: KnownNumber[] = [];
+  for (const [label, phone] of [['Alternative phone', customer.alternatePhone], ['Main phone', customer.phoneNumber]] as const) {
+    if (!phone) continue;
+    const key = formatPhoneNumber(phone);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push({ label, phone });
+  }
+  return out;
+}
 
 /** The `where` of the log: the same scope and filters the tiles use, plus the status figure and the recipient. */
 export function logWhere(actor: Actor, q: LogFilters): Prisma.MessageLogWhereInput {
@@ -64,7 +85,7 @@ export async function listLog(actor: Actor, q: LogQuery) {
   const customerIds = [...new Set(page.map((r) => r.customerId).filter((v): v is number => v != null))];
   const orderIds = [...new Set(page.map((r) => r.orderId).filter((v): v is number => v != null))];
   const [customers, orders] = await Promise.all([
-    customerIds.length ? prisma.customer.findMany({ where: { id: { in: customerIds } }, select: { id: true, firstName: true, lastName: true } }) : [],
+    customerIds.length ? prisma.customer.findMany({ where: { id: { in: customerIds } }, select: { id: true, firstName: true, lastName: true, phoneNumber: true, alternatePhone: true } }) : [],
     orderIds.length ? prisma.order.findMany({ where: { id: { in: orderIds } }, select: { id: true } }) : [],
   ]);
   const customerById = new Map(customers.map((c) => [c.id, c]));
@@ -86,6 +107,11 @@ export async function listLog(actor: Actor, q: LogQuery) {
       errorMessage: r.errorMessage,
       order: order ? { id: order.id } : null,
       customer: customer ? { id: customer.id, name: nameOf(customer) } : null,
+      // For the "Send to another number" dialog of a failed WhatsApp or SMS message
+      ...(r.status === 'failed' && r.channel !== 'email' ? {
+        knownNumbers: knownNumbersOf(customer, typeof to === 'string' ? to : null),
+        canSaveAlternate: !!customer && !customer.alternatePhone,
+      } : {}),
     };
   });
   return { items, total, nextCursor: rows.length > limit ? encodeCursor(page[page.length - 1]) : null };

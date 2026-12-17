@@ -90,9 +90,9 @@ export const messagesService = {
     return data;
   },
 
-  /** POST /api/messages/:id/retry: sends a failed message again as a new log row. The API refuses it with a sentence (already retried, opted out, ...). */
-  async retry(id: number): Promise<{ sent: boolean; skipped: boolean; error?: string }> {
-    const { data } = await apiClient.post<{ sent: boolean; skipped: boolean; error?: string }>(`/api/messages/${id}/retry`, {}, quiet);
+  /** POST /api/messages/:id/retry: sends a failed message again as a new log row. The API refuses it with a sentence (already retried, opted out, ...). With `to` (WhatsApp or SMS) it goes to that number instead; `saveAsAlternate` also keeps it as the customer's alternative phone when that is empty. */
+  async retry(id: number, to?: string, saveAsAlternate?: boolean): Promise<{ sent: boolean; skipped: boolean; error?: string }> {
+    const { data } = await apiClient.post<{ sent: boolean; skipped: boolean; error?: string }>(`/api/messages/${id}/retry`, to ? { to, ...(saveAsAlternate !== undefined && { saveAsAlternate }) } : {}, quiet);
     return data;
   },
 

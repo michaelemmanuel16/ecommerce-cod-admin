@@ -96,6 +96,10 @@ export interface LogRow {
   errorMessage: string | null;
   order: { id: number } | null;
   customer: { id: number; name: string } | null;
+  /** Failed WhatsApp or SMS rows only: the customer's other numbers (not the one that failed), for "Send to another number". */
+  knownNumbers?: Array<{ label: string; phone: string }>;
+  /** True when the row has a customer with no alternative phone yet. */
+  canSaveAlternate?: boolean;
 }
 
 export interface LogPage {
