@@ -286,6 +286,7 @@ async function fireCapiPurchaseEvent(orderId: number): Promise<void> {
         fbc: true,
         clientIp: true,
         clientUserAgent: true,
+        eventSourceUrl: true,
         customer: {
           select: { email: true, phoneNumber: true, firstName: true, lastName: true, state: true, area: true },
         },
@@ -316,10 +317,12 @@ async function fireCapiPurchaseEvent(orderId: number): Promise<void> {
       externalId: order.customerId,
     });
 
+    const eventSourceUrl = raw(order.eventSourceUrl);
     const event = {
       event_name: 'Purchase',
       event_time: Math.floor(Date.now() / 1000),
       action_source: 'website',
+      ...(eventSourceUrl ? { event_source_url: eventSourceUrl } : {}),
       // Same id as the client Pixel Purchase → Meta dedupes browser+server.
       event_id: order.paymentReference || String(order.id),
       user_data: userData,

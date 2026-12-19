@@ -65,6 +65,22 @@ describe('metaCapiService.fireCapiPurchaseEvent (MAN-59)', () => {
     expect(prismaMock.order.update).toHaveBeenCalledWith({ where: { id: 42 }, data: { capiEventFired: true } });
   });
 
+  it('sends event_source_url when the order has one', async () => {
+    (prismaMock.order.findUnique as any).mockResolvedValue(
+      orderWith(capiForm, { eventSourceUrl: 'https://shop.example.com/checkout/p?x=1' }),
+    );
+    await metaCapiService.fireCapiPurchaseEvent(42);
+    const event = JSON.parse((fetchMock.mock.calls[0] as any)[1].body).data[0];
+    expect(event.event_source_url).toBe('https://shop.example.com/checkout/p?x=1');
+  });
+
+  it('sends no event_source_url key when the order has none', async () => {
+    (prismaMock.order.findUnique as any).mockResolvedValue(orderWith(capiForm, { eventSourceUrl: null }));
+    await metaCapiService.fireCapiPurchaseEvent(42);
+    const event = JSON.parse((fetchMock.mock.calls[0] as any)[1].body).data[0];
+    expect(event).not.toHaveProperty('event_source_url');
+  });
+
   it('sends the order IP and user agent columns first', async () => {
     (prismaMock.order.findUnique as any).mockResolvedValue({
       ...orderWith(capiForm, { clientIp: '203.0.113.7', clientUserAgent: 'OrderUA/1' }),
