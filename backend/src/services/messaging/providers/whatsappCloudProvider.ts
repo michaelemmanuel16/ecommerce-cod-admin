@@ -5,7 +5,7 @@ import { decryptProviderSecrets, isProviderEnabled } from '../../../utils/provid
 import { getTenantId } from '../../../utils/tenantContext';
 import { refreshTokenIfNeeded } from '../../whatsappTokenRefreshService';
 import {
-  CallbackRequest, MessagingProvider, ParsedInbound, ParsedStatus, ProviderSendInput, ProviderSendResult,
+  CallbackRequest, MediaFetch, MessagingProvider, OutboundMedia, ParsedInbound, ParsedStatus, ProviderSendInput, ProviderSendResult,
 } from '../types';
 import { DAY_MS } from '../../kpi/dates';
 
@@ -111,6 +111,164 @@ export function whatsappFailureReason(errors: any[] | undefined): string {
   return String(err.title || err.message || 'WhatsApp could not deliver this message').substring(0, 200);
 }
 
+/** Time limits of the calls for a photo. The browser waits 90 s for the whole send. */
+const UPLOAD_TIMEOUT_MS = 30_000;
+const SEND_TIMEOUT_MS = 15_000;
+const MEDIA_TIMEOUT_MS = 15_000;
+
+/**
+ * Hosts a media download may come from, so the access token never leaves Meta. Suffix match.
+ * GUESS until a real `GET /{media-id}` answer is read: correct it with WHATSAPP_MEDIA_HOSTS, no release needed.
+ */
+const DEFAULT_MEDIA_HOSTS = 'fbsbx.com,fbcdn.net,whatsapp.net';
+
+function isMetaMediaUrl(url: string): boolean {
+  const hosts = (process.env.WHATSAPP_MEDIA_HOSTS || DEFAULT_MEDIA_HOSTS).split(',').map((h) => h.trim().toLowerCase()).filter(Boolean);
+  try {
+    const { protocol, hostname } = new URL(url);
+    return protocol === 'https:' && hosts.some((h) => hostname === h || hostname.endsWith(`.${h}`));
+  } catch {
+    return false;
+  }
+}
+
+const hostOf = (url: string): string => {
+  try { return new URL(url).host; } catch { return 'not a URL'; }
+};
+
+/** Meta's error of a failed call: the code, and the reason in plain words. */
+async function metaError(response: Response): Promise<{ code: number | null; reason: string; body: string }> {
+  const body = await response.text().catch(() => '');
+  let error: any;
+  try { error = JSON.parse(body)?.error; } catch { /* not JSON */ }
+  return { code: error?.code ?? null, reason: whatsappFailureReason(error ? [error] : undefined), body: body.substring(0, 1000) };
+}
+
+/** The config with a fresh enough token. */
+async function sendConfig(): Promise<WhatsAppConfig> {
+  let config = await getConfig();
+  // On-demand token refresh for OAuth mode — only triggers when cron has failed
+  // (within 1 day of expiry rather than 7, since cron handles proactive refresh)
+  if (config.accessToken && config.phoneNumberId && config.authMode === 'oauth' && config.oauthTokenExpiry) {
+    const expiryMs = new Date(config.oauthTokenExpiry).getTime();
+    if (expiryMs - Date.now() < DAY_MS) {
+      try {
+        const result = await refreshTokenIfNeeded();
+        if (result.refreshed) {
+          config = await getConfig(); // re-read so this send uses the new token
+        }
+      } catch (err: any) {
+        logger.warn('On-demand token refresh failed, proceeding with current token', { error: err.message });
+      }
+    }
+  }
+  return config;
+}
+
+/** Upload the photo to Meta, then send it by its id. */
+async function sendImage(config: WhatsAppConfig, to: string, media: OutboundMedia, caption?: string): Promise<ProviderSendResult> {
+  const auth = { 'Authorization': `Bearer ${config.accessToken}` };
+  let mediaId: string | undefined;
+  const refused = async (response: Response): Promise<ProviderSendResult> => {
+    const { reason, body } = await metaError(response);
+    logger.warn('WhatsApp refused a photo', { httpStatus: response.status, uploaded: !!mediaId, body });
+    return { accepted: false, error: reason, mediaId };
+  };
+  try {
+    const form = new FormData();
+    form.append('messaging_product', 'whatsapp');
+    form.append('type', media.mimeType);
+    form.append('file', new Blob([new Uint8Array(media.buffer)], { type: media.mimeType }), media.filename);
+    const upload = await fetch(`${WHATSAPP_API_URL}/${config.phoneNumberId}/media`, {
+      method: 'POST', headers: auth, body: form, signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
+    });
+    if (!upload.ok) return await refused(upload);
+    mediaId = ((await upload.json()) as { id?: string }).id;
+    if (!mediaId) return { accepted: false, error: WHATSAPP_FAILURE_REASONS[131053] };
+
+    const response = await fetch(`${WHATSAPP_API_URL}/${config.phoneNumberId}/messages`, {
+      method: 'POST',
+      headers: { ...auth, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ messaging_product: 'whatsapp', to, type: 'image', image: { id: mediaId, ...(caption ? { caption } : {}) } }),
+      signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
+    });
+    if (!response.ok) return await refused(response);
+    const data = (await response.json()) as { messages?: Array<{ id: string }> };
+    return { accepted: true, providerMessageId: data.messages?.[0]?.id, mediaId };
+  } catch (error: any) {
+    if (error?.name !== 'TimeoutError') return { accepted: false, error: error?.message || 'WhatsApp request failed', mediaId };
+    return {
+      accepted: false,
+      mediaId,
+      // After the upload the message may have reached Meta: do not tell the person it surely did not
+      error: mediaId
+        ? 'WhatsApp did not answer in time. The photo may have been sent, so check with the customer before you send it again'
+        : 'WhatsApp took too long to take the photo. It was not sent',
+    };
+  }
+}
+
+/** Ask Meta where the file is, then download it from there. Both calls need the access token. */
+async function fetchMedia(mediaId: string, opts?: { capture?: boolean }): Promise<MediaFetch> {
+  const fail = (reason: string, meta: Record<string, unknown> = {}, gone = false): MediaFetch => {
+    logger.warn('WhatsApp media not fetched', { mediaId, reason, gone, ...meta });
+    return { ok: false, gone, reason };
+  };
+  const config = await sendConfig();
+  if (!config.accessToken || !config.phoneNumberId) return fail('WhatsApp is not set up');
+  const headers = { 'Authorization': `Bearer ${config.accessToken}` };
+  // The limit covers the wait for the answer; the caller bounds the streaming of the body
+  const get = async (url: string): Promise<Response> => {
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), MEDIA_TIMEOUT_MS);
+    try {
+      return await fetch(url, { headers, signal: abort.signal });
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  try {
+    // A second round: the download address lasts 5 minutes only, so a 404 there is asked for once more
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      const info = await get(`${WHATSAPP_API_URL}/${mediaId}`);
+      if (!info.ok) {
+        const { code, body } = await metaError(info);
+        // GUESS: Meta does not document its answer for an expired or unknown id. 190 is a bad token, not a gone file
+        const gone = (info.status === 400 || info.status === 404) && code !== 190;
+        return fail('lookup refused', { httpStatus: info.status, body }, gone);
+      }
+      const { url } = (await info.json()) as { url?: string };
+      if (!url || !isMetaMediaUrl(url)) return fail('download host not allowed', { host: url ? hostOf(url) : null });
+      if (opts?.capture) logger.info('WhatsApp capture (temporary): media lookup', { mediaId, host: hostOf(url) });
+
+      const file = await get(url);
+      if (file.status === 404) {
+        if (attempt === 1) continue;
+        return fail('download not found', { httpStatus: 404 }, true);
+      }
+      if (!file.ok || !file.body) {
+        const { body } = await metaError(file);
+        return fail('download refused', { httpStatus: file.status, body });
+      }
+      if (file.url && !isMetaMediaUrl(file.url)) {
+        await file.body.cancel();
+        return fail('download host not allowed', { host: hostOf(file.url) });
+      }
+      const length = file.headers.get('content-length');
+      return {
+        ok: true,
+        body: file.body,
+        mimeType: (file.headers.get('content-type') || '').split(';')[0].trim().toLowerCase(),
+        length: length ? Number(length) : null,
+      };
+    }
+    return fail('download not found', {}, true);
+  } catch (error: any) {
+    return fail(error?.message || 'WhatsApp request failed');
+  }
+}
+
 const STATUS_MAP: Record<string, MessageStatus> = {
   sent: MessageStatus.sent,
   delivered: MessageStatus.delivered,
@@ -158,27 +316,14 @@ export const whatsappCloudProvider: MessagingProvider = {
     return !!config.accessToken && !!config.phoneNumberId && config.isEnabled;
   },
 
+  fetchMedia,
+
   async send(input: ProviderSendInput): Promise<ProviderSendResult> {
-    let config = await getConfig();
+    const config = await sendConfig();
     if (!config.accessToken || !config.phoneNumberId || !config.isEnabled) {
       return { accepted: false, error: 'provider_disabled' };
     }
-
-    // On-demand token refresh for OAuth mode — only triggers when cron has failed
-    // (within 1 day of expiry rather than 7, since cron handles proactive refresh)
-    if (config.authMode === 'oauth' && config.oauthTokenExpiry) {
-      const expiryMs = new Date(config.oauthTokenExpiry).getTime();
-      if (expiryMs - Date.now() < DAY_MS) {
-        try {
-          const result = await refreshTokenIfNeeded();
-          if (result.refreshed) {
-            config = await getConfig(); // re-read so this send uses the new token
-          }
-        } catch (err: any) {
-          logger.warn('On-demand token refresh failed, proceeding with current token', { error: err.message });
-        }
-      }
-    }
+    if (input.media) return sendImage(config, input.to, input.media, input.body);
 
     let payload: object;
     if (input.template) {
@@ -240,6 +385,21 @@ export const whatsappCloudProvider: MessagingProvider = {
           text = m.interactive?.button_reply?.title || '';
           buttonPayload = m.interactive?.button_reply?.id || null;
         }
+        let media: ParsedInbound['media'];
+        let caption: string | undefined;
+        if (m.type === 'image' || m.type === 'sticker') {
+          const file = m[m.type];
+          // GUESS: the field names `caption` (image) and `animated` (sticker) are not confirmed by Meta's pages
+          if (m.type === 'image') caption = String(file?.caption ?? '').trim() || undefined;
+          if (file?.id) {
+            media = { id: String(file.id), kind: m.type, mimeType: String(file.mime_type ?? ''), ...(m.type === 'sticker' ? { animated: !!file.animated } : {}) };
+          } else {
+            logger.warn('WhatsApp media message with no media id', { type: m.type, keys: Object.keys(file ?? {}) });
+          }
+        }
+        const reaction = m.type === 'reaction'
+          ? { messageId: String(m.reaction?.message_id ?? ''), emoji: m.reaction?.emoji || null }
+          : undefined;
         out.push({
           providerMessageId: m.id,
           from: m.from,
@@ -247,6 +407,9 @@ export const whatsappCloudProvider: MessagingProvider = {
           text,
           buttonPayload,
           contextMessageId: m.context?.id ?? null,
+          ...(media ? { media } : {}),
+          ...(caption ? { caption } : {}),
+          ...(reaction ? { reaction } : {}),
           occurredAt: m.timestamp ? new Date(parseInt(m.timestamp, 10) * 1000) : new Date(),
           raw: m,
         });

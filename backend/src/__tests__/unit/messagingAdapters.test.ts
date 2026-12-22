@@ -123,6 +123,27 @@ describe('WhatsApp adapter', () => {
   });
 });
 
+describe('WhatsApp adapter: inbound media and reactions', () => {
+  const parse = (m: Record<string, unknown>) => whatsappCloudProvider.parseInbound!({
+    body: { entry: [{ changes: [{ field: 'messages', value: { messages: [{ id: 'w1', from: '233', ...m }] } }] }] },
+  })[0];
+
+  it('keeps a caption apart from the text', () => {
+    expect(parse({ type: 'image', image: { id: '1', mime_type: 'image/jpeg', caption: 'yes' } }))
+      .toMatchObject({ text: '', caption: 'yes', media: { id: '1', kind: 'image', mimeType: 'image/jpeg' } });
+  });
+
+  it('reads a sticker and its animated flag', () => {
+    expect(parse({ type: 'sticker', sticker: { id: '2', mime_type: 'image/webp', animated: false } }).media)
+      .toEqual({ id: '2', kind: 'sticker', mimeType: 'image/webp', animated: false });
+  });
+
+  it('reads a reaction, and its removal', () => {
+    expect(parse({ type: 'reaction', reaction: { message_id: 'w0', emoji: '🙏' } }).reaction).toEqual({ messageId: 'w0', emoji: '🙏' });
+    expect(parse({ type: 'reaction', reaction: { message_id: 'w0' } }).reaction).toEqual({ messageId: 'w0', emoji: null });
+  });
+});
+
 describe('Arkesel adapter', () => {
   it('maps delivered and rejected, ignores unknown words', () => {
     expect(arkeselSmsProvider.parseStatusCallback({ body: { messageId: 'a1', status: 'DELIVERED' } })[0])
