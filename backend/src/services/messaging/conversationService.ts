@@ -1,5 +1,6 @@
 import { Conversation, MessageChannel, MessageDirection, Prisma, UserRole } from '@prisma/client';
 import prisma from '../../utils/prisma';
+import logger from '../../utils/logger';
 import { AppError } from '../../middleware/errorHandler';
 import whatsappService, { formatPhoneNumber } from '../whatsappService';
 import { notifyCustomerReply } from './replyNotify';
@@ -11,6 +12,9 @@ import { repConversationWhere } from './conversationScope';
 import { conversationPhone, phoneForms } from '../../utils/phone';
 import { orderScope } from '../../utils/authUtils';
 import { whatsappCloudProvider } from './providers';
+import { captionOf, isCapturePhone, mediaOf, previewText } from './media';
+import { OutboundMedia } from './types';
+import { pushConversationUpdate } from './conversationRealtime';
 
 export interface Actor {
   id: number;
@@ -25,6 +29,9 @@ export const WINDOW_CLOSED_MESSAGE = 'The 24 hour window is closed. Send an appr
 export const CONVERSATION_ROLES: UserRole[] = ['super_admin', 'admin', 'manager', 'sales_rep'];
 const PAGE_SIZE = 25;
 const THREAD_LIMIT = 500;
+/** What a photo or sticker may be when it comes back from Meta (never SVG), and how big. */
+const MEDIA_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+export const MEDIA_MAX_BYTES = 5 * 1024 * 1024;
 
 export const windowOpen = (lastInboundAt: Date | null, now: number = Date.now()): boolean =>
   !!lastInboundAt && now - lastInboundAt.getTime() < WINDOW_MS;
@@ -81,7 +88,7 @@ async function presentRow(c: RowSource) {
   const last = await prisma.messageLog.findFirst({
     where: threadWhere(c),
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-    select: { messageBody: true, direction: true, createdAt: true },
+    select: { messageBody: true, direction: true, createdAt: true, metadata: true },
   });
   return {
     id: c.id,
@@ -90,7 +97,7 @@ async function presentRow(c: RowSource) {
     customerId: c.customerId,
     customerName: c.customer ? `${c.customer.firstName} ${c.customer.lastName}`.trim() : null,
     displayName: c.customer ? `${c.customer.firstName} ${c.customer.lastName}`.trim() : c.phone,
-    lastMessagePreview: last ? last.messageBody.slice(0, 140) : null,
+    lastMessagePreview: last ? previewText(last).slice(0, 140) : null,
     lastMessageDirection: last?.direction ?? null,
     lastMessageAt: c.lastMessageAt,
     unanswered: c.unanswered,
@@ -160,18 +167,50 @@ export async function getThread(id: number, actor: Actor) {
     select: {
       id: true, direction: true, channel: true, messageBody: true, templateName: true, status: true, errorMessage: true,
       inReplyToId: true, orderId: true, createdAt: true, sentAt: true, deliveredAt: true, readAt: true, repliedAt: true,
+      metadata: true,
     },
   });
   return {
     conversation: { id: c.id, phone: c.phone, customerId: c.customerId, status: c.status, unanswered: c.unanswered, windowOpen: windowOpen(c.lastInboundAt) },
-    messages: rows.reverse(),
+    // The raw metadata (and the Meta media id in it) stays on the server
+    messages: rows.reverse().map(({ metadata, ...row }) => {
+      const media = mediaOf(metadata);
+      const emoji = (metadata as { reaction?: { emoji?: string | null } } | null)?.reaction?.emoji;
+      return {
+        ...row,
+        messageBody: captionOf({ messageBody: row.messageBody, metadata }),
+        media: media ? { kind: media.kind, available: !!media.id } : null,
+        reaction: emoji ? { emoji } : null,
+      };
+    }),
   };
+}
+
+/** The photo or sticker of one message of a thread, fetched from Meta now. 410 is the only "gone for good" answer. */
+export async function getMessageMedia(id: number, messageId: number, actor: Actor) {
+  const c = await loadVisible(id, actor);
+  const row = await prisma.messageLog.findFirst({ where: { AND: [{ id: messageId }, threadWhere(c)] }, select: { metadata: true } });
+  const mediaId = mediaOf(row?.metadata)?.id;
+  // Digits only: the id goes into a Graph API path
+  if (!mediaId || !/^\d+$/.test(mediaId)) throw new AppError('This message has no photo', 404, 'MEDIA_NOT_FOUND');
+
+  const unavailable = () => new AppError('Could not load the photo', 502, 'MEDIA_UNAVAILABLE');
+  const file = await whatsappCloudProvider.fetchMedia!(mediaId, { capture: isCapturePhone(c.phone) });
+  if (!file.ok) throw file.gone ? new AppError('This photo is no longer available', 410, 'MEDIA_GONE') : unavailable();
+  if (!MEDIA_TYPES.includes(file.mimeType) || (file.length ?? 0) > MEDIA_MAX_BYTES) {
+    logger.warn('WhatsApp media refused', { mediaId, mimeType: file.mimeType, length: file.length });
+    await file.body.cancel();
+    throw unavailable();
+  }
+  return file;
 }
 
 export interface ReplyInput {
   body?: string;
   templateId?: number;
   variables?: string[];
+  /** A photo; `body` is then its caption. Never together with a template. */
+  image?: OutboundMedia;
 }
 
 export async function replyToConversation(id: number, actor: Actor, input: ReplyInput) {
@@ -204,7 +243,12 @@ export async function replyToConversation(id: number, actor: Actor, input: Reply
   const common = { to: c.phone, customerId: c.customerId ?? undefined, conversationId: c.id, inReplyToId: latestInbound?.id, optOutCheckedByCaller: true };
 
   let result: { messageLogId: number; providerMessageId?: string; sent: boolean };
-  if (template) {
+  if (input.image) {
+    const photo = await whatsappService.sendImage({ ...common, image: input.image, caption: input.body || undefined });
+    // 422, not 502: a proxy in front may replace the body of a 502, and the person needs the reason
+    if (photo.status === 'failed') throw new AppError(photo.error || 'The photo was not sent', 422, 'PHOTO_NOT_SENT');
+    result = photo;
+  } else if (template) {
     result = await whatsappService.sendTemplate({
       ...common,
       templateName: template.metaTemplateName ?? template.name,
@@ -218,6 +262,8 @@ export async function replyToConversation(id: number, actor: Actor, input: Reply
   if (!result.sent) throw new AppError('WhatsApp is not set up', 409, 'WHATSAPP_NOT_SET_UP');
 
   await prisma.conversation.update({ where: { id: c.id }, data: { lastMessageAt: new Date(), unanswered: false } });
+  // Again after the update: the send already told the screens, but before the list row changed
+  await pushConversationUpdate(c.tenantId, { conversationId: c.id });
   return { messageLogId: result.messageLogId, providerMessageId: result.providerMessageId };
 }
 
@@ -241,7 +287,7 @@ export async function updateConversation(id: number, actor: Actor, patch: { assi
   });
 
   if (patch.assignedToId && patch.assignedToId !== c.assignedToId) {
-    const last = await prisma.messageLog.findFirst({ where: threadWhere(c), orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select: { messageBody: true } });
+    const last = await prisma.messageLog.findFirst({ where: threadWhere(c), orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select: { messageBody: true, metadata: true } });
     await notifyCustomerReply({
       tenantId: actor.tenantId,
       conversationId: c.id,
@@ -249,7 +295,7 @@ export async function updateConversation(id: number, actor: Actor, patch: { assi
       recipientId: patch.assignedToId,
       actorId: actor.id,
       title: 'A conversation was assigned to you',
-      preview: last?.messageBody ?? c.phone,
+      preview: last ? previewText(last) : c.phone,
     });
   }
   return { id: updated.id, assignedToId: updated.assignedToId, status: updated.status };
