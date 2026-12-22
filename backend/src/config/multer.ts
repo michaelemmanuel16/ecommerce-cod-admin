@@ -123,3 +123,28 @@ export const handleImportUploadErrors = (err: any, req: any, res: any, next: any
   }
   return handleUploadErrors(err, req, res, next);
 };
+
+// Photo in a WhatsApp reply: JPEG or PNG up to 5 MB (Meta's limits), in memory only. Over the limit is 413.
+export const CHAT_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+
+export const chatImageUpload = multer({
+  storage,
+  fileFilter: (_req, file, cb) => {
+    if (['image/jpeg', 'image/png'].includes(file.mimetype)) {
+      cb(null, true);
+    } else {
+      cb(new AppError('The photo must be a JPEG or PNG image', 400, 'INVALID_IMAGE_TYPE'));
+    }
+  },
+  limits: { fileSize: CHAT_IMAGE_MAX_BYTES, files: 1, fields: 5, parts: 10 }
+});
+
+export const handleChatImageErrors = (err: any, _req: any, _res: any, next: any) => {
+  if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
+    return next(new AppError('The photo is too large (max 5 MB)', 413, 'IMAGE_TOO_LARGE'));
+  }
+  if (err instanceof multer.MulterError) {
+    return next(new AppError(`Upload error: ${err.message}`, 400, 'UPLOAD_ERROR'));
+  }
+  next(err);
+};

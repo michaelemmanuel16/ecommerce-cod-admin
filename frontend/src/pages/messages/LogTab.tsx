@@ -127,7 +127,7 @@ export function LogTab() {
               { key: 'tpl', header: 'Template', render: (r) => r.templateName ?? '-' },
               {
                 key: 'status', header: 'Status',
-                render: (r) => <><Tag tone={STATUS_TONE[r.status] ?? 'n'}>{STATUS_LABEL[r.status]}</Tag>{r.status === 'failed' && r.errorMessage && <span className="pct err" title={r.errorMessage}>{clipReason(r.errorMessage)}</span>}{r.status === 'failed' && (r.channel === 'email'
+                render: (r) => <><Tag tone={STATUS_TONE[r.status] ?? 'n'}>{STATUS_LABEL[r.status]}</Tag>{r.status === 'failed' && r.errorMessage && <span className="pct err" title={r.errorMessage}>{clipReason(r.errorMessage)}</span>}{r.status === 'failed' && !r.hasMedia && (r.channel === 'email'
                   ? <Button size="mini" style={{ marginLeft: 10 }} disabled={retrying.has(r.id)} onClick={() => void retry(r.id)}>{retrying.has(r.id) ? 'Sending…' : 'Retry'}</Button>
                   : <RetryMenu row={r} busy={retrying.has(r.id)} onSame={() => void retry(r.id)} onKnown={(phone) => void retry(r.id, phone)} onNew={() => setOther(r)} />)}</>,
               },

@@ -41,6 +41,9 @@ export interface ThreadMessage {
   deliveredAt: string | null;
   readAt: string | null;
   repliedAt: string | null;
+  /** A photo or sticker. `available` false: there is no file to ask for. `messageBody` is then the caption, or ''. */
+  media: { kind: 'image' | 'sticker'; available: boolean } | null;
+  reaction: { emoji: string } | null;
 }
 
 export interface Thread {
@@ -94,6 +97,8 @@ export interface LogRow {
   sentAt: string | null;
   templateName: string | null;
   errorMessage: string | null;
+  /** A photo row: the file is not kept, so it cannot be sent again. */
+  hasMedia: boolean;
   order: { id: number } | null;
   customer: { id: number; name: string } | null;
   /** Failed WhatsApp or SMS rows only: the customer's other numbers (not the one that failed), for "Send to another number". */

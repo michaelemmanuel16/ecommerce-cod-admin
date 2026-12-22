@@ -7,6 +7,8 @@ import { apiMessage } from '../orders/importText';
 import { formatStamp } from '../../utils/format';
 import { CHANNEL_LABEL, STATUS_LABEL, initials } from './format';
 import { ReplyBox } from './ReplyBox';
+import { MediaImage } from './MediaImage';
+import { useConversationUpdates } from './useConversationUpdates';
 import { renderWhatsAppText } from './whatsappText';
 import { useLoad } from './useLoad';
 import type { Assignee, ConversationRow, MessageStatus, ThreadMessage } from './types';
@@ -31,18 +33,33 @@ interface Props {
   replyDisabledHint?: string;
 }
 
-function Bubble({ m, quoted, orderLink }: { m: ThreadMessage; quoted: ThreadMessage | undefined; orderLink: (orderId: number) => string }) {
+function Bubble({ m, conversationId, quoted, orderLink }: { m: ThreadMessage; conversationId: number; quoted: ThreadMessage | undefined; orderLink: (orderId: number) => string }) {
   const out = m.direction === 'outbound';
   const Icon = STATUS_ICON[m.status];
+  const { media } = m;
+  const label = media?.kind === 'sticker' ? 'Sticker' : 'Photo';
+  const notSent = out && !!media && (m.status === 'failed' || m.status === 'skipped');
+  const picture = media?.available ? <MediaImage conversationId={conversationId} messageId={m.id} kind={media.kind} outbound={out} caption={m.messageBody} /> : null;
+  // No file and no caption: the bubble still says what it is
+  const text = m.messageBody || (media && !media.available ? label : '');
   return (
     <div className={out ? 'b out' : 'b in'}>
-      {quoted && <div className="quote"><CornerUpLeft />Replying to: {quoted.messageBody.slice(0, 80)}</div>}
-      <div className="bub">{renderWhatsAppText(m.messageBody)}</div>
+      {quoted && <div className="quote"><CornerUpLeft />Replying to: {(quoted.messageBody || (quoted.media?.kind === 'sticker' ? 'Sticker' : quoted.media ? 'Photo' : '')).slice(0, 80)}</div>}
+      <div className={m.reaction ? 'bwrap reacted' : 'bwrap'}>
+        {media?.kind === 'sticker' && picture ? picture : (
+          <div className={picture ? 'bub pic' : 'bub'}>
+            {picture}
+            {text && <div>{renderWhatsAppText(text)}</div>}
+          </div>
+        )}
+        {m.reaction && <span className="react" role="img" aria-label={`Reaction ${m.reaction.emoji}`}>{m.reaction.emoji}</span>}
+      </div>
       <div className="mst-row">
         <span className="mst-time">{formatStamp(m.createdAt)}</span>
         {out && <span className={`mst ${m.status}`}><Icon />{STATUS_LABEL[m.status]}</span>}
         {m.orderId && <Link className="lnk" to={orderLink(m.orderId)}>Order #{m.orderId}</Link>}
       </div>
+      {notSent && <div className="failnote"><AlertCircle />The {label.toLowerCase()} was not sent. Attach it again.</div>}
       {out && m.status === 'failed' && m.errorMessage && <div className="failnote"><AlertCircle />{m.errorMessage}</div>}
     </div>
   );
@@ -56,8 +73,12 @@ export function Thread({ row, meId, canWrite, canPickPeople, onChanged, orderLin
   const [saving, setSaving] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const messages = thread.data?.messages;
+  // Whether the person is at the newest message; someone reading older ones is not pulled down by a live update
+  const atBottom = useRef(true);
+  useEffect(() => { atBottom.current = true; }, [row.id]);
   // Scroll the message box itself: scrollIntoView would scroll the whole page
-  useEffect(() => { if (box.current) box.current.scrollTop = box.current.scrollHeight; }, [messages?.length, row.id]);
+  useEffect(() => { if (box.current && atBottom.current) box.current.scrollTop = box.current.scrollHeight; }, [messages, row.id]);
+  useConversationUpdates(thread.reload, row.id);
 
   const byId = useMemo(() => new Map((messages ?? []).map((m) => [m.id, m])), [messages]);
 
@@ -115,19 +136,23 @@ export function Thread({ row, meId, canWrite, canPickPeople, onChanged, orderLin
         </div>
       </div>
 
-      <div className="msgs" ref={box} aria-label="Conversation messages" aria-busy={thread.loading}>
+      <div
+        className="msgs" ref={box} aria-label="Conversation messages" aria-busy={thread.loading}
+        onScroll={(e) => { const el = e.currentTarget; atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}
+      >
         {thread.data === null && thread.loading && <Skeleton height={120} />}
         {thread.failed && thread.data === null && (
           <EmptyState icon={<MessageCircle />} title="The messages did not load" action={<Button onClick={() => void thread.reload()}>Try again</Button>} />
         )}
         {messages?.length === 0 && <EmptyState icon={<MessageCircle />} title="No messages in this conversation" />}
-        {messages?.map((m) => <Bubble key={m.id} m={m} quoted={m.inReplyToId ? byId.get(m.inReplyToId) : undefined} orderLink={orderLink} />)}
+        {messages?.map((m) => <Bubble key={m.id} m={m} conversationId={row.id} quoted={m.inReplyToId ? byId.get(m.inReplyToId) : undefined} orderLink={orderLink} />)}
       </div>
 
       {canWrite && row.channel === 'whatsapp' && thread.data && (
         <ReplyBox
           conversationId={row.id} windowOpen={thread.data.conversation.windowOpen} disabledHint={replyDisabledHint}
-          onSent={() => { onChanged({ unanswered: false }); void thread.reload(); }}
+          onSent={() => { atBottom.current = true; onChanged({ unanswered: false }); void thread.reload(); }}
+          onUnsure={() => { atBottom.current = true; onChanged(); void thread.reload(); }}
         />
       )}
       {canWrite && row.channel !== 'whatsapp' && <p className="compose hint">Only WhatsApp conversations can be answered here.</p>}

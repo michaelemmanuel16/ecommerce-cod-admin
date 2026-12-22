@@ -6,6 +6,7 @@ import { messagesService, type ConversationQuery } from '../../services/messages
 import { formatRelativeTime } from '../../utils/format';
 import { CHANNEL_LABEL, initials } from './format';
 import { Thread } from './Thread';
+import { useConversationUpdates } from './useConversationUpdates';
 import type { ConversationRow } from './types';
 
 type Filter = 'unanswered' | 'mine' | 'all';
@@ -42,11 +43,14 @@ export function ConversationsTab({ meId, canWrite, canPickPeople, initialSearch 
   // The open conversation is kept apart from the list: a reply can move it out of the filter (answered), and it stays open
   const [open, setOpen] = useState<ConversationRow | null>(null);
   const request = useRef(0);
+  // How many pages the person has on screen: a live update reads all of them again
+  const pages = useRef(1);
 
   useEffect(() => { const t = setTimeout(() => setQ(search.trim()), 300); return () => clearTimeout(t); }, [search]);
 
   const load = useCallback(async (more: string | null) => {
     const id = ++request.current;
+    pages.current = more ? pages.current + 1 : 1;
     setLoading(true);
     setFailed(false);
     try {
@@ -62,6 +66,31 @@ export function ConversationsTab({ meId, canWrite, canPickPeople, initialSearch 
   }, [filter, q]);
 
   useEffect(() => { void load(null); }, [load]);
+
+  // A live update: the same pages, replaced in place, with no loading state. It wins over a load still running.
+  const refresh = useCallback(async () => {
+    const id = ++request.current;
+    try {
+      const items: ConversationRow[] = [];
+      let next: string | null = null;
+      for (let n = 0; n < pages.current; n++) {
+        const page = await messagesService.listConversations({ ...queryFor(filter, q), ...(next ? { cursor: next } : {}) });
+        if (id !== request.current) return;
+        items.push(...page.items);
+        next = page.nextCursor;
+        if (!next) break;
+      }
+      setRows(items);
+      setCursor(next);
+      setFailed(false);
+    } catch {
+      // The rows on screen stay; with none yet, the screen offers Try again
+      if (id === request.current) setFailed(true);
+    } finally {
+      if (id === request.current) setLoading(false);
+    }
+  }, [filter, q]);
+  useConversationUpdates(refresh);
 
   // A reloaded list brings the fresh row of the open conversation
   useEffect(() => {

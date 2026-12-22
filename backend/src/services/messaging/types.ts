@@ -1,4 +1,5 @@
 import { MessageChannel, MessageStatus } from '@prisma/client';
+import type { MessageMedia } from './media';
 
 /** The part of an Express request a provider adapter reads. */
 export interface CallbackRequest {
@@ -15,12 +16,26 @@ export interface TemplateSend {
   buttonPayloads?: string[];
 }
 
+/** A photo to send. Held in memory only. */
+export interface OutboundMedia {
+  buffer: Buffer;
+  mimeType: string;
+  filename: string;
+}
+
+/** A file asked from the provider by its media id. `gone` = it will never come back. */
+export type MediaFetch =
+  | { ok: true; body: ReadableStream<Uint8Array>; mimeType: string; length: number | null }
+  | { ok: false; gone: boolean; reason: string };
+
 /** What a provider adapter gets. The phone is already formatted for the channel. */
 export interface ProviderSendInput {
   tenantId: string | null;
   to: string;
   body?: string;
   template?: TemplateSend;
+  /** WhatsApp only: a photo; `body` is its caption. */
+  media?: OutboundMedia;
   // Email only
   subject?: string;
   /** Full From header; overrides the sender identity the adapter builds. */
@@ -40,6 +55,8 @@ export interface ProviderSendResult {
   providerMessageId?: string;
   accepted: boolean;
   error?: string;
+  /** Id of the uploaded photo, also when the send after the upload failed. */
+  mediaId?: string;
   /** The provider that really sent (email picks resend, smtp or sendgrid per tenant). */
   provider?: string;
 }
@@ -64,6 +81,12 @@ export interface ParsedInbound {
   buttonPayload?: string | null;
   /** Id of the outbound message this answers */
   contextMessageId?: string | null;
+  /** A photo or sticker. */
+  media?: MessageMedia;
+  /** Shown with the photo only. Never read as a command, so it is not in `text`. */
+  caption?: string;
+  /** A reaction to the message `messageId`; `emoji` null = removed. */
+  reaction?: { messageId: string; emoji: string | null };
   occurredAt: Date;
   raw: unknown;
 }
@@ -77,4 +100,5 @@ export interface MessagingProvider {
   send(input: ProviderSendInput): Promise<ProviderSendResult>;
   parseStatusCallback(req: CallbackRequest): ParsedStatus[];
   parseInbound?(req: CallbackRequest): ParsedInbound[];
+  fetchMedia?(mediaId: string, opts?: { capture?: boolean }): Promise<MediaFetch>;
 }

@@ -249,6 +249,18 @@ export function emitInboxCounts(io: SocketServer, userId: string, counts: any, t
   emitToUser(io, userId, 'inbox:counts', counts, tenantId);
 }
 
+/**
+ * A conversation changed: the open screens load it again. Only the id goes out. To the managers, and to the reps who
+ * may open this conversation.
+ */
+export function emitConversationUpdated(io: SocketServer, tenantId: string, repIds: number[], conversationId: number) {
+  const rooms = [
+    ...MANAGEMENT_ROLES.map((role) => roomNames.role(tenantId, role)),
+    ...repIds.map((id) => roomNames.user(tenantId, id)),
+  ];
+  safeEmit(io, rooms, 'conversation:updated', { conversationId });
+}
+
 export function emitPermissionsUpdated(io: SocketServer, updatedRoles: string[]) {
   const t = emitTenant();
   if (!t) return;

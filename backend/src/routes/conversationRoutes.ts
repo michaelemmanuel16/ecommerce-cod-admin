@@ -2,6 +2,8 @@ import { Router } from 'express';
 import * as controller from '../controllers/conversationController';
 import { authenticate, requireRole } from '../middleware/auth';
 import { tenantRateLimiter } from '../middleware/tenantRateLimiter';
+import { requestTimeout } from '../middleware/requestTimeout';
+import { chatImageUpload, handleChatImageErrors } from '../config/multer';
 
 const router = Router();
 
@@ -16,7 +18,9 @@ router.get('/for-order/:orderId', controller.forOrder);
 router.post('/start', controller.start);
 router.get('/:id', controller.one);
 router.get('/:id/messages', controller.messages);
-router.post('/:id/reply', controller.reply);
+router.get('/:id/messages/:messageId/media', controller.media);
+// A photo is uploaded to Meta and then sent: longer than the 30 s of the other requests
+router.post('/:id/reply', requestTimeout(90_000), chatImageUpload.single('image'), handleChatImageErrors, controller.reply);
 router.patch('/:id', controller.patch);
 
 export default router;
