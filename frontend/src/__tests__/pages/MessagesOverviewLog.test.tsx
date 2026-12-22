@@ -72,6 +72,13 @@ describe('Messages page: Overview', () => {
 });
 
 describe('Messages page: Message log', () => {
+  it('offers no Retry on a failed photo row', async () => {
+    svc.log.mockResolvedValue({ items: [logRow({ status: 'failed', errorMessage: 'The upload failed', hasMedia: true })], total: 1, nextCursor: null });
+    renderPage('/messages?tab=log');
+    expect(await screen.findByText('The upload failed')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Retry/ })).not.toBeInTheDocument();
+  });
+
   it('lists rows with links to the customer and the order, and the failure reason', async () => {
     renderPage('/messages?tab=log');
     const row = (await screen.findByText('Ama Mensah')).closest('tr') as HTMLElement;
