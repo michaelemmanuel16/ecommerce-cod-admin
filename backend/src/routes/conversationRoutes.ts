@@ -1,9 +1,11 @@
-import { Router } from 'express';
+import { Router, Response, NextFunction } from 'express';
 import * as controller from '../controllers/conversationController';
 import { authenticate, requireRole } from '../middleware/auth';
+import { AuthRequest } from '../types';
 import { tenantRateLimiter } from '../middleware/tenantRateLimiter';
 import { requestTimeout } from '../middleware/requestTimeout';
 import { chatImageUpload, handleChatImageErrors } from '../config/multer';
+import { enterTenant } from '../utils/tenantContext';
 
 const router = Router();
 
@@ -20,7 +22,9 @@ router.get('/:id', controller.one);
 router.get('/:id/messages', controller.messages);
 router.get('/:id/messages/:messageId/media', controller.media);
 // A photo is uploaded to Meta and then sent: longer than the 30 s of the other requests
-router.post('/:id/reply', requestTimeout(90_000), chatImageUpload.single('image'), handleChatImageErrors, controller.reply);
+// The upload parser finishes outside the store's context when the file comes in several parts: enter it again
+const sameTenant = (req: AuthRequest, _res: Response, next: NextFunction) => (req.user?.tenantId ? enterTenant(req.user.tenantId, next) : next());
+router.post('/:id/reply', requestTimeout(90_000), chatImageUpload.single('image'), handleChatImageErrors, sameTenant, controller.reply);
 router.patch('/:id', controller.patch);
 
 export default router;

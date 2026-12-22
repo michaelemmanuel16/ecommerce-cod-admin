@@ -223,6 +223,11 @@ describe('sending a photo', () => {
     expect(updates().length).toBeGreaterThan(0);
   });
 
+  it('sends a photo of real size (the upload arrives in several parts)', async () => {
+    fetchMock.mockResolvedValueOnce(json({ id: '902' })).mockResolvedValueOnce(json({ messages: [{ id: `out-${SUFFIX}-big` }] }));
+    await attachJpeg(reply(), Buffer.concat([jpeg, Buffer.alloc(600 * 1024)])).expect(201);
+  });
+
   it('sends with no caption', async () => {
     fetchMock.mockResolvedValueOnce(json({ id: '901' })).mockResolvedValueOnce(json({ messages: [{ id: `out-${SUFFIX}-2` }] }));
     await attachJpeg(reply()).expect(201);
