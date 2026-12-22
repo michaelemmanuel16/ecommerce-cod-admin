@@ -61,6 +61,20 @@ export const messagesService = {
     await apiClient.post(`/api/conversations/${id}/reply`, payload, quiet);
   },
 
+  /** A photo with an optional caption (window open). Not JSON: the browser sets the multipart boundary. */
+  async replyPhoto(id: number, image: File, caption: string): Promise<void> {
+    const form = new FormData();
+    form.append('image', image);
+    if (caption) form.append('body', caption);
+    await apiClient.post(`/api/conversations/${id}/reply`, form, { ...quiet, timeout: 90000, headers: { 'Content-Type': 'multipart/form-data' } });
+  },
+
+  /** The photo or sticker of one message. The route needs the token, so it cannot be a plain <img src>. */
+  async getMedia(id: number, messageId: number): Promise<Blob> {
+    const { data } = await apiClient.get<Blob>(`/api/conversations/${id}/messages/${messageId}/media`, { responseType: 'blob', skipCache: true, ...quiet });
+    return data;
+  },
+
   async update(id: number, patch: { assignedToId?: number | null; status?: 'open' | 'done' }): Promise<void> {
     await apiClient.patch(`/api/conversations/${id}`, patch, quiet);
   },

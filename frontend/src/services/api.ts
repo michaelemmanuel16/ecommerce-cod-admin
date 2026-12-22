@@ -83,8 +83,8 @@ apiClient.interceptors.response.use(
   (response: AxiosResponse) => {
     // Money arrives as strings; parse once here, before the response is cached
     normalizeMoney(response.data);
-    // Cache successful GET responses
-    if (response.config.method?.toLowerCase() === 'get') {
+    // Cache successful GET responses. Not files: the cache is never emptied, so it would keep every photo in memory
+    if (response.config.method?.toLowerCase() === 'get' && response.config.responseType !== 'blob') {
       const cacheKey = getCacheKey(response.config);
       requestCache.set(cacheKey, {
         data: response.data,
