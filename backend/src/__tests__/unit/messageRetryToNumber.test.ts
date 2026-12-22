@@ -7,7 +7,7 @@ jest.mock('../../services/messaging/messageSender', () => ({ messageSender: { se
 const optedOutMock = jest.fn<(...a: any[]) => Promise<boolean>>();
 jest.mock('../../services/messaging/optOutService', () => ({ isOptedOut: (...a: any[]) => optedOutMock(...a) }));
 
-import { retryMessage } from '../../services/messaging/messageActions';
+import { resendAsSms, retryMessage } from '../../services/messaging/messageActions';
 import { retry } from '../../controllers/messageActionsController';
 import { knownNumbersOf } from '../../services/messaging/messageLogQuery';
 
@@ -165,5 +165,20 @@ describe('POST /api/messages/:id/retry body', () => {
     const { res } = await run(undefined);
     expect(res.status).toHaveBeenCalledWith(201);
     expect(sendMock.mock.calls[0][0]).toMatchObject({ to: '233241110000' });
+  });
+});
+
+describe('a photo row is never sent again', () => {
+  beforeEach(() => {
+    sendMock.mockReset();
+    (prismaMock.messageLog.findFirst as any).mockReset()
+      .mockResolvedValue(failed({ messageBody: '[image]', metadata: { to: '233241110000', media: { kind: 'image', mimeType: 'image/jpeg' } } }));
+  });
+
+  it('refuses retry and resend as SMS with 409', async () => {
+    const refused = { statusCode: 409, errorCode: 'MESSAGE_HAS_MEDIA' };
+    await expect(retryMessage(7, actor)).rejects.toMatchObject(refused);
+    await expect(resendAsSms(7, actor)).rejects.toMatchObject(refused);
+    expect(sendMock).not.toHaveBeenCalled();
   });
 });
