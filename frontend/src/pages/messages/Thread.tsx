@@ -159,6 +159,9 @@ function Bubble({ items, conversationId, byId, orderLink }: { items: ThreadMessa
 interface Pending {
   files: File[];
   text: string;
+  /** The messages this send has made so far: hidden until the send is over, so no photo shows two times */
+  sent: number[];
+  over?: boolean;
 }
 
 // Only files the reply box accepted get here: an image is a photo, MP4 is a video, the rest are documents
@@ -181,12 +184,11 @@ function PendingMedia({ file }: { file: File }) {
 }
 
 /** The files of a send that is not over, as the bubble they will become. Nothing here can be clicked. */
-function PendingBubble({ files, text }: Pending) {
+function PendingBubble({ files, text }: Pick<Pending, 'files' | 'text'>) {
   const media = files.filter((f) => isPhoto(f) || isVideo(f));
   const docs = files.filter((f) => !isPhoto(f) && !isVideo(f));
   const hidden = media.length - TILES;
-  // Counted from the end: files leave from the front, and a tile that stays keeps its picture
-  const keyOf = (f: File) => `${f.name}-${f.size}-${f.lastModified}-${files.length - files.lastIndexOf(f)}`;
+  const keyOf = (f: File) => `${f.name}-${f.size}-${f.lastModified}-${files.indexOf(f)}`;
   return (
     <div className="b out hug pend">
       <div className="bwrap">
@@ -229,7 +231,7 @@ export function Thread({ row, meId, canWrite, canPickPeople, onChanged, orderLin
   const onScreen = useRef(row.id);
   onScreen.current = row.id;
   const showPending = (p: Pending | null) => { if (onScreen.current === row.id) setPending(p); };
-  const sending = !!pending?.files.length;
+  const sending = !!pending;
   useEffect(() => { atBottom.current = true; setPending(null); }, [row.id]);
   // A send that starts takes the person to the bottom, where it shows
   useEffect(() => { if (sending) atBottom.current = true; }, [sending]);
@@ -238,6 +240,9 @@ export function Thread({ row, meId, canWrite, canPickPeople, onChanged, orderLin
   useConversationUpdates(thread.reload, row.id);
 
   const byId = useMemo(() => new Map((messages ?? []).map((m) => [m.id, m])), [messages]);
+  // The send is over and its messages are here: they take the place of the pending bubble in one step
+  useEffect(() => { if (pending?.over && pending.sent.every((id) => byId.has(id))) setPending(null); }, [pending, byId]);
+  const shownMessages = useMemo(() => (pending ? (messages ?? []).filter((m) => !pending.sent.includes(m.id)) : messages ?? []), [messages, pending]);
 
   const options = useMemo<Assignee[]>(() => {
     const base: Assignee[] = canPickPeople ? (people.data ?? []) : meId !== null ? [{ id: meId, name: 'Me' }] : [];
@@ -302,15 +307,16 @@ export function Thread({ row, meId, canWrite, canPickPeople, onChanged, orderLin
           <EmptyState icon={<MessageCircle />} title="The messages did not load" action={<Button onClick={() => void thread.reload()}>Try again</Button>} />
         )}
         {messages?.length === 0 && !sending && <EmptyState icon={<MessageCircle />} title="No messages in this conversation" />}
-        {groupAlbums(messages ?? []).map((items) => <Bubble key={items[0].id} items={items} conversationId={row.id} byId={byId} orderLink={orderLink} />)}
-        {pending && sending && <PendingBubble {...pending} />}
+        {groupAlbums(shownMessages).map((items) => <Bubble key={items[0].id} items={items} conversationId={row.id} byId={byId} orderLink={orderLink} />)}
+        {pending && <PendingBubble files={pending.files} text={pending.text} />}
       </div>
 
       {canWrite && row.channel === 'whatsapp' && thread.data && (
         <ReplyBox
           conversationId={row.id} windowOpen={thread.data.conversation.windowOpen} disabledHint={replyDisabledHint}
           onPending={showPending}
-          onSent={() => { atBottom.current = true; onChanged({ unanswered: false }); void thread.reload(); }}
+          // The reload is also the last moment the pending bubble may stay: it goes even when a message is missing
+          onSent={() => { atBottom.current = true; onChanged({ unanswered: false }); void thread.reload().then(() => setPending((p) => (p?.over ? null : p))); }}
           onUnsure={() => { atBottom.current = true; onChanged(); void thread.reload(); }}
         />
       )}
