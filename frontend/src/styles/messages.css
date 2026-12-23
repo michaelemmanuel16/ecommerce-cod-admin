@@ -105,7 +105,8 @@
 .v2 .inbox .mcard a{color:inherit;font-weight:500;text-decoration:underline}
 .v2 .inbox .mcard span{font-size:13px}
 .v2 .inbox .mfile{display:flex;flex-wrap:wrap;gap:8px;align-items:center;max-width:100%;white-space:normal}
-.v2 .inbox .mfile b{min-width:0;font-weight:500;overflow-wrap:anywhere}
+/* a long file name wraps beside the icon (20px and the 8px gap), not under it */
+.v2 .inbox .mfile b{min-width:0;max-width:calc(100% - 28px);font-weight:500;overflow-wrap:anywhere}
 .v2 .inbox .mfile > svg.lucide{width:20px;height:20px;flex:none}
 .v2 .inbox .mfile button{display:inline-flex;gap:6px;align-items:center;flex:none;padding:6px 10px;border:1px solid currentColor;border-radius:var(--r);font-size:13px;font-weight:500;color:inherit}
 .v2 .inbox .mfile button:disabled{opacity:.6;cursor:default}
@@ -117,6 +118,7 @@
 .v2 .inbox .attached i{width:56px;height:56px;flex:none;display:grid;place-items:center;border-radius:var(--r);border:1px solid var(--line)}
 .v2 .inbox .attached img{width:56px;height:56px;object-fit:cover;border-radius:var(--r);border:1px solid var(--line)}
 .v2 .inbox .attached span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.v2 .inbox .attached .ibtn{flex:none}
 /* above the rep chat panel (z-index 111) */
 .v2 .mlight{position:fixed;inset:0;z-index:120;background:var(--veil);display:flex;align-items:center;justify-content:center;padding:52px 20px 20px}
 .v2 .mlight img,.v2 .mlight video{max-width:100%;max-height:100%;object-fit:contain}
