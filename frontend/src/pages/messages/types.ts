@@ -26,6 +26,8 @@ export interface ConversationList {
   nextCursor: string | null;
 }
 
+export type MediaKind = 'image' | 'sticker' | 'video' | 'audio' | 'document';
+
 export interface ThreadMessage {
   id: number;
   direction: 'inbound' | 'outbound';
@@ -41,6 +43,16 @@ export interface ThreadMessage {
   deliveredAt: string | null;
   readAt: string | null;
   repliedAt: string | null;
+  /** A file of the message. `available` false: there is no file to ask for. `messageBody` is then the caption, or ''. */
+  media: { kind: MediaKind; mimeType?: string; available: boolean; animated?: boolean; voice?: boolean; filename?: string } | null;
+  reaction: { emoji: string } | null;
+  // The fields below are absent from an older API
+  /** The same value on the photos and videos that belong to one album. */
+  albumId?: string | null;
+  /** The customer really quoted a message. */
+  quoted?: boolean;
+  location?: { latitude: number; longitude: number; name?: string; address?: string } | null;
+  contacts?: { name: string; phones: string[] }[] | null;
 }
 
 export interface Thread {
@@ -94,6 +106,8 @@ export interface LogRow {
   sentAt: string | null;
   templateName: string | null;
   errorMessage: string | null;
+  /** A photo row: the file is not kept, so it cannot be sent again. */
+  hasMedia: boolean;
   order: { id: number } | null;
   customer: { id: number; name: string } | null;
   /** Failed WhatsApp or SMS rows only: the customer's other numbers (not the one that failed), for "Send to another number". */

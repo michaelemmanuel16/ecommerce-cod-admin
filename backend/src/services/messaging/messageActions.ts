@@ -6,6 +6,7 @@ import { formatPhoneNumber } from '../whatsappService';
 import { messageSender, SendMessageResult } from './messageSender';
 import { isOptedOut } from './optOutService';
 import { normalizePhoneForStorage } from '../../utils/phone';
+import { mediaOf, noun } from './media';
 
 interface Actor {
   id: number;
@@ -37,6 +38,12 @@ async function loadForActor(id: number, actor: Actor) {
     throw new AppError('Only messages we sent can be sent again', 400, 'MESSAGE_NOT_OUTBOUND');
   }
   return log;
+}
+
+/** The file is not kept, so it cannot be sent again; its `messageBody` alone must never go out. */
+function refuseMedia(log: { metadata: unknown }): void {
+  const media = mediaOf(log.metadata);
+  if (media) throw new AppError(`A ${noun(media.kind)} cannot be sent again. Attach it again in the conversation.`, 409, 'MESSAGE_HAS_MEDIA');
 }
 
 function recipientOf(log: { metadata: unknown; customer: { phoneNumber: string } | null }): string | null {
@@ -96,6 +103,7 @@ const lock = (tx: Tx, key: number) => tx.$executeRaw`SELECT pg_advisory_xact_loc
  */
 export async function retryMessage(id: number, actor: Actor, opts?: { to?: string; saveAsAlternate?: boolean; canEditCustomer?: boolean }): Promise<SendMessageResult> {
   const log = await loadForActor(id, actor);
+  refuseMedia(log);
   // A number that is not already on the customer needs the right to edit customers; a saved number of the customer does not
   if (opts?.to && !opts.canEditCustomer) {
     const want = formatPhoneNumber(opts.to);
@@ -174,6 +182,7 @@ export async function retryMessage(id: number, actor: Actor, opts?: { to?: strin
 /** Send the body of a message as an SMS. New row with `fallbackOfId`. */
 export async function resendAsSms(id: number, actor: Actor): Promise<SendMessageResult> {
   const log = await loadForActor(id, actor);
+  refuseMedia(log);
   const root = await lineageRoot(id);
 
   if (log.channel === MessageChannel.email) throw new AppError('An email cannot be sent as an SMS', 400, 'MESSAGE_IS_EMAIL');

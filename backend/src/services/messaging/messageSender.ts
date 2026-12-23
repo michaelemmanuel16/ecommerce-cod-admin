@@ -4,7 +4,9 @@ import logger from '../../utils/logger';
 import { getTenantId, runInTenant } from '../../utils/tenantContext';
 import { getProvider } from './providers';
 import { messageStatus } from './messageStatus';
-import { TemplateSend } from './types';
+import { OutboundMedia, ProviderSendResult, TemplateSend } from './types';
+import { MessageMedia } from './media';
+import { pushConversationUpdate } from './conversationRealtime';
 import { isOptedOut } from './optOutService';
 import { assertTemplateNameSendable } from './templateService';
 
@@ -15,6 +17,8 @@ export interface SendMessageInput {
   to: string;
   body?: string;
   template?: TemplateSend;
+  /** WhatsApp only: a photo, video or document; `body` is its caption. */
+  media?: OutboundMedia;
   /** What the log keeps instead of `body` (a text with a secret link, or the readable form of a template). */
   logBody?: string;
   /** Log label: the WhatsApp template name, the email template name */
@@ -121,12 +125,19 @@ async function run(input: SendMessageInput, gate?: SendGate): Promise<SendMessag
     })
     : prisma.messageLog.create({ data });
 
+  // A file row carries the marker from the insert on, whatever happens to the send; the id comes after the upload
+  const file = input.media;
+  const media: MessageMedia | undefined = file
+    ? { kind: file.kind ?? 'image', mimeType: file.mimeType, ...(file.kind === 'document' ? { filename: file.filename } : {}) }
+    : undefined;
+  const metadata = { ...(input.metadata as object | undefined), to: input.to, ...(media ? { media: { ...media } } : {}) };
+
   if (skipReason) {
     const row = await insert({
       ...base,
       status: MessageStatus.skipped,
       errorMessage: skipError,
-      metadata: { ...(input.metadata as object | undefined), to: input.to, reason: skipReason },
+      metadata: { ...metadata, reason: skipReason },
     });
     return { messageLogId: row.id, status: MessageStatus.skipped, sent: false, skipped: true, error: skipError };
   }
@@ -134,16 +145,17 @@ async function run(input: SendMessageInput, gate?: SendGate): Promise<SendMessag
   const row = await insert({
     ...base,
     status: MessageStatus.pending,
-    metadata: { ...(input.metadata as object | undefined), to: input.to },
+    metadata,
   });
 
-  let result;
+  let result: ProviderSendResult;
   try {
     result = await provider.send({
       tenantId: input.tenantId,
       to: input.to,
       body: input.body,
       template: input.template,
+      media: input.media,
       subject: input.subject,
       headers: input.headers,
       text: input.text,
@@ -153,13 +165,15 @@ async function run(input: SendMessageInput, gate?: SendGate): Promise<SendMessag
     result = { accepted: false, error: error?.message || 'Send failed' };
   }
 
-  const providerName = (result as any).provider as string | undefined;
+  const providerName = result.provider;
+  const withMediaId = media && result.mediaId ? { metadata: { ...metadata, media: { ...media, id: result.mediaId } } } : {};
   if (!result.accepted) {
     await prisma.messageLog.update({
       where: { id: row.id },
       data: {
         status: MessageStatus.failed,
         errorMessage: result.error?.substring(0, 500),
+        ...withMediaId,
         ...(providerName ? { provider: providerName } : {}),
       },
     });
@@ -173,6 +187,7 @@ async function run(input: SendMessageInput, gate?: SendGate): Promise<SendMessag
       status: MessageStatus.sent,
       sentAt: new Date(),
       providerMessageId: result.providerMessageId,
+      ...withMediaId,
       ...(providerName ? { provider: providerName } : {}),
     },
   });
@@ -195,13 +210,22 @@ async function run(input: SendMessageInput, gate?: SendGate): Promise<SendMessag
  * channel adapter, updates the row. A disabled provider writes a `skipped` row
  * (errorMessage `provider_disabled`) and never throws.
  */
+/** The send, then the open screens of the thread are told (also of a failed or skipped row). */
+async function runAndTell(input: SendMessageInput, gate?: SendGate): Promise<SendMessageResult> {
+  const result = await run(input, gate);
+  if (input.channel === MessageChannel.whatsapp && input.tenantId) {
+    await pushConversationUpdate(input.tenantId, { conversationId: input.conversationId, phone: input.to });
+  }
+  return result;
+}
+
 export const messageSender = {
   send(input: SendMessageInput, gate?: SendGate): Promise<SendMessageResult> {
     const ambient = getTenantId();
     if (input.tenantId && ambient !== input.tenantId) {
-      return runInTenant(input.tenantId, () => run(input, gate));
+      return runInTenant(input.tenantId, () => runAndTell(input, gate));
     }
-    return run(input, gate);
+    return runAndTell(input, gate);
   },
 };
 

@@ -8,7 +8,7 @@ export const conversation = (over: Partial<ConversationRow> = {}): ConversationR
 
 export const message = (over: Partial<ThreadMessage> = {}): ThreadMessage => ({
   id: 1, direction: 'outbound', channel: 'whatsapp', messageBody: 'Hello', templateName: null, status: 'sent', errorMessage: null,
-  inReplyToId: null, orderId: null, createdAt: '2026-11-10T09:00:00.000Z', sentAt: null, deliveredAt: null, readAt: null, repliedAt: null, ...over,
+  inReplyToId: null, orderId: null, createdAt: '2026-11-10T09:00:00.000Z', sentAt: null, deliveredAt: null, readAt: null, repliedAt: null, media: null, reaction: null, ...over,
 });
 
 export const thread = (messages: ThreadMessage[], over: Partial<Thread['conversation']> = {}): Thread => ({
@@ -23,5 +23,5 @@ export const figures = (over: Partial<Figures> = {}): Figures => ({
 
 export const logRow = (over: Partial<LogRow> = {}): LogRow => ({
   id: 1, channel: 'whatsapp', status: 'delivered', recipient: '+233241111111', at: '2026-11-10T09:00:00.000Z', sentAt: null,
-  templateName: 'order_confirmed', errorMessage: null, order: { id: 55 }, customer: { id: 7, name: 'Ama Mensah' }, ...over,
+  templateName: 'order_confirmed', errorMessage: null, hasMedia: false, order: { id: 55 }, customer: { id: 7, name: 'Ama Mensah' }, ...over,
 });

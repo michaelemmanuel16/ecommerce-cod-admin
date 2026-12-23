@@ -18,6 +18,12 @@ export const conversationReplySchema = z.object({
   variables: z.array(z.string().max(1024)).max(20).optional(),
 }).refine((v) => !!v.body !== !!v.templateId, { message: 'Send either body or a template' });
 
+/** POST /api/conversations/:id/reply with a file (multipart). The caption is optional. */
+export const conversationFileReplySchema = z.object({
+  body: z.string().trim().max(1024, 'A caption can have 1024 characters').optional(),
+  albumId: z.string().regex(/^[A-Za-z0-9-]{1,64}$/, 'albumId: up to 64 letters, digits or hyphens').optional(),
+});
+
 /** PATCH /api/conversations/:id */
 export const conversationPatchSchema = z.object({
   assignedToId: z.number().int().positive().nullable().optional(),

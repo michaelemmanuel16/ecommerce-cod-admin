@@ -12,7 +12,8 @@ import type { User } from '@prisma/client';
 
 /**
  * Signed-in sessions (M3-T23, F-1224). One UserSession per login, holding the SHA-256 hash of the
- * current refresh token. Every refresh rotates the token inside its own session.
+ * current refresh token. Every refresh rotates the token inside its own session. The token it replaced
+ * still works for REFRESH_GRACE_MS, for a browser that never got the answer.
  *
  * A user without a tenant (platform admin) cannot own a session row (tenantId is required), so that
  * user keeps the old single `User.refreshToken` flow. The column stays for now: a user who only has
@@ -42,6 +43,9 @@ const claims = (user: SessionUser) => ({ id: user.id, email: user.email, role: u
 
 /** A refresh token lives 7 days from its last rotation (jwt.ts), so a session unseen for longer can never refresh again. */
 export const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** How long after a rotation the replaced token can still refresh (lost response, reload mid-request). */
+export const REFRESH_GRACE_MS = 30 * 1000;
 
 /** Deletes the user's sessions that can no longer refresh. They are dead rows: Security would list them as signed-in devices. */
 const pruneExpired = (userId: number) =>
@@ -126,6 +130,27 @@ export const sessionService = {
     const refreshToken = generateRefreshToken(claims(user));
     const { count } = await prisma.userSession.updateMany({
       where: { id: session.id, tokenHash: session.tokenHash },
+      data: {
+        tokenHash: hashToken(refreshToken),
+        prevTokenHash: session.tokenHash,
+        rotatedAt: new Date(),
+        lastSeenAt: new Date(),
+        ...(meta.ip && { ip: meta.ip }),
+      },
+    });
+    if (count === 0) throw new AppError('Invalid refresh token', 401);
+    const accessToken = generateAccessToken({ ...claims(user), sid: session.id });
+    return { accessToken, refreshToken };
+  },
+
+  /**
+   * The caller presented the replaced token inside the grace window: they never got the new one. Issue another.
+   * prevTokenHash and rotatedAt stay, so the window does not slide and a second lost answer can retry.
+   */
+  async rotateFromPrevious(session: { id: number; prevTokenHash: string | null; rotatedAt: Date | null }, user: SessionUser, meta: RequestMeta) {
+    const refreshToken = generateRefreshToken(claims(user));
+    const { count } = await prisma.userSession.updateMany({
+      where: { id: session.id, prevTokenHash: session.prevTokenHash, rotatedAt: session.rotatedAt },
       data: {
         tokenHash: hashToken(refreshToken),
         lastSeenAt: new Date(),

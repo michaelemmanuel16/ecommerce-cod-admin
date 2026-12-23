@@ -7,7 +7,9 @@ import logger from '../utils/logger';
  */
 export const requestTimeout = (ms = 30000) => {
   return (req: Request, res: Response, next: NextFunction) => {
-    const timer = setTimeout(() => {
+    // A route that applies its own limit replaces the global one
+    clearTimeout(res.locals.requestTimer);
+    const timer = res.locals.requestTimer = setTimeout(() => {
       if (!res.headersSent) {
         logger.warn(`Request timeout after ${ms}ms: ${req.method} ${req.path}`);
         res.status(408).json({ error: 'Request timeout' });

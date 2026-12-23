@@ -4,6 +4,7 @@ import { AppError } from '../../middleware/errorHandler';
 import { formatPhoneNumber } from '../whatsappService';
 import { Actor } from './conversationService';
 import { filterWhere, LogFilters, messageScope, statusesFor } from './messageStats';
+import { mediaOf } from './media';
 
 const PAGE_SIZE = 50;
 
@@ -105,6 +106,8 @@ export async function listLog(actor: Actor, q: LogQuery) {
       sentAt: r.sentAt,
       templateName: r.templateName,
       errorMessage: r.errorMessage,
+      // A photo row has no Retry
+      hasMedia: !!mediaOf(r.metadata),
       order: order ? { id: order.id } : null,
       customer: customer ? { id: customer.id, name: nameOf(customer) } : null,
       // For the "Send to another number" dialog of a failed WhatsApp or SMS message

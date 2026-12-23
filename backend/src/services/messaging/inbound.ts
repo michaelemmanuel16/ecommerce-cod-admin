@@ -8,6 +8,9 @@ import { CallbackRequest, ParsedInbound } from './types';
 import { whatsappCloudProvider } from './providers';
 import { notifyCustomerReply } from './replyNotify';
 import { setOptOut } from './optOutService';
+import { previewText } from './media';
+import { clearAlbum, getAlbum, setAlbum } from './albumMark';
+import { pushConversationUpdate } from './conversationRealtime';
 import { DAY_MS } from '../kpi/dates';
 
 const PAYLOAD_KIND = { CONFIRM: 'yes', CHANGE: 'change', CANCEL: 'cancel' } as const;
@@ -89,8 +92,38 @@ async function replyRecipient(tenantId: string, conversation: Conversation): Pro
   return 'owner';
 }
 
+/**
+ * A reaction only marks the message it belongs to: no row, no `replied`, no auto-confirm, no unanswered, no notice,
+ * no change of the 24 hour window. One conditional update, so a late or repeated event cannot bring back an old emoji.
+ */
+async function processReaction(tenantId: string, msg: ParsedInbound): Promise<void> {
+  const { messageId, emoji } = msg.reaction!;
+  const at = msg.occurredAt.toISOString();
+  // Raw SQL skips the tenant extension: tenant_id in the WHERE is the isolation
+  const rows = messageId ? await prisma.$queryRaw<Array<{ conversation_id: number | null }>>`
+    UPDATE message_logs
+    SET metadata = jsonb_set(CASE WHEN jsonb_typeof(metadata) = 'object' THEN metadata ELSE '{}'::jsonb END, '{reaction}', ${JSON.stringify({ emoji, at })}::jsonb)
+    WHERE tenant_id = ${tenantId} AND provider_message_id = ${messageId}
+      AND (metadata->'reaction'->>'at' IS NULL
+        OR metadata->'reaction'->>'at' < ${at}
+        OR (metadata->'reaction'->>'at' = ${at} AND metadata->'reaction'->>'emoji' IS DISTINCT FROM ${emoji}::text))
+    RETURNING conversation_id` : [];
+  if (rows.length === 0) {
+    logger.info('WhatsApp reaction not applied: unknown message, or not newer than what is stored', { messageId });
+    return;
+  }
+  await pushConversationUpdate(tenantId, { conversationId: rows[0].conversation_id, phone: msg.from });
+}
+
 /** Everything one inbound WhatsApp message does. Idempotent by the provider message id. */
 export async function processInboundMessage(tenantId: string, msg: ParsedInbound): Promise<void> {
+  if (msg.reaction) return processReaction(tenantId, msg);
+  // No row for the marker: it only says that the next photos and videos belong together
+  if (msg.albumMarker) {
+    if (msg.providerMessageId) await setAlbum(tenantId, msg.from, msg.providerMessageId);
+    return;
+  }
+
   if (msg.providerMessageId) {
     const existing = await prisma.messageLog.findFirst({ where: { providerMessageId: msg.providerMessageId } });
     if (existing) {
@@ -126,6 +159,20 @@ export async function processInboundMessage(tenantId: string, msg: ParsedInbound
   const phone = conversationPhone(fromPhone);
   const conversation = await findOrCreateConversation(tenantId, phone, customerRecord?.id ?? contextMessage?.customerId ?? null, msg.occurredAt);
 
+  const messageBody = trimmed || msg.caption || msg.buttonPayload || `[${msg.type || 'message'}]`;
+  let albumId: string | null = null;
+  if (msg.type === 'image' || msg.type === 'video') {
+    albumId = await getAlbum(tenantId, fromPhone);
+    if (albumId) await setAlbum(tenantId, fromPhone, albumId);
+  } else if (!['sticker', 'audio', 'document'].includes(msg.type)) {
+    await clearAlbum(tenantId, fromPhone);
+  }
+  const content = {
+    ...(msg.media ? { media: { ...msg.media } } : {}),
+    ...(msg.location ? { location: { ...msg.location } } : {}),
+    ...(msg.contacts ? { contacts: msg.contacts.map((c) => ({ ...c })) } : {}),
+  };
+
   // Store first: create the MessageLog row before any order change. providerMessageId is unique.
   let createdLog: { id: number };
   try {
@@ -140,7 +187,7 @@ export async function processInboundMessage(tenantId: string, msg: ParsedInbound
         direction: MessageDirection.inbound,
         status: MessageStatus.delivered,
         provider: whatsappCloudProvider.name,
-        messageBody: trimmed || msg.buttonPayload || `[${msg.type || 'message'}]`,
+        messageBody,
         providerMessageId: msg.providerMessageId || null,
         metadata: {
           from: fromPhone,
@@ -148,6 +195,10 @@ export async function processInboundMessage(tenantId: string, msg: ParsedInbound
           context: raw.context ?? null,
           answeredMessageLogId: contextMessage?.id ?? null,
           matchedKeyword: responseKind,
+          ...content,
+          ...(albumId ? { albumId } : {}),
+          // The customer really quoted a message (inReplyToId is also set without a quote)
+          ...(contextMessage ? { quoted: true } : {}),
         },
       },
     });
@@ -207,12 +258,14 @@ export async function processInboundMessage(tenantId: string, msg: ParsedInbound
         conversationId: updated.id,
         recipientId: await replyRecipient(tenantId, updated),
         title: `New reply from ${customerRecord ? `${customerRecord.firstName} ${customerRecord.lastName}`.trim() : phone}`,
-        preview: trimmed || `[${msg.type || 'message'}]`,
+        preview: Object.keys(content).length ? previewText({ messageBody, metadata: content }) : trimmed || msg.caption || `[${msg.type || 'message'}]`,
       });
     } catch (err: any) {
       logger.error('Could not notify about a customer reply', { conversationId: updated.id, error: err.message });
     }
   }
+
+  await pushConversationUpdate(tenantId, { conversationId: updated.id });
 }
 
 /**

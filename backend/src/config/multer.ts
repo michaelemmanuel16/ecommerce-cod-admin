@@ -2,6 +2,7 @@ import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
 import { AppError } from '../middleware/errorHandler';
+import { SEND_RULES, SendKind, sendKindOf } from '../services/messaging/media';
 
 // Ensure uploads directory exists (used only when R2 is not configured)
 export const uploadDir = path.join(__dirname, '../../uploads');
@@ -122,4 +123,50 @@ export const handleImportUploadErrors = (err: any, req: any, res: any, next: any
     return res.status(413).json({ message: 'File too large. The limit is 10 MB' });
   }
   return handleUploadErrors(err, req, res, next);
+};
+
+// File in a WhatsApp reply (limits per kind in SEND_RULES), in memory only. Over the limit is 413.
+// Field `file`; the old field `image` still works and keeps its old error codes, for a screen not yet deployed.
+const tooLarge = (field: string | undefined, kind: SendKind | null) => {
+  const what = field === 'image' || kind === 'image' ? 'photo' : 'file';
+  const max = kind ? SEND_RULES[kind].maxBytes : field === 'image' ? SEND_RULES.image.maxBytes : SEND_RULES.document.maxBytes;
+  return new AppError(`The ${what} is too large (max ${max / (1024 * 1024)} MB)`, 413, field === 'image' ? 'IMAGE_TOO_LARGE' : 'FILE_TOO_LARGE');
+};
+
+const chatFileParser = multer({
+  storage,
+  defParamCharset: 'utf8', // a document keeps its own name, also with accents
+  fileFilter: (_req, file, cb) => {
+    if (sendKindOf(file.mimetype)) {
+      cb(null, true);
+    } else if (file.fieldname === 'image') {
+      cb(new AppError('The photo must be a JPEG or PNG image', 400, 'INVALID_IMAGE_TYPE'));
+    } else {
+      cb(new AppError('Send a JPEG or PNG photo, an MP4 video, or a PDF, Word, Excel, PowerPoint or text file', 400, 'INVALID_FILE_TYPE'));
+    }
+  },
+  limits: { fileSize: Math.max(...Object.values(SEND_RULES).map((r) => r.maxBytes)), files: 1, fields: 5, parts: 10 }
+} as multer.Options).fields([{ name: 'file', maxCount: 1 }, { name: 'image', maxCount: 1 }]);
+
+/** One file in either field, put on `req.file`. */
+export const chatFileUpload = (req: any, res: any, next: any) => {
+  chatFileParser(req, res, (err?: any) => {
+    if (err) return next(err);
+    const file: Express.Multer.File | undefined = req.files?.file?.[0] ?? req.files?.image?.[0];
+    if (!file) return next();
+    const kind = sendKindOf(file.mimetype)!;
+    if (file.size > SEND_RULES[kind].maxBytes) return next(tooLarge(file.fieldname, kind));
+    req.file = file;
+    next();
+  });
+};
+
+export const handleChatFileErrors = (err: any, _req: any, _res: any, next: any) => {
+  if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
+    return next(tooLarge(err.field, null));
+  }
+  if (err instanceof multer.MulterError) {
+    return next(new AppError(`Upload error: ${err.message}`, 400, 'UPLOAD_ERROR'));
+  }
+  next(err);
 };

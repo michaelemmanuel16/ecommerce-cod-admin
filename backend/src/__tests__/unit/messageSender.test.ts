@@ -80,3 +80,30 @@ describe('messageSender.send', () => {
     expect((prismaMock.messageLog.create as any).mock.calls[0][0].data.metadata).toMatchObject({ reason: 'opted_out' });
   });
 });
+
+describe('messageSender.send with a photo', () => {
+  const photo = { ...base, channel: MessageChannel.whatsapp, body: undefined, logBody: '[image]', media: { buffer: Buffer.from('x'), mimeType: 'image/png', filename: 'a.png' } };
+  const marker = { kind: 'image', mimeType: 'image/png' };
+  const created = () => (prismaMock.messageLog.create as any).mock.calls[0][0].data;
+  const updated = () => (prismaMock.messageLog.update as any).mock.calls[0][0].data;
+
+  beforeEach(() => {
+    stub.isEnabled.mockReset().mockResolvedValue(true);
+    stub.send.mockReset();
+    (prismaMock.messageLog.create as any).mockResolvedValue({ id: 11 });
+    (prismaMock.messageLog.update as any).mockResolvedValue({});
+    (prismaMock.pendingMessageEvent.findMany as any).mockResolvedValue([]);
+  });
+
+  it.each([true, false])('marks the row from the insert and adds the media id (accepted: %s)', async (accepted) => {
+    stub.send.mockResolvedValue({ accepted, mediaId: '77', providerMessageId: 'p-2' });
+    await messageSender.send(photo);
+    expect(created().metadata).toEqual({ to: base.to, media: marker });
+    expect(updated().metadata).toEqual({ to: base.to, media: { ...marker, id: '77' } });
+  });
+
+  it('a skipped photo row has the marker too', async () => {
+    await messageSender.send({ ...photo, skipReason: 'opted_out' });
+    expect(created().metadata).toMatchObject({ media: marker });
+  });
+});

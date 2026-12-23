@@ -6,6 +6,7 @@ import { changePasswordLimiter } from '../middleware/rateLimiter';
 import { tenantRateLimiter } from '../middleware/tenantRateLimiter';
 import { validate } from '../middleware/validation';
 import { paginationValidation } from '../utils/validators';
+import { sameTenant } from '../middleware/sameTenant';
 
 const router = Router();
 
@@ -23,7 +24,7 @@ router.put('/preferences', userController.updateUserPreferences);
 router.get('/me/payout-history', userController.getMyPayoutHistory);
 // An email change checks the password, so it shares the change-password try limit
 router.patch('/me', (req, res, next) => (req.body?.email !== undefined ? changePasswordLimiter(req, res, next) : next()), userController.updateMe);
-router.post('/me/photo', avatarUpload.single('photo'), handleAvatarErrors, userController.uploadMyPhoto);
+router.post('/me/photo', avatarUpload.single('photo'), handleAvatarErrors, sameTenant, userController.uploadMyPhoto);
 router.delete('/me/photo', userController.removeMyPhoto);
 router.get('/me/export', userController.exportMyData);
 router.get('/:id', requirePermission(['super_admin', 'admin', 'manager']), userController.getUser);

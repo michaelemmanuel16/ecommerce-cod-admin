@@ -7,7 +7,8 @@ import * as Money from '../utils/money';
 import { getStoreTimeZone, parseInclusiveBound } from './kpi/dates';
 import { formatOrderNumber } from '../utils/orderNumber';
 import { normalizePhone } from '../utils/phone';
-import { messageSender, throwIfFailed } from './messaging/messageSender';
+import { messageSender, SendMessageResult, throwIfFailed } from './messaging/messageSender';
+import { OutboundMedia } from './messaging/types';
 
 // The WhatsApp Cloud adapter owns the provider call and its config
 export { getDbWhatsappConfig, clearWhatsAppConfigCache } from './messaging/providers/whatsappCloudProvider';
@@ -214,6 +215,12 @@ interface SendTextOptions {
   optOutCheckedByCaller?: boolean;
 }
 
+type SendMediaOptions = Pick<SendTextOptions, 'to' | 'customerId' | 'conversationId' | 'inReplyToId' | 'optOutCheckedByCaller'> & {
+  media: OutboundMedia;
+  caption?: string;
+  albumId?: string;
+};
+
 /**
  * Format phone number for WhatsApp API.
  * WhatsApp expects international format without + prefix (e.g. "254712345678").
@@ -327,6 +334,26 @@ class WhatsAppService {
     });
     throwIfFailed(result);
     return { messageLogId: result.messageLogId, providerMessageId: result.providerMessageId, sent: result.sent, ...(result.skipped ? { skipped: true } : {}) };
+  }
+
+  /**
+   * Send a photo, video or document with an optional caption. A failure comes back in the result, with Meta's reason, and does not throw.
+   */
+  async sendMedia(options: SendMediaOptions): Promise<SendMessageResult> {
+    const { to, media, caption, albumId, customerId, conversationId, inReplyToId, optOutCheckedByCaller } = options;
+    return messageSender.send({
+      tenantId: getTenantId(),
+      channel: MessageChannel.whatsapp,
+      to: formatPhoneNumber(to),
+      media,
+      body: caption,
+      logBody: caption || `[${media.kind ?? 'image'}]`,
+      ...(albumId ? { metadata: { albumId } } : {}),
+      customerId,
+      conversationId,
+      inReplyToId,
+      optOutCheckedByCaller,
+    });
   }
 
   /**

@@ -1,9 +1,10 @@
-import { MessageStatus, Prisma } from '@prisma/client';
+import { MessageChannel, MessageStatus, Prisma } from '@prisma/client';
 import prisma from '../../utils/prisma';
 import logger from '../../utils/logger';
 import { runInTenant, runInTenantOf, withoutTenant } from '../../utils/tenantContext';
 import { MESSAGE_LOG_RETENTION_DAYS, PENDING_EVENT_TTL_MS } from './constants';
 import { DAY_MS } from '../kpi/dates';
+import { pushConversationUpdate } from './conversationRealtime';
 
 export interface StatusDetail {
   providerStatus?: string;
@@ -69,7 +70,10 @@ async function record(
     prisma.messageLog.findFirst({
       // The provider is part of the key: a WhatsApp callback can never change an Arkesel row
       where: { providerMessageId, provider },
-      select: { id: true, tenantId: true, status: true, createdAt: true, sentAt: true, deliveredAt: true, readAt: true },
+      select: {
+        id: true, tenantId: true, status: true, createdAt: true, sentAt: true, deliveredAt: true, readAt: true,
+        channel: true, conversationId: true, metadata: true,
+      },
     });
   const log = detail.tenantId ? await runInTenant(detail.tenantId, find) : await withoutTenant('message-status', find);
 
@@ -124,6 +128,10 @@ async function record(
     if (next === MessageStatus.failed && detail.failureReason) data.errorMessage = detail.failureReason;
     if (Object.keys(data).length > 0) {
       await prisma.messageLog.update({ where: { id: log.id }, data });
+    }
+    if (next && log.tenantId && log.channel === MessageChannel.whatsapp) {
+      const to = (log.metadata as { to?: string } | null)?.to;
+      await pushConversationUpdate(log.tenantId, { conversationId: log.conversationId, phone: to });
     }
   });
 

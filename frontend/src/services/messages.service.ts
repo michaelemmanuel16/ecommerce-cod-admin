@@ -61,6 +61,22 @@ export const messagesService = {
     await apiClient.post(`/api/conversations/${id}/reply`, payload, quiet);
   },
 
+  /** One photo, video or document with an optional caption (window open). Not JSON: the browser sets the multipart boundary. Gives the new message's id. */
+  async replyFile(id: number, file: File, caption: string, albumId?: string): Promise<number | undefined> {
+    const form = new FormData();
+    form.append('file', file);
+    if (caption) form.append('body', caption);
+    if (albumId) form.append('albumId', albumId);
+    const { data } = await apiClient.post<{ messageLogId?: number }>(`/api/conversations/${id}/reply`, form, { ...quiet, timeout: 300000, headers: { 'Content-Type': 'multipart/form-data' } });
+    return data?.messageLogId;
+  },
+
+  /** The file of one message. The route needs the token, so it cannot be a plain <img src>. Large files get the longer limit. */
+  async getMedia(id: number, messageId: number): Promise<Blob> {
+    const { data } = await apiClient.get<Blob>(`/api/conversations/${id}/messages/${messageId}/media`, { responseType: 'blob', timeout: 300000, skipCache: true, ...quiet });
+    return data;
+  },
+
   async update(id: number, patch: { assignedToId?: number | null; status?: 'open' | 'done' }): Promise<void> {
     await apiClient.patch(`/api/conversations/${id}`, patch, quiet);
   },
