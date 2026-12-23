@@ -3,6 +3,7 @@ import { FileText, Film, Paperclip, Send, X } from 'lucide-react';
 import { Button, Select, useToast } from '../../components/ui-v2';
 import { messagesService } from '../../services/messages.service';
 import { apiMessage } from '../orders/importText';
+import { seedMedia } from './mediaCache';
 import type { ReplyTemplate } from './types';
 
 const PHOTO_TYPES = ['image/jpeg', 'image/png'];
@@ -109,8 +110,10 @@ export function ReplyBox({ conversationId, windowOpen, onSent, onUnsure, send: s
     let done = 0;
     try {
       for (const file of queue) {
-        await messagesService.replyFile(to, file, done === 0 ? text.trim() : '', kindOf(file) === 'file' ? undefined : album);
+        const id = await messagesService.replyFile(to, file, done === 0 ? text.trim() : '', kindOf(file) === 'file' ? undefined : album);
         done += 1;
+        // The thread shows a sent photo or video from this copy, with no fetch from Meta
+        if (id && kindOf(file) !== 'file') seedMedia(to, id, file);
         if (shown.current !== to) continue;
         // The caption went with the first file
         if (done === 1) setText('');

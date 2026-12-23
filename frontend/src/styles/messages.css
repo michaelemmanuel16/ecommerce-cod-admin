@@ -55,6 +55,7 @@
 .v2 .inbox .b.out .mst-row{justify-content:flex-end}
 .v2 .inbox .quote{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--ink-3)}
 .v2 .inbox .quote svg.lucide{width:13px;height:13px;flex:none}
+.v2 .inbox .quote img,.v2 .inbox .quote video{width:36px;height:36px;flex:none;object-fit:cover;border-radius:var(--r-sm);background:var(--hover)}
 .v2 .inbox .lnk{font-size:12px;font-weight:500;color:var(--pine);text-decoration:none}
 
 .v2 .inbox .compose{border-top:1px solid var(--line);padding:12px 16px;display:flex;flex-direction:column;gap:8px;background:var(--card)}
@@ -90,11 +91,17 @@
 .v2 .inbox .attach:disabled{opacity:.5;cursor:default}
 /* new: video tile, album grid, audio row, document, location and contact cards */
 .v2 .inbox .bub.pic > .media{width:100%}
-.v2 .inbox .media.video button.play{display:grid;place-items:center;color:inherit}
-.v2 .inbox .media.video .play svg{width:22px;height:22px;box-sizing:content-box;padding:13px;border-radius:50%;background:var(--card);color:var(--ink);border:1px solid var(--line)}
+.v2 .inbox .media.video button.play{display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;color:inherit}
+/* the first frame fills the tile; the play button sits on it */
+.v2 .inbox .media.video .play > *{grid-area:1/1}
+.v2 .inbox .media.video .play video{width:100%;height:100%;object-fit:cover}
+.v2 .inbox .media.video .play svg{position:relative;width:22px;height:22px;box-sizing:content-box;padding:13px;border-radius:50%;background:var(--card);color:var(--ink);border:1px solid var(--line)}
 .v2 .inbox .album{display:grid;grid-template-columns:1fr 1fr;gap:4px}
 .v2 .inbox .album .tile{position:relative;min-width:0}
-.v2 .inbox .album .media{width:100%;height:auto;aspect-ratio:1}
+.v2 .inbox .album .media{width:100%;height:auto;aspect-ratio:1;grid-template:minmax(0,1fr)/minmax(0,1fr)}
+/* an odd count: the first tile is wide, so no cell is empty */
+.v2 .inbox .album .tile:first-child:nth-last-child(odd){grid-column:1/-1}
+.v2 .inbox .album .tile:first-child:nth-last-child(odd) .media{aspect-ratio:2/1}
 .v2 .inbox .album .media > *{min-height:0}
 .v2 .inbox .album .media img{object-fit:cover}
 .v2 .inbox .album .more{position:absolute;inset:0;border-radius:var(--r);background:var(--veil);color:#fff;font-size:22px;font-weight:600}

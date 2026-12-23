@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { ToastProvider } from '../../components/ui-v2';
 import { Messages } from '../../pages/Messages';
 import { ReplyBox } from '../../pages/messages/ReplyBox';
+import { clearMediaCache, loadMedia, MEDIA_CACHE_MAX_BYTES, peekMedia, retainMedia, seedMedia } from '../../pages/messages/mediaCache';
 import { conversation, message, thread } from '../fixtures/messages';
 import type { ThreadMessage } from '../../pages/messages/types';
 
@@ -66,6 +67,7 @@ const settle = () => act(() => new Promise((r) => setTimeout(r, 600)));
 
 beforeEach(() => {
   vi.clearAllMocks();
+  clearMediaCache();
   live.listeners.clear();
   global.IntersectionObserver = OnScreen as unknown as typeof IntersectionObserver;
   URL.createObjectURL = vi.fn(() => 'blob:photo');
@@ -80,7 +82,7 @@ beforeEach(() => {
 afterEach(() => { global.IntersectionObserver = realObserver; });
 
 describe('a photo or sticker in the thread', () => {
-  it('shows the picture with its caption, opens it larger, and frees it when the thread closes', async () => {
+  it('shows the picture with its caption, opens it larger', async () => {
     show([photoMessage({ messageBody: 'Here is my receipt' })]);
     const user = await openFirst();
     await user.click(await screen.findByRole('button', { name: 'Open the photo' }));
@@ -248,13 +250,22 @@ describe('the other kinds in the thread', () => {
   const item = (id: number, over: Partial<ThreadMessage> = {}) => photoMessage({ id, ...over });
   const file = (kind: 'video' | 'audio' | 'document', extra: object = {}, over: Partial<ThreadMessage> = {}) => item(1, { media: { kind, available: true, ...extra }, ...over });
 
-  it('a video is loaded on click only, then plays in the large view', async () => {
+  it('a video is loaded when on screen, and a click plays it with no second request', async () => {
     show([file('video', {}, { messageBody: 'See this' })]);
     const user = await openFirst();
-    expect(await screen.findByText('See this')).toBeInTheDocument();
-    expect(svc.getMedia).not.toHaveBeenCalled();
-    await user.click(screen.getByRole('button', { name: 'Play the video' }));
+    const play = await screen.findByRole('button', { name: 'Play the video' });
+    expect(play.querySelector('video')).toHaveAttribute('src', 'blob:photo#t=0.1');
+    await user.click(play);
     expect(within(await screen.findByRole('dialog')).getByLabelText('See this', { selector: 'video' })).toHaveAttribute('src', 'blob:photo');
+    expect(svc.getMedia).toHaveBeenCalledTimes(1);
+  });
+
+  it('a video is not asked for before it is on screen', async () => {
+    global.IntersectionObserver = realObserver;
+    show([file('video')]);
+    await openFirst();
+    await waitFor(() => expect(document.querySelector('.media.video .skel')).not.toBeNull());
+    expect(svc.getMedia).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -263,10 +274,31 @@ describe('the other kinds in the thread', () => {
   ])('a video that answers %i says so', async (status, text, retry) => {
     svc.getMedia.mockRejectedValue(refused(status));
     show([file('video')]);
-    const user = await openFirst();
-    await user.click(await screen.findByRole('button', { name: 'Play the video' }));
+    await openFirst();
     expect(await screen.findByText(text)).toBeInTheDocument();
     expect(!!screen.queryByRole('button', { name: 'Try again' })).toBe(retry);
+  });
+
+  it.each([['image', 'img'], ['video', 'video']] as const)('a reply to a %s shows it small, with one request', async (kind, tag) => {
+    show([item(1, { media: { kind, available: true } }), message({ id: 2, direction: 'inbound', messageBody: 'This one', inReplyToId: 1, quoted: true })]);
+    await openFirst();
+    await waitFor(() => expect(document.querySelector(`.quote ${tag}`)).not.toBeNull());
+    expect(svc.getMedia).toHaveBeenCalledTimes(1);
+  });
+
+  it('a reply to a text, or to a photo that will not load, shows the words only', async () => {
+    svc.getMedia.mockRejectedValue(refused(502));
+    show([
+      message({ id: 1, direction: 'inbound', messageBody: 'First' }),
+      item(2),
+      message({ id: 3, direction: 'inbound', messageBody: 'A', inReplyToId: 1, quoted: true }),
+      message({ id: 4, direction: 'inbound', messageBody: 'B', inReplyToId: 2, quoted: true }),
+    ]);
+    await openFirst();
+    expect(await screen.findByText('Could not load the photo')).toBeInTheDocument();
+    expect(screen.getByText(/Replying to: First/)).toBeInTheDocument();
+    expect(screen.getByText(/Replying to: Photo/)).toBeInTheDocument();
+    expect(document.querySelector('.quote img, .quote video')).toBeNull();
   });
 
   it.each([[true, 'Voice message'], [false, 'Audio']])('audio with voice %s says "%s" and loads on click', async (voice, label) => {
@@ -403,5 +435,55 @@ describe('live updates', () => {
     await settle();
     expect(svc.listConversations).toHaveBeenCalledTimes(lists + 2);
     expect(within(screen.getByRole('tabpanel', { name: 'Conversations' })).getByRole('button', { name: /Kofi Boateng/ })).toBeInTheDocument();
+  });
+});
+
+describe('the file cache', () => {
+  it('makes one request for two askers, and reuses the answer', async () => {
+    const [a, b] = await Promise.all([loadMedia(1, 9), loadMedia(1, 9)]);
+    expect([a, b, await loadMedia(1, 9)]).toEqual(['blob:photo', 'blob:photo', 'blob:photo']);
+    expect(svc.getMedia).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not keep a failed request', async () => {
+    svc.getMedia.mockRejectedValueOnce(refused(502));
+    await expect(loadMedia(1, 9)).rejects.toBeTruthy();
+    await expect(loadMedia(1, 9)).resolves.toBe('blob:photo');
+    expect(svc.getMedia).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows a seeded photo with no request, even before it is on screen', async () => {
+    global.IntersectionObserver = realObserver;
+    seedMedia(1, 1, jpeg());
+    await openFirst();
+    expect(await screen.findByRole('button', { name: 'Open the photo' })).toBeInTheDocument();
+    expect(svc.getMedia).not.toHaveBeenCalled();
+  });
+
+  it('drops the oldest file past the limit, but not one that is shown', () => {
+    let n = 0;
+    URL.createObjectURL = vi.fn(() => `blob:${++n}`);
+    const big = { size: MEDIA_CACHE_MAX_BYTES / 2 } as Blob;
+    const release = retainMedia(1, 1);
+    seedMedia(1, 1, big);
+    seedMedia(1, 2, big);
+    seedMedia(1, 3, big);
+    expect([peekMedia(1, 1), peekMedia(1, 2), peekMedia(1, 3)]).toEqual(['blob:1', undefined, 'blob:3']);
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:2');
+    release();
+    seedMedia(1, 4, big);
+    expect(peekMedia(1, 1)).toBeUndefined();
+  });
+
+  it('keeps the photos and videos just sent under the returned ids, not the documents', async () => {
+    svc.replyFile.mockResolvedValueOnce(21).mockResolvedValueOnce(22).mockResolvedValueOnce(23);
+    const user = userEvent.setup();
+    render(<ToastProvider><ReplyBox conversationId={1} windowOpen onSent={vi.fn()} /></ToastProvider>);
+    await user.upload(screen.getByTestId('file-input'), [
+      jpeg(), new File(['d'], 'c.pdf', { type: 'application/pdf' }), new File(['v'], 'b.mp4', { type: 'video/mp4' }),
+    ]);
+    await user.click(screen.getByRole('button', { name: 'Send reply' }));
+    expect(await screen.findByText('Reply sent')).toBeInTheDocument();
+    expect([peekMedia(1, 21), peekMedia(1, 22), peekMedia(1, 23)]).toEqual(['blob:photo', undefined, 'blob:photo']);
   });
 });

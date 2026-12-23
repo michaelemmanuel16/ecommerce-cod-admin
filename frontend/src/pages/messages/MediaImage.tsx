@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { ImageOff, X } from 'lucide-react';
 import { Button, Skeleton } from '../../components/ui-v2';
 import { Portal } from '../../components/ui-v2/Portal';
 import { useLayer } from '../../components/ui-v2/useLayer';
-import { messagesService } from '../../services/messages.service';
+import { useFileOnScreen } from './mediaCache';
 
 interface Props {
   conversationId: number;
@@ -12,8 +12,6 @@ interface Props {
   outbound: boolean;
   caption: string;
 }
-
-type State = { kind: 'loading' | 'gone' | 'failed' } | { kind: 'ready'; url: string };
 
 /** The larger view of a photo or video. Its own layer: the dialog of ui-v2 would open behind the rep chat panel. */
 export function Viewer({ url, alt, video, onClose }: { url: string; alt: string; video?: boolean; onClose: () => void }) {
@@ -36,44 +34,20 @@ export function Viewer({ url, alt, video, onClose }: { url: string; alt: string;
   );
 }
 
+/** The first frame of a video, as its picture. The fragment makes Safari paint it. */
+export function FirstFrame({ url }: { url: string }) {
+  return <video src={`${url}#t=0.1`} muted playsInline preload="metadata" tabIndex={-1} aria-hidden="true" />;
+}
+
 /**
  * The photo or sticker of one message. It is asked for only when it is on screen, and the box keeps one size from the
- * start, so the list does not jump. The picture stays loaded while its bubble is there (the open thread).
+ * start, so the list does not jump.
  */
 export function MediaImage({ conversationId, messageId, kind, outbound, caption }: Props) {
-  const box = useRef<HTMLDivElement>(null);
-  const [visible, setVisible] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-  const [state, setState] = useState<State>({ kind: 'loading' });
+  const { box, state, retry } = useFileOnScreen(conversationId, messageId);
   const [large, setLarge] = useState(false);
   const noun = kind === 'sticker' ? 'sticker' : 'photo';
   const label = kind === 'sticker' ? 'Sticker' : 'Photo';
-
-  useEffect(() => {
-    const el = box.current;
-    if (!el) return;
-    const seen = new IntersectionObserver((entries) => {
-      if (entries.some((e) => e.isIntersecting)) { setVisible(true); seen.disconnect(); }
-    }, { root: el.closest('.msgs'), rootMargin: '120px' });
-    seen.observe(el);
-    return () => seen.disconnect();
-  }, []);
-
-  useEffect(() => {
-    if (!visible) return;
-    let live = true;
-    let url = '';
-    setState({ kind: 'loading' });
-    messagesService.getMedia(conversationId, messageId).then(
-      (blob) => {
-        if (!live) return;
-        url = URL.createObjectURL(blob);
-        setState({ kind: 'ready', url });
-      },
-      (err) => { if (live) setState({ kind: err?.response?.status === 410 ? 'gone' : 'failed' }); },
-    );
-    return () => { live = false; if (url) URL.revokeObjectURL(url); };
-  }, [visible, attempt, conversationId, messageId]);
 
   return (
     <div ref={box} className={`media ${kind}`}>
@@ -89,7 +63,7 @@ export function MediaImage({ conversationId, messageId, kind, outbound, caption 
       {state.kind === 'failed' && (
         <span className="mnote">
           <ImageOff />Could not load the {noun}
-          <Button size="mini" onClick={() => setAttempt((n) => n + 1)}>Try again</Button>
+          <Button size="mini" onClick={retry}>Try again</Button>
         </span>
       )}
       {large && state.kind === 'ready' && <Viewer url={state.url} alt={caption || label} onClose={() => setLarge(false)} />}
