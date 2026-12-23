@@ -224,13 +224,18 @@ async function fetchMedia(mediaId: string, opts?: { capture?: boolean }): Promis
   if (!config.accessToken || !config.phoneNumberId) return fail('WhatsApp is not set up');
   const headers = { 'Authorization': `Bearer ${config.accessToken}` };
   // The limit covers the wait for the answer; the caller bounds the streaming of the body
+  // A dropped connection is tried once more (many files asked for at once); a time limit is not
   const get = async (url: string): Promise<Response> => {
-    const abort = new AbortController();
-    const timer = setTimeout(() => abort.abort(), MEDIA_TIMEOUT_MS);
-    try {
-      return await fetch(url, { headers, signal: abort.signal });
-    } finally {
-      clearTimeout(timer);
+    for (let attempt = 1; ; attempt++) {
+      const abort = new AbortController();
+      const timer = setTimeout(() => abort.abort(), MEDIA_TIMEOUT_MS);
+      try {
+        return await fetch(url, { headers, signal: abort.signal });
+      } catch (error) {
+        if (attempt === 2 || abort.signal.aborted) throw error;
+      } finally {
+        clearTimeout(timer);
+      }
     }
   };
 
