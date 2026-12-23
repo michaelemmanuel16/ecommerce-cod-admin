@@ -71,13 +71,15 @@ interface Props {
   /** Set: the box is shown disabled with this hint (the rep app, WhatsApp not connected). */
   disabledHint?: string;
   send?: (payload: { body: string } | { templateId: number; variables: string[] }) => Promise<void>;
+  /** The files still on their way, so the thread can show them at once; null when the send is over. */
+  onPending?: (pending: { files: File[]; text: string } | null) => void;
 }
 
 /**
  * The reply box of a WhatsApp thread. With the 24 hour window open it sends free text; once it is closed the API
  * allows only an approved template, so the box says so and offers those (F-454).
  */
-export function ReplyBox({ conversationId, windowOpen, onSent, onUnsure, send: sendFn, disabledHint }: Props) {
+export function ReplyBox({ conversationId, windowOpen, onSent, onUnsure, send: sendFn, disabledHint, onPending }: Props) {
   const say = useToast();
   const [text, setText] = useState('');
   const [templates, setTemplates] = useState<ReplyTemplate[] | null>(null);
@@ -108,6 +110,7 @@ export function ReplyBox({ conversationId, windowOpen, onSent, onUnsure, send: s
     const queue = files;
     const album = queue.filter((f) => kindOf(f) !== 'file').length > 1 ? crypto.randomUUID() : undefined;
     let done = 0;
+    if (shown.current === to) onPending?.({ files: queue, text: text.trim() });
     try {
       for (const file of queue) {
         const id = await messagesService.replyFile(to, file, done === 0 ? text.trim() : '', kindOf(file) === 'file' ? undefined : album);
@@ -118,6 +121,7 @@ export function ReplyBox({ conversationId, windowOpen, onSent, onUnsure, send: s
         // The caption went with the first file
         if (done === 1) setText('');
         setFiles(queue.slice(done));
+        onPending?.({ files: queue.slice(done), text: '' });
       }
       say('Reply sent');
       // The rep opened another conversation during the send: do not mark that one as answered
@@ -133,6 +137,7 @@ export function ReplyBox({ conversationId, windowOpen, onSent, onUnsure, send: s
       else if (unsure || e.response?.data?.code === 'PHOTO_NOT_SENT') onUnsure?.();
     } finally {
       setSending(false);
+      onPending?.(null);
     }
   };
 
@@ -185,9 +190,11 @@ export function ReplyBox({ conversationId, windowOpen, onSent, onUnsure, send: s
     const attached = files.length > 0;
     const tooLong = attached && text.trim().length > CAPTION_MAX;
     const ready = (attached || text.trim().length > 0) && !tooLong && !sending;
+    // Files on their way show in the thread, so the box does not show them a second time
+    const onTheWay = sending && attached;
     return (
       <form className="compose" onSubmit={(e) => { e.preventDefault(); if (ready) void (attached ? sendFiles() : send()); }}>
-        {attached && (
+        {attached && !onTheWay && (
           <ul className="chips" aria-label="Files to send">
             {files.map((f, i) => <Chip key={`${f.name}-${f.size}-${f.lastModified}-${i}`} file={f} disabled={sending} onRemove={() => setFiles(files.filter((x) => x !== f))} />)}
           </ul>
@@ -204,7 +211,7 @@ export function ReplyBox({ conversationId, windowOpen, onSent, onUnsure, send: s
               <button type="button" className="attach" aria-label="Attach files" disabled={sending} onClick={() => picker.current?.click()}><Paperclip /></button>
             </>
           )}
-          <textarea className="msgin" aria-label="Reply" rows={2} maxLength={attached ? CAPTION_MAX : 4096} placeholder={attached ? 'Add a caption' : 'Write a reply'} value={text} onChange={(e) => setText(e.target.value)} />
+          <textarea className="msgin" aria-label="Reply" rows={2} maxLength={attached ? CAPTION_MAX : 4096} placeholder={attached && !onTheWay ? 'Add a caption' : 'Write a reply'} value={onTheWay ? '' : text} disabled={onTheWay} onChange={(e) => setText(e.target.value)} />
           <button type="submit" className="send" aria-label="Send reply" disabled={!ready}><Send /></button>
         </div>
       </form>

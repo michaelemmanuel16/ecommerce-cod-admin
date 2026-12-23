@@ -105,6 +105,15 @@
 .v2 .inbox .album .media > *{min-height:0}
 .v2 .inbox .album .media img{object-fit:cover}
 .v2 .inbox .album .more{position:absolute;inset:0;border-radius:var(--r);background:var(--veil);color:#fff;font-size:22px;font-weight:600}
+/* files still being sent: the same bubble, faded and not clickable */
+.v2 .inbox .b.pend .media{opacity:.6}
+/* a file name is text: faded less, so it stays readable */
+.v2 .inbox .b.pend .mfile{opacity:.8}
+.v2 .inbox .b.pend .media.video .play{display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;width:100%;height:100%;min-height:0}
+.v2 .inbox .b.pend .media.video .play video{min-height:0}
+.v2 .inbox .b.pend .album .more{display:grid;place-items:center}
+.v2 .inbox .b.pend .bub.pic .mfile{padding:6px 9px}
+.v2 .inbox .b.pend .mfile + .mfile{margin-top:6px}
 .v2 .inbox .mcard{display:flex;gap:10px;align-items:center;min-width:0;max-width:100%;white-space:normal}
 .v2 .inbox .mcard + .mcard{margin-top:8px}
 .v2 .inbox .mcard > svg.lucide{width:20px;height:20px;flex:none}
