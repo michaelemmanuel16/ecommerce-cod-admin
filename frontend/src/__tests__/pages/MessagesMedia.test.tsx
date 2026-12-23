@@ -232,6 +232,50 @@ describe('sending a photo', () => {
     await waitFor(() => expect(svc.getThread.mock.calls.length).toBeGreaterThan(reads));
   });
 
+  describe('while the files are on their way', () => {
+    const three = () => [file('a.jpg', 'image/jpeg'), file('b.jpg', 'image/jpeg'), file('c.jpg', 'image/jpeg')];
+    const held = () => {
+      const requests: Array<{ resolve: () => void; reject: (e: unknown) => void }> = [];
+      svc.replyFile.mockImplementation(() => new Promise<void>((resolve, reject) => { requests.push({ resolve, reject }); }));
+      return requests;
+    };
+    const bubble = () => document.querySelector('.b.pend');
+    const send = async () => {
+      const user = await openFirst();
+      await many(user, three());
+      await user.type(screen.getByLabelText('Reply'), 'Your order');
+      await user.click(screen.getByRole('button', { name: 'Send reply' }));
+    };
+
+    it('shows them in the thread at once, and drops each one as it is sent', async () => {
+      const requests = held();
+      await send();
+      expect(bubble()!.querySelectorAll('.tile')).toHaveLength(3);
+      expect(bubble()).toHaveTextContent('Sending…');
+      expect(bubble()).toHaveTextContent('Your order');
+      expect(screen.queryByRole('list', { name: 'Files to send' })).not.toBeInTheDocument();
+      expect(screen.getByLabelText('Reply')).toHaveValue('');
+      expect(screen.getByLabelText('Reply')).toBeDisabled();
+      await act(async () => requests[0].resolve());
+      expect(bubble()!.querySelectorAll('.tile')).toHaveLength(2);
+      expect(bubble()).not.toHaveTextContent('Your order');
+      await act(async () => requests[1].resolve());
+      await act(async () => requests[2].resolve());
+      expect(bubble()).toBeNull();
+    });
+
+    it('drops the bubble when a request fails, and puts the unsent files back in the box', async () => {
+      const requests = held();
+      await send();
+      await act(async () => requests[0].resolve());
+      await act(async () => requests[1].reject(refused(413, 'FILE_TOO_LARGE', 'WhatsApp refused this photo')));
+      expect(await screen.findByText('WhatsApp refused this photo')).toBeInTheDocument();
+      expect(bubble()).toBeNull();
+      const left = within(screen.getByRole('list', { name: 'Files to send' })).getAllByRole('listitem');
+      expect(left.map((li) => li.textContent)).toEqual(['b.jpg', 'c.jpg']);
+    });
+  });
+
   it('has no attach control when the window is closed', async () => {
     show([photoMessage()], { windowOpen: false });
     await openFirst();
