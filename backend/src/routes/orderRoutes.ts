@@ -9,6 +9,7 @@ import { spreadsheetUpload, handleImportUploadErrors } from '../config/multer';
 import { createOrderValidation, updateOrderStatusValidation, assignRepValidation, assignAgentValidation, orderListValidation, bulkDeleteValidation, bulkStatusValidation, bulkAssignValidation } from '../utils/validators';
 import { bulkOrderRateLimiter, bulkImportRateLimiter } from '../middleware/bulkRateLimiter';
 import * as messageTracking from '../controllers/messageTrackingController';
+import { sameTenant } from '../middleware/sameTenant';
 
 const router = Router();
 
@@ -24,8 +25,8 @@ router.param('id', (req, res, next, id) => {
 router.get('/', orderListValidation, validate, requireResourcePermission('orders', 'view'), orderController.getAllOrders);
 router.get('/counts', orderListValidation, validate, requireResourcePermission('orders', 'view'), orderController.getOrderCounts);
 router.get('/export', bulkOrderRateLimiter, requireResourcePermission('orders', 'view'), orderController.exportOrders);
-router.post('/upload/validate', requireResourcePermission('orders', 'bulk_import'), bulkImportRateLimiter, spreadsheetUpload.single('file'), handleImportUploadErrors, bulkOrderController.validateUpload);
-router.post('/upload', requireResourcePermission('orders', 'bulk_import'), bulkImportRateLimiter, spreadsheetUpload.single('file'), handleImportUploadErrors, bulkOrderController.uploadOrders);
+router.post('/upload/validate', requireResourcePermission('orders', 'bulk_import'), bulkImportRateLimiter, spreadsheetUpload.single('file'), handleImportUploadErrors, sameTenant, bulkOrderController.validateUpload);
+router.post('/upload', requireResourcePermission('orders', 'bulk_import'), bulkImportRateLimiter, spreadsheetUpload.single('file'), handleImportUploadErrors, sameTenant, bulkOrderController.uploadOrders);
 router.post('/bulk', requireResourcePermission('orders', 'bulk_import'), orderController.bulkImportOrders);
 router.get('/statuses', requireResourcePermission('orders', 'view'), orderController.getOrderStatuses);
 router.get('/stats', requireResourcePermission('orders', 'view'), orderController.getOrderStats);
