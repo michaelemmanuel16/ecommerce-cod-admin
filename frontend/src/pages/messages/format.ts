@@ -1,6 +1,6 @@
 // Display-only helpers for Messages. Nothing here calculates a figure: it turns API values into words.
 import type { TagTone } from '../../components/ui-v2';
-import type { Channel, MessageStatus } from './types';
+import type { Channel, MessageStatus, ThreadMessage } from './types';
 
 export const CHANNEL_LABEL: Record<Channel, string> = { whatsapp: 'WhatsApp', sms: 'SMS', email: 'Email' };
 
@@ -15,6 +15,15 @@ export const STATUS_LABEL: Record<MessageStatus, string> = {
 };
 
 export const STATUS_TONE: Record<MessageStatus, TagTone> = { pending: 'warn', sent: 'n', delivered: 'ok', read: 'ok', failed: 'bad', replied: 'v', skipped: 'n' };
+
+const MEDIA_LABEL = { image: 'Photo', sticker: 'Sticker', video: 'Video', audio: 'Audio', document: 'Document' } as const;
+
+/** What a message is, in one or two words, for one with no text of its own. '' for a plain text message. */
+export const messageLabel = ({ media, location, contacts }: Pick<ThreadMessage, 'media' | 'location' | 'contacts'>): string => {
+  if (media) return media.kind === 'audio' && media.voice ? 'Voice message' : MEDIA_LABEL[media.kind];
+  if (location) return 'Location';
+  return contacts?.length ? 'Contact' : '';
+};
 
 export const initials = (name: string): string => {
   const parts = name.replace(/[^\p{L}\p{N} ]/gu, ' ').trim().split(/\s+/).filter(Boolean);

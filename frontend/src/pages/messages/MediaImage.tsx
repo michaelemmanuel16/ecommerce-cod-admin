@@ -15,8 +15,8 @@ interface Props {
 
 type State = { kind: 'loading' | 'gone' | 'failed' } | { kind: 'ready'; url: string };
 
-/** The larger view of a photo. Its own layer: the dialog of ui-v2 would open behind the rep chat panel. */
-function Viewer({ url, alt, onClose }: { url: string; alt: string; onClose: () => void }) {
+/** The larger view of a photo or video. Its own layer: the dialog of ui-v2 would open behind the rep chat panel. */
+export function Viewer({ url, alt, video, onClose }: { url: string; alt: string; video?: boolean; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   useLayer(true, ref, onClose);
   return (
@@ -27,7 +27,10 @@ function Viewer({ url, alt, onClose }: { url: string; alt: string; onClose: () =
         onKeyDown={(e) => { if (e.key === 'Escape') { e.nativeEvent.stopPropagation(); onClose(); } }}
       >
         <Button size="icon-sm" aria-label="Close" onClick={onClose}><X /></Button>
-        <img src={url} alt={alt} />
+        {video
+          // A click on the player works the player; it does not close the view
+          ? <video src={url} controls autoPlay playsInline aria-label={alt} onClick={(e) => e.stopPropagation()} />
+          : <img src={url} alt={alt} />}
       </div>
     </Portal>
   );
