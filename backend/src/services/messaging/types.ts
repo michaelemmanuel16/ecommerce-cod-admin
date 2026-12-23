@@ -106,5 +106,5 @@ export interface MessagingProvider {
   send(input: ProviderSendInput): Promise<ProviderSendResult>;
   parseStatusCallback(req: CallbackRequest): ParsedStatus[];
   parseInbound?(req: CallbackRequest): ParsedInbound[];
-  fetchMedia?(mediaId: string, opts?: { capture?: boolean }): Promise<MediaFetch>;
+  fetchMedia?(mediaId: string): Promise<MediaFetch>;
 }

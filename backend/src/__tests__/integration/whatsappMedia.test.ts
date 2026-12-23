@@ -10,7 +10,6 @@ import { getSocketInstance } from '../../utils/socketInstance';
 import { processInboundWhatsapp } from '../../services/messaging/inbound';
 import { messageStatus } from '../../services/messaging/messageStatus';
 import { clearWhatsAppConfigCache } from '../../services/whatsappService';
-import logger from '../../utils/logger';
 
 jest.mock('../../utils/socketInstance', () => ({
   setSocketInstance: jest.fn(),
@@ -97,7 +96,6 @@ beforeEach(() => {
 });
 afterEach(() => {
   global.fetch = realFetch;
-  delete process.env.WHATSAPP_CAPTURE_PHONE;
   delete process.env.WHATSAPP_MEDIA_HOSTS;
 });
 
@@ -242,21 +240,6 @@ describe('reactions', () => {
     await react('wamid.nobody', '🙏', Math.floor(Date.now() / 1000));
     expect((await prismaBase.messageLog.findUniqueOrThrow({ where: { id: foreign.id } })).metadata).toBeNull();
     expect(updates()).toHaveLength(0);
-  });
-});
-
-describe('capture log (temporary)', () => {
-  it('logs the raw message of the set number only', async () => {
-    const info = jest.spyOn(logger, 'info');
-    const captured = () => info.mock.calls.filter((c: any) => String(c[0]).includes('WhatsApp capture'));
-    await deliver({ type: 'text', text: { body: 'hi' } });
-    process.env.WHATSAPP_CAPTURE_PHONE = '+233200000000';
-    await deliver({ type: 'text', text: { body: 'hi' } });
-    expect(captured()).toHaveLength(0);
-    process.env.WHATSAPP_CAPTURE_PHONE = PHONE;
-    await deliver({ type: 'text', text: { body: 'capture me' } });
-    expect(captured()).toHaveLength(1);
-    expect(JSON.stringify(captured()[0])).toContain('capture me');
   });
 });
 
@@ -462,19 +445,6 @@ describe('GET the media of a message', () => {
     expect(res.headers['x-content-type-options']).toBe('nosniff');
     expect(JSON.stringify(res.headers)).not.toContain('tok-secret');
     expect((fetchMock.mock.calls[1][1] as any).headers.Authorization).toBe('Bearer tok-secret');
-  });
-
-  it('logs where Meta keeps the file for the capture number only, without the token', async () => {
-    const info = jest.spyOn(logger, 'info');
-    const looked = () => info.mock.calls.filter((c: any) => String(c[0]).includes('media lookup'));
-    fetchMock.mockResolvedValueOnce(json({ url: URL_OK })).mockResolvedValueOnce(file(jpeg));
-    await get().expect(200);
-    expect(looked()).toHaveLength(0);
-    process.env.WHATSAPP_CAPTURE_PHONE = PHONE;
-    fetchMock.mockResolvedValueOnce(json({ url: URL_OK })).mockResolvedValueOnce(file(jpeg));
-    await get().expect(200);
-    expect(JSON.stringify(looked())).toContain('lookaside.fbsbx.com');
-    expect(JSON.stringify(looked())).not.toContain('tok-secret');
   });
 
   it('another store and a rep who cannot see the conversation get 404 without a call to Meta', async () => {

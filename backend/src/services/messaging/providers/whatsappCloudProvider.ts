@@ -215,7 +215,7 @@ async function sendMedia(config: WhatsAppConfig, to: string, media: OutboundMedi
 }
 
 /** Ask Meta where the file is, then download it from there. Both calls need the access token. */
-async function fetchMedia(mediaId: string, opts?: { capture?: boolean }): Promise<MediaFetch> {
+async function fetchMedia(mediaId: string): Promise<MediaFetch> {
   const fail = (reason: string, meta: Record<string, unknown> = {}, gone = false): MediaFetch => {
     logger.warn('WhatsApp media not fetched', { mediaId, reason, gone, ...meta });
     return { ok: false, gone, reason };
@@ -251,7 +251,6 @@ async function fetchMedia(mediaId: string, opts?: { capture?: boolean }): Promis
       }
       const { url } = (await info.json()) as { url?: string };
       if (!url || !isMetaMediaUrl(url)) return fail('download host not allowed', { host: url ? hostOf(url) : null });
-      if (opts?.capture) logger.info('WhatsApp capture (temporary): media lookup', { mediaId, host: hostOf(url) });
 
       const file = await get(url);
       if (file.status === 404) {

@@ -12,7 +12,7 @@ import { repConversationWhere } from './conversationScope';
 import { conversationPhone, phoneForms } from '../../utils/phone';
 import { orderScope } from '../../utils/authUtils';
 import { whatsappCloudProvider } from './providers';
-import { captionOf, isCapturePhone, MEDIA_RULES, mediaOf, MessageContact, MessageLocation, noun, previewText, safeFilename, documentExtension } from './media';
+import { captionOf, MEDIA_RULES, mediaOf, MessageContact, MessageLocation, noun, previewText, safeFilename, documentExtension } from './media';
 import { OutboundMedia } from './types';
 import { pushConversationUpdate } from './conversationRealtime';
 
@@ -202,7 +202,7 @@ export async function getMessageMedia(id: number, messageId: number, actor: Acto
   const unavailable = () => new AppError(`Could not load the ${what}`, 502, 'MEDIA_UNAVAILABLE');
   // A document of a type we do not know is never served
   if (media.kind === 'document' && !documentExtension(media.mimeType)) throw unavailable();
-  const file = await whatsappCloudProvider.fetchMedia!(media.id, { capture: isCapturePhone(c.phone) });
+  const file = await whatsappCloudProvider.fetchMedia!(media.id);
   if (!file.ok) throw file.gone ? new AppError(`This ${what} is no longer available`, 410, 'MEDIA_GONE') : unavailable();
   const rule = MEDIA_RULES[media.kind];
   if (!rule.types.includes(file.mimeType) || (file.length ?? 0) > rule.maxBytes) {

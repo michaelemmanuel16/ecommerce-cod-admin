@@ -8,7 +8,7 @@ import { CallbackRequest, ParsedInbound } from './types';
 import { whatsappCloudProvider } from './providers';
 import { notifyCustomerReply } from './replyNotify';
 import { setOptOut } from './optOutService';
-import { isCapturePhone, previewText } from './media';
+import { previewText } from './media';
 import { clearAlbum, getAlbum, setAlbum } from './albumMark';
 import { pushConversationUpdate } from './conversationRealtime';
 import { DAY_MS } from '../kpi/dates';
@@ -117,9 +117,6 @@ async function processReaction(tenantId: string, msg: ParsedInbound): Promise<vo
 
 /** Everything one inbound WhatsApp message does. Idempotent by the provider message id. */
 export async function processInboundMessage(tenantId: string, msg: ParsedInbound): Promise<void> {
-  if (isCapturePhone(msg.from)) {
-    logger.info('WhatsApp capture (temporary): inbound message', { message: JSON.stringify(msg.raw) });
-  }
   if (msg.reaction) return processReaction(tenantId, msg);
   // No row for the marker: it only says that the next photos and videos belong together
   if (msg.albumMarker) {
