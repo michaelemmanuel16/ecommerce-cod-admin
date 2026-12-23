@@ -247,7 +247,7 @@ describe('sending a photo', () => {
       await user.click(screen.getByRole('button', { name: 'Send reply' }));
     };
 
-    it('shows them in the thread at once, and drops each one as it is sent', async () => {
+    it('shows them in the thread at once, and keeps all of them until the send is over', async () => {
       const requests = held();
       await send();
       expect(bubble()!.querySelectorAll('.tile')).toHaveLength(3);
@@ -257,11 +257,11 @@ describe('sending a photo', () => {
       expect(screen.getByLabelText('Reply')).toHaveValue('');
       expect(screen.getByLabelText('Reply')).toBeDisabled();
       await act(async () => requests[0].resolve());
-      expect(bubble()!.querySelectorAll('.tile')).toHaveLength(2);
-      expect(bubble()).not.toHaveTextContent('Your order');
+      expect(bubble()!.querySelectorAll('.tile')).toHaveLength(3);
+      expect(bubble()).toHaveTextContent('Your order');
       await act(async () => requests[1].resolve());
       await act(async () => requests[2].resolve());
-      expect(bubble()).toBeNull();
+      await waitFor(() => expect(bubble()).toBeNull());
     });
 
     it('drops the bubble when a request fails, and puts the unsent files back in the box', async () => {

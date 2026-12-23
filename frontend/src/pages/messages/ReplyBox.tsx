@@ -71,8 +71,11 @@ interface Props {
   /** Set: the box is shown disabled with this hint (the rep app, WhatsApp not connected). */
   disabledHint?: string;
   send?: (payload: { body: string } | { templateId: number; variables: string[] }) => Promise<void>;
-  /** The files still on their way, so the thread can show them at once; null when the send is over. */
-  onPending?: (pending: { files: File[]; text: string } | null) => void;
+  /**
+   * The files of a send, so the thread can show them at once. `sent` holds the messages made so far, and
+   * `over` says that every file went out. null: the send stopped, and the thread shows what it has.
+   */
+  onPending?: (pending: { files: File[]; text: string; sent: number[]; over?: boolean } | null) => void;
 }
 
 /**
@@ -110,22 +113,31 @@ export function ReplyBox({ conversationId, windowOpen, onSent, onUnsure, send: s
     const queue = files;
     const album = queue.filter((f) => kindOf(f) !== 'file').length > 1 ? crypto.randomUUID() : undefined;
     let done = 0;
-    if (shown.current === to) onPending?.({ files: queue, text: text.trim() });
+    const caption = text.trim();
+    const sent: number[] = [];
+    let over = false;
+    if (shown.current === to) onPending?.({ files: queue, text: caption, sent });
     try {
       for (const file of queue) {
         const id = await messagesService.replyFile(to, file, done === 0 ? text.trim() : '', kindOf(file) === 'file' ? undefined : album);
         done += 1;
+        if (id) sent.push(id);
         // The thread shows a sent photo or video from this copy, with no fetch from Meta
         if (id && kindOf(file) !== 'file') seedMedia(to, id, file);
         if (shown.current !== to) continue;
         // The caption went with the first file
         if (done === 1) setText('');
         setFiles(queue.slice(done));
-        onPending?.({ files: queue.slice(done), text: '' });
+        onPending?.({ files: queue, text: caption, sent: [...sent] });
       }
       say('Reply sent');
       // The rep opened another conversation during the send: do not mark that one as answered
-      if (shown.current === to) onSent();
+      if (shown.current === to) {
+        // The thread keeps the files on screen until it has the real messages
+        over = true;
+        onPending?.({ files: queue, text: caption, sent: [...sent], over });
+        onSent();
+      }
     } catch (err) {
       const e = err as { code?: string; response?: { status?: number; data?: { code?: string } } };
       const noun = kindOf(queue[done]) ?? 'file';
@@ -137,7 +149,7 @@ export function ReplyBox({ conversationId, windowOpen, onSent, onUnsure, send: s
       else if (unsure || e.response?.data?.code === 'PHOTO_NOT_SENT') onUnsure?.();
     } finally {
       setSending(false);
-      onPending?.(null);
+      if (!over) onPending?.(null);
     }
   };
 
