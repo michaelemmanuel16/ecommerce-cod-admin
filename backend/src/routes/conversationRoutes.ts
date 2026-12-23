@@ -3,7 +3,7 @@ import * as controller from '../controllers/conversationController';
 import { authenticate, requireRole } from '../middleware/auth';
 import { tenantRateLimiter } from '../middleware/tenantRateLimiter';
 import { requestTimeout } from '../middleware/requestTimeout';
-import { chatImageUpload, handleChatImageErrors } from '../config/multer';
+import { chatFileUpload, handleChatFileErrors } from '../config/multer';
 import { sameTenant } from '../middleware/sameTenant';
 
 const router = Router();
@@ -20,8 +20,8 @@ router.post('/start', controller.start);
 router.get('/:id', controller.one);
 router.get('/:id/messages', controller.messages);
 router.get('/:id/messages/:messageId/media', controller.media);
-// A photo is uploaded to Meta and then sent: longer than the 30 s of the other requests
-router.post('/:id/reply', requestTimeout(90_000), chatImageUpload.single('image'), handleChatImageErrors, sameTenant, controller.reply);
+// A file is uploaded to Meta and then sent: longer than the 30 s of the other requests
+router.post('/:id/reply', requestTimeout(90_000), chatFileUpload, handleChatFileErrors, sameTenant, controller.reply);
 router.patch('/:id', controller.patch);
 
 export default router;

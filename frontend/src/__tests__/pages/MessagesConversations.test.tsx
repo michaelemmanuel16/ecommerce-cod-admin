@@ -38,10 +38,11 @@ beforeEach(() => {
   svc.listConversations.mockResolvedValue({ items: [conversation()], nextCursor: null });
   svc.getThread.mockResolvedValue(thread([
     message({ id: 1, direction: 'inbound', status: 'delivered', messageBody: 'Where is my order?' }),
-    message({ id: 2, status: 'read', messageBody: 'It leaves today', inReplyToId: 1 }),
+    message({ id: 2, status: 'read', messageBody: 'It leaves today' }),
     message({ id: 3, status: 'failed', messageBody: 'Did you get it?', errorMessage: 'Number is not on WhatsApp' }),
     message({ id: 4, status: 'replied', messageBody: 'Order update' }),
     message({ id: 5, status: 'delivered', messageBody: 'Delivered one' }),
+    message({ id: 6, direction: 'inbound', messageBody: 'Thank you', inReplyToId: 1, quoted: true }),
   ]));
   svc.update.mockResolvedValue(undefined);
   svc.reply.mockResolvedValue(undefined);

@@ -1,5 +1,5 @@
 import { MessageChannel, MessageStatus } from '@prisma/client';
-import type { MessageMedia } from './media';
+import type { MessageContact, MessageLocation, MessageMedia, SendKind } from './media';
 
 /** The part of an Express request a provider adapter reads. */
 export interface CallbackRequest {
@@ -16,8 +16,10 @@ export interface TemplateSend {
   buttonPayloads?: string[];
 }
 
-/** A photo to send. Held in memory only. */
+/** A file to send. Held in memory only. */
 export interface OutboundMedia {
+  /** Absent = a photo. */
+  kind?: SendKind;
   buffer: Buffer;
   mimeType: string;
   filename: string;
@@ -34,7 +36,7 @@ export interface ProviderSendInput {
   to: string;
   body?: string;
   template?: TemplateSend;
-  /** WhatsApp only: a photo; `body` is its caption. */
+  /** WhatsApp only: a photo, video or document; `body` is its caption. */
   media?: OutboundMedia;
   // Email only
   subject?: string;
@@ -55,7 +57,7 @@ export interface ProviderSendResult {
   providerMessageId?: string;
   accepted: boolean;
   error?: string;
-  /** Id of the uploaded photo, also when the send after the upload failed. */
+  /** Id of the uploaded file, also when the send after the upload failed. */
   mediaId?: string;
   /** The provider that really sent (email picks resend, smtp or sendgrid per tenant). */
   provider?: string;
@@ -81,10 +83,14 @@ export interface ParsedInbound {
   buttonPayload?: string | null;
   /** Id of the outbound message this answers */
   contextMessageId?: string | null;
-  /** A photo or sticker. */
+  /** A photo, sticker, video, audio or document. */
   media?: MessageMedia;
-  /** Shown with the photo only. Never read as a command, so it is not in `text`. */
+  /** Shown with the file only. Never read as a command, so it is not in `text`. */
   caption?: string;
+  location?: MessageLocation;
+  contacts?: MessageContact[];
+  /** The marker Meta sends before the items of an album. It is not a message of its own. */
+  albumMarker?: boolean;
   /** A reaction to the message `messageId`; `emoji` null = removed. */
   reaction?: { messageId: string; emoji: string | null };
   occurredAt: Date;

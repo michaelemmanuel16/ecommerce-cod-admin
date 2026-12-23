@@ -17,7 +17,7 @@ export interface SendMessageInput {
   to: string;
   body?: string;
   template?: TemplateSend;
-  /** WhatsApp only: a photo; `body` is its caption. */
+  /** WhatsApp only: a photo, video or document; `body` is its caption. */
   media?: OutboundMedia;
   /** What the log keeps instead of `body` (a text with a secret link, or the readable form of a template). */
   logBody?: string;
@@ -125,8 +125,11 @@ async function run(input: SendMessageInput, gate?: SendGate): Promise<SendMessag
     })
     : prisma.messageLog.create({ data });
 
-  // A photo row carries the marker from the insert on, whatever happens to the send; the id comes after the upload
-  const media: MessageMedia | undefined = input.media ? { kind: 'image', mimeType: input.media.mimeType } : undefined;
+  // A file row carries the marker from the insert on, whatever happens to the send; the id comes after the upload
+  const file = input.media;
+  const media: MessageMedia | undefined = file
+    ? { kind: file.kind ?? 'image', mimeType: file.mimeType, ...(file.kind === 'document' ? { filename: file.filename } : {}) }
+    : undefined;
   const metadata = { ...(input.metadata as object | undefined), to: input.to, ...(media ? { media: { ...media } } : {}) };
 
   if (skipReason) {

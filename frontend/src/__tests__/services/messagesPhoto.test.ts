@@ -8,23 +8,25 @@ afterEach(() => mock.reset());
 
 const photo = new File(['x'], 'receipt.jpg', { type: 'image/jpeg' });
 
-describe('a photo reply', () => {
+describe('a file reply', () => {
   it('goes as form data, without the JSON content type, with a 90 s limit', async () => {
     mock.onPost('/api/conversations/1/reply').reply(201, { messageLogId: 3 });
-    await messagesService.replyPhoto(1, photo, 'Your receipt');
+    await messagesService.replyFile(1, photo, 'Your receipt', 'abc-1');
     const sent = mock.history.post[0];
     // With the client's default JSON type axios would turn the form into JSON and lose the file
     expect(sent.data).toBeInstanceOf(FormData);
     expect(String(sent.headers?.['Content-Type'] ?? '')).not.toContain('application/json');
-    expect((sent.data as FormData).get('image')).toBeInstanceOf(File);
+    expect((sent.data as FormData).get('file')).toBeInstanceOf(File);
     expect((sent.data as FormData).get('body')).toBe('Your receipt');
-    expect(sent.timeout).toBe(90000);
+    expect((sent.data as FormData).get('albumId')).toBe('abc-1');
+    expect(sent.timeout).toBe(300000);
   });
 
-  it('leaves out an empty caption', async () => {
+  it('leaves out an empty caption and a missing albumId', async () => {
     mock.onPost('/api/conversations/1/reply').reply(201, { messageLogId: 3 });
-    await messagesService.replyPhoto(1, photo, '');
+    await messagesService.replyFile(1, photo, '');
     expect((mock.history.post[0].data as FormData).has('body')).toBe(false);
+    expect((mock.history.post[0].data as FormData).has('albumId')).toBe(false);
   });
 
   it('asks for a picture as a blob each time, not from the request cache', async () => {

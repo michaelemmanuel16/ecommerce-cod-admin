@@ -12,7 +12,7 @@ import { repConversationWhere } from './conversationScope';
 import { conversationPhone, phoneForms } from '../../utils/phone';
 import { orderScope } from '../../utils/authUtils';
 import { whatsappCloudProvider } from './providers';
-import { captionOf, isCapturePhone, mediaOf, previewText } from './media';
+import { captionOf, isCapturePhone, MEDIA_RULES, mediaOf, MessageContact, MessageLocation, noun, previewText, safeFilename, documentExtension } from './media';
 import { OutboundMedia } from './types';
 import { pushConversationUpdate } from './conversationRealtime';
 
@@ -29,9 +29,6 @@ export const WINDOW_CLOSED_MESSAGE = 'The 24 hour window is closed. Send an appr
 export const CONVERSATION_ROLES: UserRole[] = ['super_admin', 'admin', 'manager', 'sales_rep'];
 const PAGE_SIZE = 25;
 const THREAD_LIMIT = 500;
-/** What a photo or sticker may be when it comes back from Meta (never SVG), and how big. */
-const MEDIA_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
-export const MEDIA_MAX_BYTES = 5 * 1024 * 1024;
 
 export const windowOpen = (lastInboundAt: Date | null, now: number = Date.now()): boolean =>
   !!lastInboundAt && now - lastInboundAt.getTime() < WINDOW_MS;
@@ -175,42 +172,55 @@ export async function getThread(id: number, actor: Actor) {
     // The raw metadata (and the Meta media id in it) stays on the server
     messages: rows.reverse().map(({ metadata, ...row }) => {
       const media = mediaOf(metadata);
-      const emoji = (metadata as { reaction?: { emoji?: string | null } } | null)?.reaction?.emoji;
+      const meta = metadata as {
+        reaction?: { emoji?: string | null }; albumId?: string; quoted?: boolean; location?: MessageLocation; contacts?: MessageContact[];
+      } | null;
+      const emoji = meta?.reaction?.emoji;
       return {
         ...row,
         messageBody: captionOf({ messageBody: row.messageBody, metadata }),
-        media: media ? { kind: media.kind, available: !!media.id } : null,
+        media: media ? { kind: media.kind, mimeType: media.mimeType, available: !!media.id, voice: !!media.voice, filename: media.kind === 'document' ? safeFilename(media.filename, media.mimeType) : null } : null,
+        albumId: meta?.albumId ?? null,
+        quoted: !!meta?.quoted,
+        location: meta?.location ?? null,
+        contacts: meta?.contacts ?? null,
         reaction: emoji ? { emoji } : null,
       };
     }),
   };
 }
 
-/** The photo or sticker of one message of a thread, fetched from Meta now. 410 is the only "gone for good" answer. */
+/** The file of one message of a thread, fetched from Meta now. 410 is the only "gone for good" answer. */
 export async function getMessageMedia(id: number, messageId: number, actor: Actor) {
   const c = await loadVisible(id, actor);
   const row = await prisma.messageLog.findFirst({ where: { AND: [{ id: messageId }, threadWhere(c)] }, select: { metadata: true } });
-  const mediaId = mediaOf(row?.metadata)?.id;
+  const media = mediaOf(row?.metadata);
+  const what = noun(media?.kind);
   // Digits only: the id goes into a Graph API path
-  if (!mediaId || !/^\d+$/.test(mediaId)) throw new AppError('This message has no photo', 404, 'MEDIA_NOT_FOUND');
+  if (!media?.id || !/^\d+$/.test(media.id)) throw new AppError(`This message has no ${what}`, 404, 'MEDIA_NOT_FOUND');
 
-  const unavailable = () => new AppError('Could not load the photo', 502, 'MEDIA_UNAVAILABLE');
-  const file = await whatsappCloudProvider.fetchMedia!(mediaId, { capture: isCapturePhone(c.phone) });
-  if (!file.ok) throw file.gone ? new AppError('This photo is no longer available', 410, 'MEDIA_GONE') : unavailable();
-  if (!MEDIA_TYPES.includes(file.mimeType) || (file.length ?? 0) > MEDIA_MAX_BYTES) {
-    logger.warn('WhatsApp media refused', { mediaId, mimeType: file.mimeType, length: file.length });
+  const unavailable = () => new AppError(`Could not load the ${what}`, 502, 'MEDIA_UNAVAILABLE');
+  // A document of a type we do not know is never served
+  if (media.kind === 'document' && !documentExtension(media.mimeType)) throw unavailable();
+  const file = await whatsappCloudProvider.fetchMedia!(media.id, { capture: isCapturePhone(c.phone) });
+  if (!file.ok) throw file.gone ? new AppError(`This ${what} is no longer available`, 410, 'MEDIA_GONE') : unavailable();
+  const rule = MEDIA_RULES[media.kind];
+  if (!rule.types.includes(file.mimeType) || (file.length ?? 0) > rule.maxBytes) {
+    logger.warn('WhatsApp media refused', { mediaId: media.id, mimeType: file.mimeType, length: file.length });
     await file.body.cancel();
     throw unavailable();
   }
-  return file;
+  return { ...file, kind: media.kind, filename: media.filename, maxBytes: rule.maxBytes };
 }
 
 export interface ReplyInput {
   body?: string;
   templateId?: number;
   variables?: string[];
-  /** A photo; `body` is then its caption. Never together with a template. */
-  image?: OutboundMedia;
+  /** A photo, video or document; `body` is then its caption. Never together with a template. */
+  media?: OutboundMedia;
+  /** Files sent in one go show as one group. */
+  albumId?: string;
 }
 
 export async function replyToConversation(id: number, actor: Actor, input: ReplyInput) {
@@ -243,11 +253,11 @@ export async function replyToConversation(id: number, actor: Actor, input: Reply
   const common = { to: c.phone, customerId: c.customerId ?? undefined, conversationId: c.id, inReplyToId: latestInbound?.id, optOutCheckedByCaller: true };
 
   let result: { messageLogId: number; providerMessageId?: string; sent: boolean };
-  if (input.image) {
-    const photo = await whatsappService.sendImage({ ...common, image: input.image, caption: input.body || undefined });
+  if (input.media) {
+    const file = await whatsappService.sendMedia({ ...common, media: input.media, caption: input.body || undefined, albumId: input.albumId });
     // 422, not 502: a proxy in front may replace the body of a 502, and the person needs the reason
-    if (photo.status === 'failed') throw new AppError(photo.error || 'The photo was not sent', 422, 'PHOTO_NOT_SENT');
-    result = photo;
+    if (file.status === 'failed') throw new AppError(file.error || `The ${noun(input.media.kind)} was not sent`, 422, 'PHOTO_NOT_SENT');
+    result = file;
   } else if (template) {
     result = await whatsappService.sendTemplate({
       ...common,

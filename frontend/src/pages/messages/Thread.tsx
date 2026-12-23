@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, Check, CheckCheck, CornerUpLeft, Clock, MessageCircle, Eye } from 'lucide-react';
+import { AlertCircle, Check, CheckCheck, CornerUpLeft, Clock, MessageCircle, Eye, ImageOff, MapPin, User } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Button, EmptyState, Select, Skeleton, Tag, useToast } from '../../components/ui-v2';
 import { messagesService } from '../../services/messages.service';
 import { apiMessage } from '../orders/importText';
 import { formatStamp } from '../../utils/format';
-import { CHANNEL_LABEL, STATUS_LABEL, initials } from './format';
+import { CHANNEL_LABEL, STATUS_LABEL, initials, messageLabel } from './format';
 import { ReplyBox } from './ReplyBox';
 import { MediaImage } from './MediaImage';
+import { AudioRow, DocumentCard, VideoTile } from './MediaFiles';
 import { useConversationUpdates } from './useConversationUpdates';
 import { renderWhatsAppText } from './whatsappText';
 import { useLoad } from './useLoad';
@@ -33,34 +34,103 @@ interface Props {
   replyDisabledHint?: string;
 }
 
-function Bubble({ m, conversationId, quoted, orderLink }: { m: ThreadMessage; conversationId: number; quoted: ThreadMessage | undefined; orderLink: (orderId: number) => string }) {
+/** The photos and videos of one album that follow each other are one group; every other message is a group of one. */
+function groupAlbums(messages: ThreadMessage[]): ThreadMessage[][] {
+  const tile = (m: ThreadMessage) => m.media?.kind === 'image' || m.media?.kind === 'video';
+  const groups: ThreadMessage[][] = [];
+  for (const m of messages) {
+    const group = groups[groups.length - 1];
+    const prev = group?.[group.length - 1];
+    if (prev && m.albumId && prev.albumId === m.albumId && prev.direction === m.direction && tile(prev) && tile(m)) group.push(m);
+    else groups.push([m]);
+  }
+  return groups;
+}
+
+/** The file of one message, or null when there is none to ask for. */
+function MessageFile({ m, conversationId }: { m: ThreadMessage; conversationId: number }) {
+  const { media } = m;
+  if (!media?.available) return null;
+  const at = { conversationId, messageId: m.id };
+  if (media.kind === 'video') return <VideoTile {...at} caption={m.messageBody} />;
+  if (media.kind === 'audio') return <AudioRow {...at} voice={!!media.voice} />;
+  if (media.kind === 'document') return <DocumentCard {...at} filename={media.filename} mimeType={media.mimeType} />;
+  return <MediaImage {...at} kind={media.kind} outbound={m.direction === 'outbound'} caption={m.messageBody} />;
+}
+
+const TILES = 4;
+
+/** The grid of an album. Past four, the last tile says how many more; a click on it shows them all. */
+function Album({ items, conversationId }: { items: ThreadMessage[]; conversationId: number }) {
+  const [all, setAll] = useState(false);
+  const hidden = all ? 0 : items.length - TILES;
+  return (
+    <div className="album">
+      {(hidden > 0 ? items.slice(0, TILES) : items).map((m, i) => (
+        <div key={m.id} className="tile">
+          {m.media?.available ? <MessageFile m={m} conversationId={conversationId} /> : <div className="media"><span className="mnote"><ImageOff />{messageLabel(m)}</span></div>}
+          {hidden > 0 && i === TILES - 1 && <button type="button" className="more" aria-label={`Show ${hidden} more`} onClick={() => setAll(true)}>+{hidden}</button>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** One bubble: a message, or the items of an album. Time and status are those of the last item. */
+function Bubble({ items, conversationId, byId, orderLink }: { items: ThreadMessage[]; conversationId: number; byId: Map<number, ThreadMessage>; orderLink: (orderId: number) => string }) {
+  const m = items[items.length - 1];
+  const album = items.length > 1;
   const out = m.direction === 'outbound';
   const Icon = STATUS_ICON[m.status];
-  const { media } = m;
-  const label = media?.kind === 'sticker' ? 'Sticker' : 'Photo';
-  const notSent = out && !!media && (m.status === 'failed' || m.status === 'skipped');
-  const picture = media?.available ? <MediaImage conversationId={conversationId} messageId={m.id} kind={media.kind} outbound={out} caption={m.messageBody} /> : null;
+  const { media, location, contacts } = m;
+  // Only a message the customer really quoted shows a quote line
+  const asking = out ? undefined : items.find((x) => x.quoted === true && x.inReplyToId && byId.has(x.inReplyToId));
+  const quoted = asking ? byId.get(asking.inReplyToId!) : undefined;
+  const notSent = out ? items.find((x) => x.media && (x.status === 'failed' || x.status === 'skipped')) : undefined;
+  const error = out ? items.find((x) => x.status === 'failed' && x.errorMessage)?.errorMessage : undefined;
+  const reaction = [...new Set(items.flatMap((x) => (x.reaction ? [x.reaction.emoji] : [])))].join(' ');
+  const orderId = [...items].reverse().find((x) => x.orderId)?.orderId;
+  const file = album ? <Album items={items} conversationId={conversationId} /> : media?.available ? <MessageFile m={m} conversationId={conversationId} /> : null;
+  const picture = album || (!!media?.available && (media.kind === 'image' || media.kind === 'video'));
   // No file and no caption: the bubble still says what it is
-  const text = m.messageBody || (media && !media.available ? label : '');
+  const text = album ? items.map((x) => x.messageBody).filter(Boolean).join('\n') : m.messageBody || (media && !media.available ? messageLabel(m) : '');
+  // A bubble with a file or a card is only as wide as that; a text bubble keeps its width
+  const hug = !!(media || location || contacts?.length);
   return (
-    <div className={out ? 'b out' : 'b in'}>
-      {quoted && <div className="quote"><CornerUpLeft />Replying to: {(quoted.messageBody || (quoted.media?.kind === 'sticker' ? 'Sticker' : quoted.media ? 'Photo' : '')).slice(0, 80)}</div>}
-      <div className={m.reaction ? 'bwrap reacted' : 'bwrap'}>
-        {media?.kind === 'sticker' && picture ? picture : (
+    <div className={`b ${out ? 'out' : 'in'}${hug ? ' hug' : ''}`}>
+      {quoted && <div className="quote"><CornerUpLeft />Replying to: {(quoted.messageBody || messageLabel(quoted)).slice(0, 80)}</div>}
+      <div className={reaction ? 'bwrap reacted' : 'bwrap'}>
+        {media?.kind === 'sticker' && file ? file : (
           <div className={picture ? 'bub pic' : 'bub'}>
-            {picture}
-            {text && <div>{renderWhatsAppText(text)}</div>}
+            {file}
+            {location && (
+              <div className="mcard">
+                <MapPin />
+                <div>
+                  {location.name && <b>{location.name}</b>}
+                  {location.address && <span>{location.address}</span>}
+                  <a href={`https://www.google.com/maps?q=${location.latitude},${location.longitude}`} rel="noreferrer">Open in Google Maps</a>
+                </div>
+              </div>
+            )}
+            {contacts?.map((c, i) => (
+              <div className="mcard" key={i}>
+                <User />
+                <div><b>{c.name}</b>{c.phones.map((p) => <span key={p}>{p}</span>)}</div>
+              </div>
+            ))}
+            {text && <div className="cap">{renderWhatsAppText(text)}</div>}
           </div>
         )}
-        {m.reaction && <span className="react" role="img" aria-label={`Reaction ${m.reaction.emoji}`}>{m.reaction.emoji}</span>}
+        {reaction && <span className="react" role="img" aria-label={`Reaction ${reaction}`}>{reaction}</span>}
       </div>
       <div className="mst-row">
         <span className="mst-time">{formatStamp(m.createdAt)}</span>
         {out && <span className={`mst ${m.status}`}><Icon />{STATUS_LABEL[m.status]}</span>}
-        {m.orderId && <Link className="lnk" to={orderLink(m.orderId)}>Order #{m.orderId}</Link>}
+        {orderId && <Link className="lnk" to={orderLink(orderId)}>Order #{orderId}</Link>}
       </div>
-      {notSent && <div className="failnote"><AlertCircle />The {label.toLowerCase()} was not sent. Attach it again.</div>}
-      {out && m.status === 'failed' && m.errorMessage && <div className="failnote"><AlertCircle />{m.errorMessage}</div>}
+      {notSent && <div className="failnote"><AlertCircle />The {messageLabel(notSent).toLowerCase()} was not sent. Attach it again.</div>}
+      {error && <div className="failnote"><AlertCircle />{error}</div>}
     </div>
   );
 }
@@ -145,7 +215,7 @@ export function Thread({ row, meId, canWrite, canPickPeople, onChanged, orderLin
           <EmptyState icon={<MessageCircle />} title="The messages did not load" action={<Button onClick={() => void thread.reload()}>Try again</Button>} />
         )}
         {messages?.length === 0 && <EmptyState icon={<MessageCircle />} title="No messages in this conversation" />}
-        {messages?.map((m) => <Bubble key={m.id} m={m} conversationId={row.id} quoted={m.inReplyToId ? byId.get(m.inReplyToId) : undefined} orderLink={orderLink} />)}
+        {groupAlbums(messages ?? []).map((items) => <Bubble key={items[0].id} items={items} conversationId={row.id} byId={byId} orderLink={orderLink} />)}
       </div>
 
       {canWrite && row.channel === 'whatsapp' && thread.data && (

@@ -143,6 +143,64 @@ describe('inbound photos and stickers', () => {
   });
 });
 
+describe('albums, quotes and the thread fields', () => {
+  const album = () => deliver({ type: 'unsupported', errors: [{ code: 131051 }], unsupported: { type: 'album', raw_type: 'album' } });
+  const photo = () => deliver({ type: 'image', image: { id: '31', mime_type: 'image/jpeg' } });
+  const video = () => deliver({ type: 'video', video: { id: '32', mime_type: 'video/mp4' } });
+  const albumOf = async (id: string) => ((await rowOf(id)).metadata as any).albumId;
+
+  it('the marker stores no row; the photos and videos after it share its id until something else comes', async () => {
+    const rows = await prismaBase.messageLog.count({ where: { tenantId: tenantA } });
+    const marker = await album();
+    expect(await prismaBase.messageLog.count({ where: { tenantId: tenantA } })).toBe(rows);
+    const first = await photo();
+    const sticker = await deliver({ type: 'sticker', sticker: { id: '33', mime_type: 'image/webp' } });
+    const second = await video();
+    expect(await albumOf(first)).toBe(marker);
+    expect(await albumOf(second)).toBe(marker);
+    expect(await albumOf(sticker)).toBeUndefined();
+    await deliver({ type: 'text', text: { body: 'that was all' } });
+    expect(await albumOf(await photo())).toBeUndefined();
+    const shown = (await thread()).filter((m) => m.albumId === marker);
+    expect(shown.map((m) => m.media.kind)).toEqual(['image', 'video']);
+  });
+
+  it('another unsupported message is stored as before', async () => {
+    const id = await deliver({ type: 'unsupported', unsupported: { type: 'poll' } });
+    expect((await rowOf(id)).messageBody).toBe('[unsupported]');
+  });
+
+  it('quoted only when the customer quoted a message we have', async () => {
+    const sent = await mkMsg({ direction: 'outbound', status: 'sent', messageBody: 'hello', metadata: { to: FROM } });
+    const quoting = await deliver({ type: 'text', text: { body: 'this one' }, context: { id: sent.providerMessageId } });
+    const unknown = await deliver({ type: 'text', text: { body: 'that one' }, context: { id: 'wamid.nobody' } });
+    const plain = await deliver({ type: 'text', text: { body: 'plain' } });
+    const shown = await thread();
+    const of = async (id: string) => { const rowId = (await rowOf(id)).id; return shown.find((m) => m.id === rowId); };
+    expect((await of(quoting)).quoted).toBe(true);
+    expect((await of(unknown)).quoted).toBe(false);
+    expect((await of(plain)).quoted).toBe(false);
+    expect((await of(plain)).inReplyToId).not.toBeNull();
+  });
+
+  it('location, contacts and documents come with their own fields', async () => {
+    const at = await deliver({ type: 'location', location: { latitude: 5.6, longitude: -0.19, name: 'Shop' } });
+    const card = await deliver({ type: 'contacts', contacts: [{ name: { formatted_name: 'Ama' }, phones: [{ phone: '+233000000000' }] }] });
+    const doc = await deliver({ type: 'document', document: { id: '34', mime_type: 'application/pdf', filename: 'receipt.pdf' } });
+    const voice = await deliver({ type: 'audio', audio: { id: '35', mime_type: 'audio/ogg; codecs=opus', voice: true } });
+    expect((await rowOf(at)).messageBody).toBe('[location]');
+    expect((await rowOf(card)).messageBody).toBe('[contacts]');
+    const shown = await thread();
+    const of = async (id: string) => { const rowId = (await rowOf(id)).id; return shown.find((m) => m.id === rowId); };
+    expect(await of(at)).toMatchObject({ messageBody: '', media: null, location: { latitude: 5.6, longitude: -0.19, name: 'Shop' }, contacts: null });
+    expect(await of(card)).toMatchObject({ messageBody: '', location: null, contacts: [{ name: 'Ama', phones: ['+233000000000'] }] });
+    expect(await of(doc)).toMatchObject({ messageBody: '', media: { kind: 'document', available: true, voice: false, filename: 'receipt.pdf' } });
+    expect(await of(voice)).toMatchObject({ media: { kind: 'audio', voice: true } });
+    const list = await request(app).get(`/api/conversations/${convId}`).set(bearer(owner.token)).expect(200);
+    expect(list.body.lastMessagePreview).toBe('Voice message');
+  });
+});
+
 describe('reactions', () => {
   it('marks the message, and has no other effect', async () => {
     const sent = await mkMsg({ direction: 'outbound', status: 'sent', messageBody: 'thank you', metadata: null });
@@ -251,7 +309,7 @@ describe('sending a photo', () => {
     expect(row.status).toBe('failed');
     expect((row.metadata as any).media).toEqual({ kind: 'image', mimeType: 'image/jpeg' });
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect((await thread()).find((m) => m.id === row.id).media).toEqual({ kind: 'image', available: false });
+    expect((await thread()).find((m) => m.id === row.id).media).toEqual({ kind: 'image', mimeType: 'image/jpeg', available: false, voice: false, filename: null });
     const res = await request(app).post(`/api/messages/${row.id}/retry`).set(bearer(owner.token));
     expect(res.status).toBe(409);
     const log = await request(app).get('/api/messages/log').set(bearer(owner.token)).expect(200);
@@ -271,6 +329,119 @@ describe('sending a photo', () => {
     expect(closed.body.code).toBe('WINDOW_CLOSED');
     await attachJpeg(reply(otherRep.token)).expect(404);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('sending a video or a document', () => {
+  beforeEach(async () => {
+    await prismaBase.conversation.update({ where: { id: convId }, data: { lastInboundAt: new Date() } });
+  });
+  const lastRow = () => prismaBase.messageLog.findFirstOrThrow({ where: { conversationId: convId, direction: 'outbound' }, orderBy: { id: 'desc' } });
+  const big = Buffer.alloc(600 * 1024, 1);
+  const attach = (field: string, buffer: Buffer, contentType: string, filename = 'a.bin') => reply().attach(field, buffer, { filename, contentType });
+  const accept = (n: string) => fetchMock.mockResolvedValueOnce(json({ id: `7${n}` })).mockResolvedValueOnce(json({ messages: [{ id: `out-${SUFFIX}-file-${n}` }] }));
+
+  it('sends a video of real size with a caption and an album id', async () => {
+    accept('1');
+    await attach('file', big, 'video/mp4', 'clip.mp4').field('body', 'watch').field('albumId', 'abc-123').expect(201);
+    expect((fetchMock.mock.calls[0][1] as any).body.get('type')).toBe('video/mp4');
+    expect(JSON.parse((fetchMock.mock.calls[1][1] as any).body)).toMatchObject({ type: 'video', video: { id: '71', caption: 'watch' } });
+    const row = await lastRow();
+    expect(row).toMatchObject({ status: 'sent', messageBody: 'watch' });
+    expect(row.metadata).toMatchObject({ albumId: 'abc-123', media: { id: '71', kind: 'video', mimeType: 'video/mp4' } });
+    expect((await thread()).find((m) => m.id === row.id)).toMatchObject({ albumId: 'abc-123', media: { kind: 'video', filename: null } });
+  });
+
+  it('sends a document of real size under its own name', async () => {
+    accept('2');
+    await attach('file', big, 'application/pdf', 'Reçu 1.pdf').expect(201);
+    expect(((fetchMock.mock.calls[0][1] as any).body.get('file') as any).name).toBe('Reçu 1.pdf');
+    expect(JSON.parse((fetchMock.mock.calls[1][1] as any).body).document).toEqual({ id: '72', filename: 'Reçu 1.pdf' });
+    const row = await lastRow();
+    expect(row.messageBody).toBe('[document]');
+    expect((row.metadata as any).media).toEqual({ id: '72', kind: 'document', mimeType: 'application/pdf', filename: 'Reçu 1.pdf' });
+    expect((row.metadata as any).albumId).toBeUndefined();
+  });
+
+  it('a photo in the new field, and a video in the old one, are sent as what they are', async () => {
+    accept('3');
+    await attach('file', jpeg, 'image/jpeg').expect(201);
+    expect(JSON.parse((fetchMock.mock.calls[1][1] as any).body).type).toBe('image');
+    fetchMock.mockReset();
+    accept('4');
+    await attach('image', jpeg, 'video/3gpp').expect(201);
+    expect(JSON.parse((fetchMock.mock.calls[1][1] as any).body).type).toBe('video');
+  });
+
+  it('a refused file says "file"', async () => {
+    fetchMock.mockResolvedValueOnce(json({ id: '75' })).mockRejectedValueOnce(Object.assign(new Error('slow'), { name: 'TimeoutError' }));
+    const res = await attach('file', jpeg, 'application/pdf').expect(422);
+    expect(res.body).toMatchObject({ code: 'PHOTO_NOT_SENT', message: expect.stringContaining('The file may have been sent') });
+  });
+
+  it('refuses a wrong type, a file over its limit, two files, a template and a bad album id, before any call to Meta', async () => {
+    const code = async (r: request.Test, status: number) => (await r.expect(status)).body.code;
+    expect(await code(attach('file', jpeg, 'application/zip'), 400)).toBe('INVALID_FILE_TYPE');
+    expect(await code(attach('image', jpeg, 'application/zip'), 400)).toBe('INVALID_IMAGE_TYPE');
+    const overPhoto = Buffer.alloc(5 * 1024 * 1024 + 1);
+    expect(await code(attach('file', overPhoto, 'image/png'), 413)).toBe('FILE_TOO_LARGE');
+    const over = Buffer.alloc(16 * 1024 * 1024 + 1);
+    expect(await code(attach('file', over, 'video/mp4'), 413)).toBe('FILE_TOO_LARGE');
+    expect(await code(attach('image', over, 'image/jpeg'), 413)).toBe('IMAGE_TOO_LARGE');
+    expect(await code(attach('file', jpeg, 'image/jpeg').attach('image', jpeg, { filename: 'b.jpg', contentType: 'image/jpeg' }), 400)).toBe('UPLOAD_ERROR');
+    expect(await code(attach('file', jpeg, 'application/pdf').field('templateId', '1'), 400)).toBe('PHOTO_WITH_TEMPLATE');
+    await attach('file', jpeg, 'video/mp4').field('albumId', 'x'.repeat(65)).expect(400);
+    await attach('file', jpeg, 'video/mp4').field('albumId', 'a b').expect(400);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('GET a video, audio or document', () => {
+  const URL_OK = 'https://lookaside.fbsbx.com/whatsapp_business/attachments/?mid=2';
+  const get = async (media: Record<string, unknown>) => {
+    const id = (await mkMsg({ messageBody: `[${media.kind}]`, metadata: { media: { id: '600', ...media } } })).id;
+    return request(app).get(`/api/conversations/${convId}/messages/${id}/media`).set(bearer(owner.token));
+  };
+  const answer = (response: Response) => fetchMock.mockReset().mockResolvedValueOnce(json({ url: URL_OK })).mockResolvedValueOnce(response);
+
+  it('streams each with its type; only a document is an attachment', async () => {
+    for (const [kind, type] of [['video', 'video/mp4'], ['audio', 'audio/ogg']]) {
+      answer(file(Buffer.alloc(6 * 1024 * 1024), type));
+      const res = await get({ kind });
+      expect(res.status).toBe(200);
+      expect(res.headers['content-type']).toBe(type);
+      expect(res.headers['content-disposition']).toBeUndefined();
+    }
+    answer(file(Buffer.from('%PDF'), 'application/pdf'));
+    const res = await get({ kind: 'document', mimeType: 'application/pdf', filename: '../up/a"b\r\n\u202E.exe' });
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toBe('application/pdf');
+    expect(res.headers['content-disposition']).toBe('attachment; filename="..upa\\"b.exe.pdf"');
+    answer(file(Buffer.from('x'), 'text/plain'));
+    expect((await get({ kind: 'document', mimeType: 'text/plain' })).headers['content-disposition']).toBe('attachment; filename="Document.txt"');
+  });
+
+  it('never serves a document of a type it does not know, and shows it with no extension', async () => {
+    answer(file(Buffer.from('%PDF'), 'application/pdf'));
+    const res = await get({ kind: 'document', mimeType: 'application/zip', filename: 'a.zip' });
+    expect(res.status).toBe(502);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect((await thread()).at(-1).media.filename).toBe('Document');
+  });
+
+  it('refuses a type of another kind and a file over the limit of its kind, and says "file"', async () => {
+    const over = (type: string, mb: number) => new Response('x', { headers: { 'Content-Type': type, 'Content-Length': String(mb * 1024 * 1024 + 1) } });
+    for (const [kind, response] of [
+      ['video', file(jpeg, 'image/jpeg')], ['audio', file(jpeg, 'video/mp4')], ['document', file(jpeg, 'text/html')],
+      ['video', over('video/mp4', 16)], ['audio', over('audio/mpeg', 16)], ['document', over('application/pdf', 100)],
+    ] as Array<[string, Response]>) {
+      answer(response);
+      const res = await get({ kind, ...(kind === 'document' ? { mimeType: 'application/pdf' } : {}) });
+      expect(res.status).toBe(502);
+      expect(res.body.message).toBe('Could not load the file');
+    }
+    fetchMock.mockReset().mockResolvedValueOnce(json({ error: { code: 100 } }, 400));
+    expect((await get({ kind: 'video' })).body).toMatchObject({ code: 'MEDIA_GONE', message: 'This file is no longer available' });
   });
 });
 

@@ -73,8 +73,12 @@
 .v2 .inbox .bwrap{position:relative;max-width:100%}
 .v2 .inbox .bwrap.reacted{margin-bottom:10px}
 .v2 .inbox .react{position:absolute;bottom:-12px;right:8px;font-size:14px;line-height:1;padding:3px 6px;border-radius:999px;background:var(--card);border:1px solid var(--line)}
-.v2 .inbox .b .bub.pic{padding:4px}
-.v2 .inbox .b .bub.pic .media + div{padding:6px 9px 3px}
+.v2 .inbox .b .bub.pic{padding:4px;width:250px;max-width:100%}
+.v2 .inbox .b .bub.pic .media + .cap,.v2 .inbox .b .bub.pic .album + .cap{padding:6px 9px 3px}
+/* a bubble with a file or a card is as wide as its content, not the whole column */
+.v2 .inbox .b.hug{align-items:flex-start}
+.v2 .inbox .b.in.hug{align-self:flex-start}
+.v2 .inbox .b.out.hug{align-items:flex-end}
 .v2 .inbox .media{width:240px;height:240px;max-width:100%;display:grid;border-radius:var(--r);overflow:hidden;background:var(--hover);color:var(--ink-2)}
 .v2 .inbox .media.sticker{width:120px;height:120px;background:none}
 .v2 .inbox .media button:not(.mini){display:block;width:100%;height:100%;min-height:0}
@@ -84,12 +88,40 @@
 .v2 .inbox .attach{width:38px;height:38px;border-radius:var(--r);border:1px solid var(--line);color:var(--ink-2);display:grid;place-items:center;flex:none}
 .v2 .inbox .attach svg{width:17px;height:17px}
 .v2 .inbox .attach:disabled{opacity:.5;cursor:default}
-.v2 .inbox .attached{display:flex;gap:10px;align-items:center;font-size:13px;color:var(--ink-2)}
+/* new: video tile, album grid, audio row, document, location and contact cards */
+.v2 .inbox .bub.pic > .media{width:100%}
+.v2 .inbox .media.video button.play{display:grid;place-items:center;color:inherit}
+.v2 .inbox .media.video .play svg{width:22px;height:22px;box-sizing:content-box;padding:13px;border-radius:50%;background:var(--card);color:var(--ink);border:1px solid var(--line)}
+.v2 .inbox .album{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+.v2 .inbox .album .tile{position:relative;min-width:0}
+.v2 .inbox .album .media{width:100%;height:auto;aspect-ratio:1}
+.v2 .inbox .album .media > *{min-height:0}
+.v2 .inbox .album .media img{object-fit:cover}
+.v2 .inbox .album .more{position:absolute;inset:0;border-radius:var(--r);background:var(--veil);color:#fff;font-size:22px;font-weight:600}
+.v2 .inbox .mcard{display:flex;gap:10px;align-items:center;min-width:0;max-width:100%;white-space:normal}
+.v2 .inbox .mcard + .mcard{margin-top:8px}
+.v2 .inbox .mcard > svg.lucide{width:20px;height:20px;flex:none}
+.v2 .inbox .mcard > div{display:flex;flex-direction:column;gap:2px;min-width:0}
+.v2 .inbox .mcard a{color:inherit;font-weight:500;text-decoration:underline}
+.v2 .inbox .mcard span{font-size:13px}
+.v2 .inbox .mfile{display:flex;flex-wrap:wrap;gap:8px;align-items:center;max-width:100%;white-space:normal}
+/* a long file name wraps beside the icon (20px and the 8px gap), not under it */
+.v2 .inbox .mfile b{min-width:0;max-width:calc(100% - 28px);font-weight:500;overflow-wrap:anywhere}
+.v2 .inbox .mfile > svg.lucide{width:20px;height:20px;flex:none}
+.v2 .inbox .mfile button{display:inline-flex;gap:6px;align-items:center;flex:none;padding:6px 10px;border:1px solid currentColor;border-radius:var(--r);font-size:13px;font-weight:500;color:inherit}
+.v2 .inbox .mfile button:disabled{opacity:.6;cursor:default}
+.v2 .inbox .mfile button svg.lucide{width:15px;height:15px}
+.v2 .inbox .mfile audio{width:240px;max-width:100%}
+.v2 .inbox .mfile + .cap{margin-top:6px}
+.v2 .inbox .chips{list-style:none;display:flex;flex-wrap:wrap;gap:8px;max-height:140px;overflow:auto}
+.v2 .inbox .attached{display:flex;gap:10px;align-items:center;font-size:13px;color:var(--ink-2);min-width:0;max-width:260px}
+.v2 .inbox .attached i{width:56px;height:56px;flex:none;display:grid;place-items:center;border-radius:var(--r);border:1px solid var(--line)}
 .v2 .inbox .attached img{width:56px;height:56px;object-fit:cover;border-radius:var(--r);border:1px solid var(--line)}
 .v2 .inbox .attached span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.v2 .inbox .attached .ibtn{flex:none}
 /* above the rep chat panel (z-index 111) */
 .v2 .mlight{position:fixed;inset:0;z-index:120;background:var(--veil);display:flex;align-items:center;justify-content:center;padding:52px 20px 20px}
-.v2 .mlight img{max-width:100%;max-height:100%;object-fit:contain}
+.v2 .mlight img,.v2 .mlight video{max-width:100%;max-height:100%;object-fit:contain}
 .v2 .mlight .ibtn{position:absolute;top:12px;right:12px;background:var(--card)}
 
 @media (max-width:1100px){

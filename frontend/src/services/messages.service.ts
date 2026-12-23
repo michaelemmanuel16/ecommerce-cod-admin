@@ -61,17 +61,18 @@ export const messagesService = {
     await apiClient.post(`/api/conversations/${id}/reply`, payload, quiet);
   },
 
-  /** A photo with an optional caption (window open). Not JSON: the browser sets the multipart boundary. */
-  async replyPhoto(id: number, image: File, caption: string): Promise<void> {
+  /** One photo, video or document with an optional caption (window open). Not JSON: the browser sets the multipart boundary. */
+  async replyFile(id: number, file: File, caption: string, albumId?: string): Promise<void> {
     const form = new FormData();
-    form.append('image', image);
+    form.append('file', file);
     if (caption) form.append('body', caption);
-    await apiClient.post(`/api/conversations/${id}/reply`, form, { ...quiet, timeout: 90000, headers: { 'Content-Type': 'multipart/form-data' } });
+    if (albumId) form.append('albumId', albumId);
+    await apiClient.post(`/api/conversations/${id}/reply`, form, { ...quiet, timeout: 300000, headers: { 'Content-Type': 'multipart/form-data' } });
   },
 
-  /** The photo or sticker of one message. The route needs the token, so it cannot be a plain <img src>. */
+  /** The file of one message. The route needs the token, so it cannot be a plain <img src>. Large files get the longer limit. */
   async getMedia(id: number, messageId: number): Promise<Blob> {
-    const { data } = await apiClient.get<Blob>(`/api/conversations/${id}/messages/${messageId}/media`, { responseType: 'blob', skipCache: true, ...quiet });
+    const { data } = await apiClient.get<Blob>(`/api/conversations/${id}/messages/${messageId}/media`, { responseType: 'blob', timeout: 300000, skipCache: true, ...quiet });
     return data;
   },
 

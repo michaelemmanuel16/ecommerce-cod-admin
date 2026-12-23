@@ -9,7 +9,7 @@ import { conversation, message, thread } from '../fixtures/messages';
 import type { ThreadMessage } from '../../pages/messages/types';
 
 const svc = vi.hoisted(() => ({
-  listConversations: vi.fn(), getThread: vi.fn(), reply: vi.fn(), replyPhoto: vi.fn(), getMedia: vi.fn(), update: vi.fn(),
+  listConversations: vi.fn(), getThread: vi.fn(), reply: vi.fn(), replyFile: vi.fn(), getMedia: vi.fn(), update: vi.fn(),
   approvedTemplates: vi.fn(), assignees: vi.fn(),
 }));
 vi.mock('../../services/messages.service', () => ({ messagesService: svc }));
@@ -72,7 +72,7 @@ beforeEach(() => {
   URL.revokeObjectURL = vi.fn();
   svc.listConversations.mockResolvedValue({ items: [conversation()], nextCursor: null });
   svc.getMedia.mockResolvedValue(new Blob(['x']));
-  svc.replyPhoto.mockResolvedValue(undefined);
+  svc.replyFile.mockResolvedValue(undefined);
   svc.assignees.mockResolvedValue([]);
   svc.approvedTemplates.mockResolvedValue([]);
   show([photoMessage()]);
@@ -132,7 +132,7 @@ describe('a photo or sticker in the thread', () => {
   });
 
   it('shows the reaction chip, and "Photo" on the quote line of a reply to it', async () => {
-    show([photoMessage({ reaction: { emoji: '🙏' } }), message({ id: 2, messageBody: 'Thank you', inReplyToId: 1 })]);
+    show([photoMessage({ reaction: { emoji: '🙏' } }), message({ id: 2, direction: 'inbound', messageBody: 'Thank you', inReplyToId: 1, quoted: true })]);
     await openFirst();
     expect(await screen.findByRole('img', { name: 'Reaction 🙏' })).toHaveTextContent('🙏');
     expect(screen.getByText(/Replying to: Photo/)).toBeInTheDocument();
@@ -141,39 +141,87 @@ describe('a photo or sticker in the thread', () => {
 
 describe('sending a photo', () => {
   const pick = async (user: ReturnType<typeof userEvent.setup>, file: File) => {
-    await screen.findByRole('button', { name: 'Attach a photo' });
-    await user.upload(screen.getByTestId('photo-input'), file);
+    await screen.findByRole('button', { name: 'Attach files' });
+    await user.upload(screen.getByTestId('file-input'), file);
   };
 
   it('can be removed again, and is sent with no caption', async () => {
     const user = await openFirst();
     const file = jpeg();
     await pick(user, file);
-    await user.click(screen.getByRole('button', { name: 'Remove photo' }));
+    await user.click(screen.getByRole('button', { name: 'Remove receipt.jpg' }));
     expect(screen.getByRole('button', { name: 'Send reply' })).toBeDisabled();
     await pick(user, file);
     await user.click(screen.getByRole('button', { name: 'Send reply' }));
-    await waitFor(() => expect(svc.replyPhoto).toHaveBeenCalledWith(1, file, ''));
+    await waitFor(() => expect(svc.replyFile).toHaveBeenCalledWith(1, file, '', undefined));
     expect(await screen.findByText('Reply sent')).toBeInTheDocument();
     expect(screen.queryByRole('img', { name: 'Photo to send' })).not.toBeInTheDocument();
     expect(svc.reply).not.toHaveBeenCalled();
   });
 
-  it('refuses a file that is too large or of another type', async () => {
+  const file = (name: string, type: string, size = 3) => new File([new Uint8Array(size)], name, { type });
+  const MB = 1024 * 1024;
+
+  it.each([
+    [file('big.jpg', 'image/jpeg', 5 * MB + 1), 'big.jpg is too large. The limit is 5 MB.'],
+    [file('big.mp4', 'video/mp4', 16 * MB + 1), 'big.mp4 is too large. The limit is 16 MB.'],
+    [file('big.pdf', 'application/pdf', 16 * MB + 1), 'big.pdf is too large. The limit is 16 MB.'],
+    [file('a.gif', 'image/gif'), /^a\.gif cannot be sent\./],
+  ])('refuses a file that cannot be sent (case %#) and says why', async (bad, text) => {
     const user = userEvent.setup({ applyAccept: false });
     await openFirst();
-    await pick(user, jpeg(5 * 1024 * 1024 + 1));
-    expect(await screen.findByText('This photo is too large. The limit is 5 MB.')).toBeInTheDocument();
-    await pick(user, new File(['x'], 'a.gif', { type: 'image/gif' }));
-    expect(await screen.findByText('Choose a JPEG or PNG photo.')).toBeInTheDocument();
-    expect(screen.queryByRole('img', { name: 'Photo to send' })).not.toBeInTheDocument();
+    await pick(user, bad);
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Files to send' })).not.toBeInTheDocument();
+  });
+
+  const many = async (user: ReturnType<typeof userEvent.setup>, files: File[]) => {
+    await screen.findByRole('button', { name: 'Attach files' });
+    await user.upload(screen.getByTestId('file-input'), files);
+  };
+  const photo = file('a.jpg', 'image/jpeg');
+  const video = file('b.mp4', 'video/mp4');
+  const doc = file('c.pdf', 'application/pdf');
+
+  it('keeps the first 10 files and names the rest', async () => {
+    const user = await openFirst();
+    await many(user, Array.from({ length: 11 }, (_, i) => file(`p${i}.jpg`, 'image/jpeg')));
+    expect(await screen.findByText('You can send 10 files at a time. Not added: p10.jpg.')).toBeInTheDocument();
+    expect(within(screen.getByRole('list', { name: 'Files to send' })).getAllByRole('listitem')).toHaveLength(10);
+  });
+
+  it('sends one request per file in order, with the caption on the first and one albumId on photos and videos only', async () => {
+    const user = await openFirst();
+    await many(user, [photo, doc, video]);
+    await user.type(screen.getByLabelText('Reply'), 'Your order');
+    await user.click(screen.getByRole('button', { name: 'Send reply' }));
+    expect(await screen.findByText('Reply sent')).toBeInTheDocument();
+    const album = svc.replyFile.mock.calls[0][3];
+    expect(album).toMatch(/^[A-Za-z0-9-]{1,64}$/);
+    expect(svc.replyFile.mock.calls).toEqual([[1, photo, 'Your order', album], [1, doc, '', undefined], [1, video, '', album]]);
+    expect(screen.queryByRole('list', { name: 'Files to send' })).not.toBeInTheDocument();
+  });
+
+  it('stops at the first failure, keeps the files not sent and reads the thread again', async () => {
+    svc.replyFile.mockResolvedValueOnce(undefined).mockRejectedValueOnce(refused(413, 'FILE_TOO_LARGE', 'WhatsApp refused this video'));
+    const user = await openFirst();
+    await many(user, [photo, video, doc]);
+    await user.type(screen.getByLabelText('Reply'), 'Your order');
+    const reads = svc.getThread.mock.calls.length;
+    await user.click(screen.getByRole('button', { name: 'Send reply' }));
+    expect(await screen.findByText('WhatsApp refused this video')).toBeInTheDocument();
+    expect(svc.replyFile).toHaveBeenCalledTimes(2);
+    const left = within(screen.getByRole('list', { name: 'Files to send' })).getAllByRole('listitem');
+    expect(left.map((li) => li.textContent)).toEqual(['b.mp4', 'c.pdf']);
+    expect(screen.getByLabelText('Reply')).toHaveValue('');
+    await waitFor(() => expect(svc.getThread.mock.calls.length).toBeGreaterThan(reads));
   });
 
   it.each([
     ['PHOTO_NOT_SENT', refused(422, 'PHOTO_NOT_SENT', 'The number is not on WhatsApp'), 'The number is not on WhatsApp'],
     ['a browser timeout', { code: 'ECONNABORTED' }, 'Check the conversation before you send the photo again.'],
   ])('%s reads the thread again and says why', async (_name, error, text) => {
-    svc.replyPhoto.mockRejectedValue(error);
+    svc.replyFile.mockRejectedValue(error);
     const user = await openFirst();
     await pick(user, jpeg());
     const reads = svc.getThread.mock.calls.length;
@@ -186,13 +234,109 @@ describe('sending a photo', () => {
     show([photoMessage()], { windowOpen: false });
     await openFirst();
     expect(await screen.findByText('The 24 hour window is closed. Send an approved template.')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Attach a photo' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Attach files' })).not.toBeInTheDocument();
   });
 
   it('has no attach control when the box has its own send (a chat started from an order)', () => {
     render(<ToastProvider><ReplyBox conversationId={0} windowOpen onSent={vi.fn()} send={vi.fn()} /></ToastProvider>);
     expect(screen.getByLabelText('Reply')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Attach a photo' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Attach files' })).not.toBeInTheDocument();
+  });
+});
+
+describe('the other kinds in the thread', () => {
+  const item = (id: number, over: Partial<ThreadMessage> = {}) => photoMessage({ id, ...over });
+  const file = (kind: 'video' | 'audio' | 'document', extra: object = {}, over: Partial<ThreadMessage> = {}) => item(1, { media: { kind, available: true, ...extra }, ...over });
+
+  it('a video is loaded on click only, then plays in the large view', async () => {
+    show([file('video', {}, { messageBody: 'See this' })]);
+    const user = await openFirst();
+    expect(await screen.findByText('See this')).toBeInTheDocument();
+    expect(svc.getMedia).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Play the video' }));
+    expect(within(await screen.findByRole('dialog')).getByLabelText('See this', { selector: 'video' })).toHaveAttribute('src', 'blob:photo');
+  });
+
+  it.each([
+    [410, 'This video is no longer available', false],
+    [502, 'Could not load the video', true],
+  ])('a video that answers %i says so', async (status, text, retry) => {
+    svc.getMedia.mockRejectedValue(refused(status));
+    show([file('video')]);
+    const user = await openFirst();
+    await user.click(await screen.findByRole('button', { name: 'Play the video' }));
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(!!screen.queryByRole('button', { name: 'Try again' })).toBe(retry);
+  });
+
+  it.each([[true, 'Voice message'], [false, 'Audio']])('audio with voice %s says "%s" and loads on click', async (voice, label) => {
+    show([file('audio', { voice })]);
+    const user = await openFirst();
+    expect(await screen.findByText(label)).toBeInTheDocument();
+    expect(svc.getMedia).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: `Play the ${label.toLowerCase()}` }));
+    expect(await screen.findByLabelText(label, { selector: 'audio' })).toHaveAttribute('src', 'blob:photo');
+  });
+
+  it.each([['invoice.pdf', 'invoice.pdf'], [undefined, 'Document.pdf'], ['invoice.pdf.exe', 'invoice.pdf.exe.pdf'], ['a/b\u202egpj.pdf', 'abgpj.pdf']])('a document named %s is saved as "%s"', async (filename, saved) => {
+    const names: string[] = [];
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { names.push(this.download); });
+    show([file('document', { filename, mimeType: 'application/pdf' })]);
+    const user = await openFirst();
+    await user.click(await screen.findByRole('button', { name: 'Download' }));
+    await waitFor(() => expect(names).toEqual([saved]));
+    click.mockRestore();
+  });
+
+  it('shows a location with a map link, and a contact with its numbers', async () => {
+    show([
+      message({ id: 1, direction: 'inbound', messageBody: '', location: { latitude: 5.6, longitude: -0.2, name: 'Home', address: 'Osu, Accra' } }),
+      message({ id: 2, direction: 'inbound', messageBody: '', contacts: [{ name: 'Kofi', phones: ['+233200000000'] }] }),
+    ]);
+    await openFirst();
+    expect(await screen.findByRole('link', { name: 'Open in Google Maps' })).toHaveAttribute('href', 'https://www.google.com/maps?q=5.6,-0.2');
+    expect(screen.getByText('Osu, Accra')).toBeInTheDocument();
+    expect(screen.getByText('Kofi')).toBeInTheDocument();
+    expect(screen.getByText('+233200000000')).toBeInTheDocument();
+  });
+
+  const bubbles = () => document.querySelectorAll('.msgs .b');
+
+  it('puts an album in one bubble with its caption and reaction, and shows four tiles until "+N" is clicked', async () => {
+    show([1, 2, 3, 4, 5, 6].map((id) => item(id, { albumId: 'a', messageBody: id === 1 ? 'All six' : '', reaction: id === 2 ? { emoji: '🙏' } : null })));
+    const user = await openFirst();
+    expect(await screen.findAllByRole('button', { name: 'Open the photo' })).toHaveLength(4);
+    expect(bubbles()).toHaveLength(1);
+    expect(screen.getByText('All six')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Reaction 🙏' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Show 2 more' }));
+    expect(await screen.findAllByRole('button', { name: 'Open the photo' })).toHaveLength(6);
+  });
+
+  it.each([
+    ['another direction', [item(1, { albumId: 'a' }), item(2, { albumId: 'a', direction: 'outbound' })], 2],
+    ['a message between', [item(1, { albumId: 'a' }), message({ id: 2 }), item(3, { albumId: 'a' })], 3],
+    ['no albumId', [item(1), item(2)], 2],
+    ['one item', [item(1, { albumId: 'a' })], 1],
+  ])('does not group with %s', async (_name, messages, count) => {
+    show(messages);
+    await openFirst();
+    expect(bubbles()).toHaveLength(count);
+    expect(document.querySelector('.album')).toBeNull();
+  });
+
+  it('shows the quote line only for a real quote, never on our own message', async () => {
+    show([
+      file('audio', { voice: true }),
+      message({ id: 2, direction: 'inbound', messageBody: 'No quote', inReplyToId: 1 }),
+      message({ id: 3, messageBody: 'Ours', inReplyToId: 1, quoted: true }),
+    ]);
+    await openFirst();
+    expect(await screen.findByText('No quote')).toBeInTheDocument();
+    expect(screen.queryByText(/Replying to/)).not.toBeInTheDocument();
+    show([file('audio', { voice: true }), message({ id: 2, direction: 'inbound', messageBody: 'This one', inReplyToId: 1, quoted: true })]);
+    act(() => live.emit('conversation:updated', { conversationId: 1 }));
+    expect(await screen.findByText(/Replying to: Voice message/)).toBeInTheDocument();
   });
 });
 

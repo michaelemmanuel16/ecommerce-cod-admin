@@ -1,20 +1,70 @@
 import { useEffect, useRef, useState } from 'react';
-import { Paperclip, Send, X } from 'lucide-react';
+import { FileText, Film, Paperclip, Send, X } from 'lucide-react';
 import { Button, Select, useToast } from '../../components/ui-v2';
 import { messagesService } from '../../services/messages.service';
 import { apiMessage } from '../orders/importText';
 import type { ReplyTemplate } from './types';
 
 const PHOTO_TYPES = ['image/jpeg', 'image/png'];
+const VIDEO_TYPE = 'video/mp4';
+// By extension: a browser may give a file no type at all
+const DOCUMENT_TYPES: Record<string, string> = {
+  pdf: 'application/pdf',
+  doc: 'application/msword',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xls: 'application/vnd.ms-excel',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  ppt: 'application/vnd.ms-powerpoint',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  txt: 'text/plain',
+};
+const ACCEPT = [...PHOTO_TYPES, VIDEO_TYPE, ...Object.values(DOCUMENT_TYPES), ...Object.keys(DOCUMENT_TYPES).map((e) => `.${e}`)].join(',');
 const PHOTO_MAX_BYTES = 5 * 1024 * 1024;
+const FILE_MAX_BYTES = 16 * 1024 * 1024;
+const FILES_MAX = 10;
 const CAPTION_MAX = 1024;
-const CHECK_BEFORE_RESEND = 'Check the conversation before you send the photo again.';
+
+type FileKind = 'photo' | 'video' | 'file';
+
+const kindOf = (file: File): FileKind | null => {
+  if (PHOTO_TYPES.includes(file.type)) return 'photo';
+  if (file.type === VIDEO_TYPE) return 'video';
+  const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
+  return Object.values(DOCUMENT_TYPES).includes(file.type) || (!file.type && ext in DOCUMENT_TYPES) ? 'file' : null;
+};
+
+/** Why a file cannot be sent, or '' when it can. */
+const refusal = (file: File): string => {
+  const kind = kindOf(file);
+  if (!kind) return `${file.name} cannot be sent. Choose JPEG or PNG photos, MP4 videos, or PDF, Word, Excel, PowerPoint or text files.`;
+  if (file.size <= (kind === 'photo' ? PHOTO_MAX_BYTES : FILE_MAX_BYTES)) return '';
+  return `${file.name} is too large. The limit is ${kind === 'photo' ? 5 : 16} MB.`;
+};
+
+/** One chosen file, before it is sent. */
+function Chip({ file, disabled, onRemove }: { file: File; disabled: boolean; onRemove: () => void }) {
+  const kind = kindOf(file);
+  const [preview, setPreview] = useState('');
+  useEffect(() => {
+    if (kind !== 'photo') return;
+    const url = URL.createObjectURL(file);
+    setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file, kind]);
+  return (
+    <li className="attached">
+      {kind === 'photo' ? <img src={preview} alt="Photo to send" /> : <i>{kind === 'video' ? <Film /> : <FileText />}</i>}
+      <span>{file.name}</span>
+      <Button size="icon-sm" aria-label={`Remove ${file.name}`} disabled={disabled} onClick={onRemove}><X /></Button>
+    </li>
+  );
+}
 
 interface Props {
   conversationId: number;
   windowOpen: boolean;
   onSent: () => void;
-  /** A photo send that did not succeed may have left a row, or even arrived: the thread is read again. */
+  /** A file send that did not succeed may have left a row, or even arrived: the thread is read again. */
   onUnsure?: () => void;
   /** Sends the message. Left out: a reply to `conversationId`. The rep app passes one that starts a thread from an order. */
   /** Set: the box is shown disabled with this hint (the rep app, WhatsApp not connected). */
@@ -33,40 +83,51 @@ export function ReplyBox({ conversationId, windowOpen, onSent, onUnsure, send: s
   const [templateId, setTemplateId] = useState('');
   const [values, setValues] = useState<string[]>([]);
   const [sending, setSending] = useState(false);
-  const [photo, setPhoto] = useState<File | null>(null);
-  const [preview, setPreview] = useState('');
+  const [files, setFiles] = useState<File[]>([]);
   const picker = useRef<HTMLInputElement>(null);
+  // The conversation on screen: a send that ends after the person moved on must not fill the next one's box
+  const shown = useRef(conversationId);
+  shown.current = conversationId;
 
-  useEffect(() => { setText(''); setTemplateId(''); setValues([]); setPhoto(null); }, [conversationId]);
+  useEffect(() => { setText(''); setTemplateId(''); setValues([]); setFiles([]); }, [conversationId]);
 
-  useEffect(() => {
-    if (!photo) return;
-    const url = URL.createObjectURL(photo);
-    setPreview(url);
-    return () => URL.revokeObjectURL(url);
-  }, [photo]);
-
-  const attach = (file: File | undefined) => {
-    if (!file) return;
-    if (!PHOTO_TYPES.includes(file.type)) say('Choose a JPEG or PNG photo.');
-    else if (file.size > PHOTO_MAX_BYTES) say('This photo is too large. The limit is 5 MB.');
-    else setPhoto(file);
+  const attach = (picked: File[]) => {
+    const good = picked.filter((f) => !refusal(f));
+    const room = FILES_MAX - files.length;
+    const problems = picked.map(refusal).filter(Boolean);
+    if (good.length > room) problems.push(`You can send ${FILES_MAX} files at a time. Not added: ${good.slice(room).map((f) => f.name).join(', ')}.`);
+    if (problems.length) say(problems.join(' '));
+    setFiles([...files, ...good.slice(0, room)]);
   };
 
-  const sendPhoto = async (file: File) => {
+  /** One request for each file, in order. The first failure stops; the files not sent stay in the box. */
+  const sendFiles = async () => {
     setSending(true);
+    const to = conversationId;
+    const queue = files;
+    const album = queue.filter((f) => kindOf(f) !== 'file').length > 1 ? crypto.randomUUID() : undefined;
+    let done = 0;
     try {
-      await messagesService.replyPhoto(conversationId, file, text.trim());
+      for (const file of queue) {
+        await messagesService.replyFile(to, file, done === 0 ? text.trim() : '', kindOf(file) === 'file' ? undefined : album);
+        done += 1;
+        if (shown.current !== to) continue;
+        // The caption went with the first file
+        if (done === 1) setText('');
+        setFiles(queue.slice(done));
+      }
       say('Reply sent');
-      setText('');
-      setPhoto(null);
-      onSent();
+      // The rep opened another conversation during the send: do not mark that one as answered
+      if (shown.current === to) onSent();
     } catch (err) {
       const e = err as { code?: string; response?: { status?: number; data?: { code?: string } } };
-      // No answer in time (browser, server or proxy): the photo may still go out
+      const noun = kindOf(queue[done]) ?? 'file';
+      // No answer in time (browser, server or proxy): the file may still go out
       const unsure = e.code === 'ECONNABORTED' || e.code === 'ETIMEDOUT' || e.response?.status === 408 || e.response?.status === 504;
-      say(unsure ? CHECK_BEFORE_RESEND : await apiMessage(err, 'The photo was not sent'));
-      if (unsure || e.response?.data?.code === 'PHOTO_NOT_SENT') onUnsure?.();
+      say(unsure ? `Check the conversation before you send the ${noun} again.` : await apiMessage(err, `The ${noun} was not sent`));
+      if (shown.current !== to) return;
+      if (done > 0) onSent();
+      else if (unsure || e.response?.data?.code === 'PHOTO_NOT_SENT') onUnsure?.();
     } finally {
       setSending(false);
     }
@@ -118,30 +179,29 @@ export function ReplyBox({ conversationId, windowOpen, onSent, onUnsure, send: s
   if (windowOpen) {
     // A custom send starts a chat from an order: it takes text or a template only
     const canAttach = !sendFn;
-    const tooLong = !!photo && text.trim().length > CAPTION_MAX;
-    const ready = (!!photo || text.trim().length > 0) && !tooLong && !sending;
+    const attached = files.length > 0;
+    const tooLong = attached && text.trim().length > CAPTION_MAX;
+    const ready = (attached || text.trim().length > 0) && !tooLong && !sending;
     return (
-      <form className="compose" onSubmit={(e) => { e.preventDefault(); if (ready) void (photo ? sendPhoto(photo) : send()); }}>
-        {photo && (
-          <div className="attached">
-            <img src={preview} alt="Photo to send" />
-            <span>{photo.name}</span>
-            <Button size="icon-sm" aria-label="Remove photo" disabled={sending} onClick={() => setPhoto(null)}><X /></Button>
-          </div>
+      <form className="compose" onSubmit={(e) => { e.preventDefault(); if (ready) void (attached ? sendFiles() : send()); }}>
+        {attached && (
+          <ul className="chips" aria-label="Files to send">
+            {files.map((f, i) => <Chip key={`${f.name}-${f.size}-${f.lastModified}-${i}`} file={f} disabled={sending} onRemove={() => setFiles(files.filter((x) => x !== f))} />)}
+          </ul>
         )}
-        {tooLong && <p className="winclosed" role="status">A photo caption can have {CAPTION_MAX} characters at most.</p>}
+        {tooLong && <p className="winclosed" role="status">A caption can have {CAPTION_MAX} characters at most.</p>}
         <div className="row">
           {canAttach && (
             <>
               <input
-                ref={picker} type="file" accept={PHOTO_TYPES.join(',')} data-testid="photo-input" hidden
+                ref={picker} type="file" multiple accept={ACCEPT} data-testid="file-input" hidden
                 // Emptied after each pick, so the same file can be picked again after it was removed
-                onChange={(e) => { attach(e.target.files?.[0]); e.target.value = ''; }}
+                onChange={(e) => { attach(Array.from(e.target.files ?? [])); e.target.value = ''; }}
               />
-              <button type="button" className="attach" aria-label="Attach a photo" disabled={sending} onClick={() => picker.current?.click()}><Paperclip /></button>
+              <button type="button" className="attach" aria-label="Attach files" disabled={sending} onClick={() => picker.current?.click()}><Paperclip /></button>
             </>
           )}
-          <textarea className="msgin" aria-label="Reply" rows={2} maxLength={photo ? CAPTION_MAX : 4096} placeholder={photo ? 'Add a caption' : 'Write a reply'} value={text} onChange={(e) => setText(e.target.value)} />
+          <textarea className="msgin" aria-label="Reply" rows={2} maxLength={attached ? CAPTION_MAX : 4096} placeholder={attached ? 'Add a caption' : 'Write a reply'} value={text} onChange={(e) => setText(e.target.value)} />
           <button type="submit" className="send" aria-label="Send reply" disabled={!ready}><Send /></button>
         </div>
       </form>
