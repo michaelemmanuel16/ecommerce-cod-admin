@@ -7,7 +7,8 @@ import { apiMessage } from '../orders/importText';
 import { formatStamp } from '../../utils/format';
 import { CHANNEL_LABEL, STATUS_LABEL, initials, messageLabel } from './format';
 import { ReplyBox } from './ReplyBox';
-import { MediaImage } from './MediaImage';
+import { FirstFrame, MediaImage } from './MediaImage';
+import { loadMedia, peekMedia, retainMedia } from './mediaCache';
 import { AudioRow, DocumentCard, VideoTile } from './MediaFiles';
 import { useConversationUpdates } from './useConversationUpdates';
 import { renderWhatsAppText } from './whatsappText';
@@ -58,6 +59,19 @@ function MessageFile({ m, conversationId }: { m: ThreadMessage; conversationId: 
   return <MediaImage {...at} kind={media.kind} outbound={m.direction === 'outbound'} caption={m.messageBody} />;
 }
 
+/** A small picture of a quoted photo, sticker or video. Nothing while it loads or when it cannot. */
+function QuoteThumb({ conversationId, messageId, video }: { conversationId: number; messageId: number; video: boolean }) {
+  const [url, setUrl] = useState(() => peekMedia(conversationId, messageId) ?? '');
+  useEffect(() => {
+    let live = true;
+    const release = retainMedia(conversationId, messageId);
+    loadMedia(conversationId, messageId).then((u) => { if (live) setUrl(u); }, () => {});
+    return () => { live = false; release(); };
+  }, [conversationId, messageId]);
+  if (!url) return null;
+  return video ? <FirstFrame url={url} /> : <img src={url} alt="" />;
+}
+
 const TILES = 4;
 
 /** The grid of an album. Past four, the last tile says how many more; a click on it shows them all. */
@@ -86,6 +100,7 @@ function Bubble({ items, conversationId, byId, orderLink }: { items: ThreadMessa
   // Only a message the customer really quoted shows a quote line
   const asking = out ? undefined : items.find((x) => x.quoted === true && x.inReplyToId && byId.has(x.inReplyToId));
   const quoted = asking ? byId.get(asking.inReplyToId!) : undefined;
+  const thumb = quoted?.media?.available && ['image', 'sticker', 'video'].includes(quoted.media.kind) ? quoted : undefined;
   const notSent = out ? items.find((x) => x.media && (x.status === 'failed' || x.status === 'skipped')) : undefined;
   const error = out ? items.find((x) => x.status === 'failed' && x.errorMessage)?.errorMessage : undefined;
   const reaction = [...new Set(items.flatMap((x) => (x.reaction ? [x.reaction.emoji] : [])))].join(' ');
@@ -98,7 +113,13 @@ function Bubble({ items, conversationId, byId, orderLink }: { items: ThreadMessa
   const hug = !!(media || location || contacts?.length);
   return (
     <div className={`b ${out ? 'out' : 'in'}${hug ? ' hug' : ''}`}>
-      {quoted && <div className="quote"><CornerUpLeft />Replying to: {(quoted.messageBody || messageLabel(quoted)).slice(0, 80)}</div>}
+      {quoted && (
+        <div className="quote">
+          <CornerUpLeft />
+          {thumb && <QuoteThumb key={thumb.id} conversationId={conversationId} messageId={thumb.id} video={thumb.media!.kind === 'video'} />}
+          Replying to: {(quoted.messageBody || messageLabel(quoted)).slice(0, 80)}
+        </div>
+      )}
       <div className={reaction ? 'bwrap reacted' : 'bwrap'}>
         {media?.kind === 'sticker' && file ? file : (
           <div className={picture ? 'bub pic' : 'bub'}>

@@ -1,37 +1,34 @@
 import { useEffect, useRef, useState } from 'react';
 import { Download, FileText, ImageOff, Mic, Play } from 'lucide-react';
-import { Button } from '../../components/ui-v2';
-import { messagesService } from '../../services/messages.service';
-import { Viewer } from './MediaImage';
+import { Button, Skeleton } from '../../components/ui-v2';
+import { FirstFrame, Viewer } from './MediaImage';
+import { failedState, loadMedia, retainMedia, useFileOnScreen, type FileState } from './mediaCache';
 
 interface Props {
   conversationId: number;
   messageId: number;
 }
 
-type State = { kind: 'idle' | 'loading' | 'gone' | 'failed' } | { kind: 'ready'; url: string };
-
-/** A video, audio or document: asked for only when the person clicks, then kept while its bubble is there. */
+/** An audio or document: asked for only when the person clicks. */
 function useFileOnClick({ conversationId, messageId }: Props) {
-  const [state, setState] = useState<State>({ kind: 'idle' });
-  const url = useRef('');
+  const [state, setState] = useState<FileState>({ kind: 'idle' });
   const live = useRef(true);
   useEffect(() => {
     live.current = true;
-    return () => { live.current = false; if (url.current) URL.revokeObjectURL(url.current); };
+    return () => { live.current = false; };
   }, []);
+  useEffect(() => retainMedia(conversationId, messageId), [conversationId, messageId]);
 
   /** Resolves to the file's object URL, or '' when it did not load. */
   const load = async (): Promise<string> => {
     setState({ kind: 'loading' });
     try {
-      const blob = await messagesService.getMedia(conversationId, messageId);
+      const url = await loadMedia(conversationId, messageId);
       if (!live.current) return '';
-      url.current = URL.createObjectURL(blob);
-      setState({ kind: 'ready', url: url.current });
-      return url.current;
+      setState({ kind: 'ready', url });
+      return url;
     } catch (err) {
-      if (live.current) setState({ kind: (err as { response?: { status?: number } })?.response?.status === 410 ? 'gone' : 'failed' });
+      if (live.current) setState(failedState(err));
       return '';
     }
   };
@@ -39,21 +36,22 @@ function useFileOnClick({ conversationId, messageId }: Props) {
   return { state, load };
 }
 
-export function VideoTile({ caption, ...at }: Props & { caption: string }) {
-  const { state, load } = useFileOnClick(at);
+/** A video is loaded like a photo, so its first frame is the tile and a click plays at once. */
+export function VideoTile({ caption, conversationId, messageId }: Props & { caption: string }) {
+  const { box, state, retry } = useFileOnScreen(conversationId, messageId);
   const [open, setOpen] = useState(false);
-  const play = async () => {
-    if (state.kind === 'ready' || await load()) setOpen(true);
-  };
   return (
-    <div className="media video">
-      {(state.kind === 'idle' || state.kind === 'ready') && (
-        <button type="button" className="play" aria-label="Play the video" onClick={() => void play()}><Play /></button>
+    <div ref={box} className="media video">
+      {state.kind === 'loading' && <Skeleton height="100%" />}
+      {state.kind === 'ready' && (
+        <button type="button" className="play" aria-label="Play the video" onClick={() => setOpen(true)}>
+          <FirstFrame url={state.url} />
+          <Play />
+        </button>
       )}
-      {state.kind === 'loading' && <span className="mnote" role="status">Loading…</span>}
       {state.kind === 'gone' && <span className="mnote"><ImageOff />This video is no longer available</span>}
       {state.kind === 'failed' && (
-        <span className="mnote"><ImageOff />Could not load the video<Button size="mini" onClick={() => void play()}>Try again</Button></span>
+        <span className="mnote"><ImageOff />Could not load the video<Button size="mini" onClick={retry}>Try again</Button></span>
       )}
       {open && state.kind === 'ready' && <Viewer video url={state.url} alt={caption || 'Video'} onClose={() => setOpen(false)} />}
     </div>
