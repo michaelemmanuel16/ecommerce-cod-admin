@@ -84,9 +84,26 @@ function save(url: string, filename: string) {
   a.click();
 }
 
-export function DocumentCard({ filename, ...at }: Props & { filename?: string }) {
+const DOC_EXT: Record<string, string> = {
+  'application/pdf': 'pdf', 'text/plain': 'txt', 'application/msword': 'doc', 'application/vnd.ms-excel': 'xls', 'application/vnd.ms-powerpoint': 'ppt',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx',
+};
+
+/** The customer chose the file name: remove hidden and path characters, and make the ending match the real type. */
+function safeFileName(filename: string | undefined, mimeType = ''): string {
+  // eslint-disable-next-line no-control-regex
+  const clean = (filename ?? '').replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069/\\]/g, '').trim().slice(0, 120);
+  const ext = DOC_EXT[mimeType.split(';')[0].trim().toLowerCase()];
+  if (!ext) return 'Document';
+  if (!clean) return `Document.${ext}`;
+  return clean.toLowerCase().endsWith(`.${ext}`) ? clean : `${clean}.${ext}`;
+}
+
+export function DocumentCard({ filename, mimeType, ...at }: Props & { filename?: string; mimeType?: string }) {
   const { state, load } = useFileOnClick(at);
-  const name = filename || 'Document';
+  const name = safeFileName(filename, mimeType);
   const download = async () => {
     const url = state.kind === 'ready' ? state.url : await load();
     if (url) save(url, name);

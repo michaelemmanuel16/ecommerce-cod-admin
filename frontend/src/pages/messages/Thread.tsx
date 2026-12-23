@@ -54,7 +54,7 @@ function MessageFile({ m, conversationId }: { m: ThreadMessage; conversationId: 
   const at = { conversationId, messageId: m.id };
   if (media.kind === 'video') return <VideoTile {...at} caption={m.messageBody} />;
   if (media.kind === 'audio') return <AudioRow {...at} voice={!!media.voice} />;
-  if (media.kind === 'document') return <DocumentCard {...at} filename={media.filename} />;
+  if (media.kind === 'document') return <DocumentCard {...at} filename={media.filename} mimeType={media.mimeType} />;
   return <MediaImage {...at} kind={media.kind} outbound={m.direction === 'outbound'} caption={m.messageBody} />;
 }
 

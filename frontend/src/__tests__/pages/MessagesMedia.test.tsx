@@ -278,10 +278,10 @@ describe('the other kinds in the thread', () => {
     expect(await screen.findByLabelText(label, { selector: 'audio' })).toHaveAttribute('src', 'blob:photo');
   });
 
-  it.each([['invoice.pdf', 'invoice.pdf'], [undefined, 'Document']])('a document named %s is saved as "%s"', async (filename, saved) => {
+  it.each([['invoice.pdf', 'invoice.pdf'], [undefined, 'Document.pdf'], ['invoice.pdf.exe', 'invoice.pdf.exe.pdf'], ['a/b\u202egpj.pdf', 'abgpj.pdf']])('a document named %s is saved as "%s"', async (filename, saved) => {
     const names: string[] = [];
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { names.push(this.download); });
-    show([file('document', { filename })]);
+    show([file('document', { filename, mimeType: 'application/pdf' })]);
     const user = await openFirst();
     await user.click(await screen.findByRole('button', { name: 'Download' }));
     await waitFor(() => expect(names).toEqual([saved]));
