@@ -93,7 +93,6 @@ const DOC_EXT: Record<string, string> = {
 
 /** The customer chose the file name: remove hidden and path characters, and make the ending match the real type. */
 function safeFileName(filename: string | undefined, mimeType = ''): string {
-  // eslint-disable-next-line no-control-regex
   const clean = (filename ?? '').replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069/\\]/g, '').trim().slice(0, 120);
   const ext = DOC_EXT[mimeType.split(';')[0].trim().toLowerCase()];
   if (!ext) return 'Document';
