@@ -19,7 +19,7 @@ describe('a file reply', () => {
     expect((sent.data as FormData).get('file')).toBeInstanceOf(File);
     expect((sent.data as FormData).get('body')).toBe('Your receipt');
     expect((sent.data as FormData).get('albumId')).toBe('abc-1');
-    expect(sent.timeout).toBe(90000);
+    expect(sent.timeout).toBe(300000);
   });
 
   it('leaves out an empty caption and a missing albumId', async () => {

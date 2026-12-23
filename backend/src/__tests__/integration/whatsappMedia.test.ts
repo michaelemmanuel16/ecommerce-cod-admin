@@ -309,7 +309,7 @@ describe('sending a photo', () => {
     expect(row.status).toBe('failed');
     expect((row.metadata as any).media).toEqual({ kind: 'image', mimeType: 'image/jpeg' });
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect((await thread()).find((m) => m.id === row.id).media).toEqual({ kind: 'image', available: false, voice: false, filename: null });
+    expect((await thread()).find((m) => m.id === row.id).media).toEqual({ kind: 'image', mimeType: 'image/jpeg', available: false, voice: false, filename: null });
     const res = await request(app).post(`/api/messages/${row.id}/retry`).set(bearer(owner.token));
     expect(res.status).toBe(409);
     const log = await request(app).get('/api/messages/log').set(bearer(owner.token)).expect(200);

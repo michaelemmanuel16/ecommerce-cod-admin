@@ -179,7 +179,7 @@ export async function getThread(id: number, actor: Actor) {
       return {
         ...row,
         messageBody: captionOf({ messageBody: row.messageBody, metadata }),
-        media: media ? { kind: media.kind, available: !!media.id, voice: !!media.voice, filename: media.kind === 'document' ? safeFilename(media.filename, media.mimeType) : null } : null,
+        media: media ? { kind: media.kind, mimeType: media.mimeType, available: !!media.id, voice: !!media.voice, filename: media.kind === 'document' ? safeFilename(media.filename, media.mimeType) : null } : null,
         albumId: meta?.albumId ?? null,
         quoted: !!meta?.quoted,
         location: meta?.location ?? null,

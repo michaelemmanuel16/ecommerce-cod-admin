@@ -71,6 +71,8 @@ describe('safeFilename', () => {
   it('forces the extension of the type', () => {
     expect(pdf('invoice.pdf.exe')).toBe('invoice.pdf.exe.pdf');
     expect(safeFilename('sheet', 'application/vnd.ms-excel')).toBe('sheet.xls');
+    // A photo sent "as a document"
+    expect(safeFilename('IMG_1.jpg', 'image/jpeg')).toBe('IMG_1.jpg');
     expect(safeFilename('notes.TXT', 'text/plain; charset=utf-8')).toBe('notes.TXT');
   });
 

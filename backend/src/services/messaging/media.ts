@@ -34,6 +34,9 @@ const VIDEO_TYPES = ['video/mp4', 'video/3gpp'];
 const DOCUMENT_EXTENSIONS: Record<string, string> = {
   'application/pdf': 'pdf',
   'text/plain': 'txt',
+  // A customer can send a photo "as a document": it is saved as a file, never shown in the page
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
   'application/msword': 'doc',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
   'application/vnd.ms-excel': 'xls',
@@ -77,7 +80,7 @@ export const MEDIA_RULES: Record<MediaKind, { types: string[]; maxBytes: number 
 export const SEND_RULES: Record<SendKind, { types: string[]; maxBytes: number }> = {
   image: { types: ['image/jpeg', 'image/png'], maxBytes: 5 * MB },
   video: { types: VIDEO_TYPES, maxBytes: 16 * MB },
-  document: { types: DOCUMENT_TYPES, maxBytes: 16 * MB },
+  document: { types: DOCUMENT_TYPES.filter((type) => !type.startsWith('image/')), maxBytes: 16 * MB },
 };
 
 export const sendKindOf = (mimeType: string): SendKind | null =>

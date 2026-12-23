@@ -67,12 +67,12 @@ export const messagesService = {
     form.append('file', file);
     if (caption) form.append('body', caption);
     if (albumId) form.append('albumId', albumId);
-    await apiClient.post(`/api/conversations/${id}/reply`, form, { ...quiet, timeout: 90000, headers: { 'Content-Type': 'multipart/form-data' } });
+    await apiClient.post(`/api/conversations/${id}/reply`, form, { ...quiet, timeout: 300000, headers: { 'Content-Type': 'multipart/form-data' } });
   },
 
   /** The file of one message. The route needs the token, so it cannot be a plain <img src>. Large files get the longer limit. */
   async getMedia(id: number, messageId: number): Promise<Blob> {
-    const { data } = await apiClient.get<Blob>(`/api/conversations/${id}/messages/${messageId}/media`, { responseType: 'blob', timeout: 90000, skipCache: true, ...quiet });
+    const { data } = await apiClient.get<Blob>(`/api/conversations/${id}/messages/${messageId}/media`, { responseType: 'blob', timeout: 300000, skipCache: true, ...quiet });
     return data;
   },
 
