@@ -2372,6 +2372,9 @@ model UserSession {
   userId      Int      @map("user_id")
   user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   tokenHash   String   @map("token_hash")
+  // The token the last rotation replaced, and when: a short grace window for a lost refresh response.
+  prevTokenHash String?   @map("prev_token_hash")
+  rotatedAt     DateTime? @map("rotated_at")
   deviceLabel String?  @map("device_label")
   ip          String?
   lastSeenAt  DateTime @default(now()) @map("last_seen_at")
@@ -2380,6 +2383,7 @@ model UserSession {
   @@unique([tokenHash])
   @@index([tenantId])
   @@index([userId])
+  @@index([prevTokenHash])
   @@map("user_sessions")
 }
 

@@ -16,7 +16,7 @@ import { seedTenantDefaults } from '../services/tenantDefaultsService';
 import logger from '../utils/logger';
 import { auditService } from '../services/auditService';
 import { accountService } from '../services/accountService';
-import { sessionService, hashToken, requestMeta } from '../services/sessionService';
+import { sessionService, hashToken, requestMeta, REFRESH_GRACE_MS } from '../services/sessionService';
 import { handler } from './helpers';
 import { slugify } from '../utils/slugify';
 import { purgeTenantRows } from '../services/platformService';
@@ -76,14 +76,30 @@ export const refresh = async (req: AuthRequest, res: Response, next: NextFunctio
     const tokenHash = hashToken(refreshToken);
     const meta = requestMeta(req);
 
-    // 1. The normal path: the token belongs to a session. Rotate it inside that session.
-    const session = await withoutTenant('auth-refresh', () => prisma.userSession.findUnique({ where: { tokenHash } }));
-    if (session) {
-      const owner = await withoutTenant('auth-refresh', () => prisma.user.findUnique({ where: { id: session.userId } }));
+    const sessionOwner = async (userId: number) => {
+      const owner = await withoutTenant('auth-refresh', () => prisma.user.findUnique({ where: { id: userId } }));
       if (!owner || owner.isActive === false || owner.id !== decoded.id) {
         throw new AppError('Invalid refresh token', 401);
       }
+      return owner;
+    };
+
+    // 1. The normal path: the token belongs to a session. Rotate it inside that session.
+    const session = await withoutTenant('auth-refresh', () => prisma.userSession.findUnique({ where: { tokenHash } }));
+    if (session) {
+      const owner = await sessionOwner(session.userId);
       const rotated = await runInTenant(session.tenantId, () => sessionService.rotate(session, owner, meta));
+      res.json(rotated);
+      return;
+    }
+
+    // The token was just replaced and the browser may not have the new one (reload or lost response).
+    const previous = await withoutTenant('auth-refresh', () => prisma.userSession.findFirst({
+      where: { prevTokenHash: tokenHash, rotatedAt: { gte: new Date(Date.now() - REFRESH_GRACE_MS) } },
+    }));
+    if (previous) {
+      const owner = await sessionOwner(previous.userId);
+      const rotated = await runInTenant(previous.tenantId, () => sessionService.rotateFromPrevious(previous, owner, meta));
       res.json(rotated);
       return;
     }

@@ -11,7 +11,7 @@ import request from 'supertest';
 import app from '../../server';
 import { prismaBase } from '../../utils/prisma';
 import { generateRefreshToken, verifyAccessToken } from '../../utils/jwt';
-import { hashToken } from '../../services/sessionService';
+import { hashToken, REFRESH_GRACE_MS } from '../../services/sessionService';
 import { createTwoTenants, TwoTenants } from './helpers/twoTenants';
 import { bearer } from './helpers/superAdminToken';
 
@@ -37,6 +37,9 @@ async function mkUser(role: any = 'sales_rep', extra: Record<string, unknown> = 
 const login = (email: string, ua = CHROME_MAC) =>
   request(app).post('/api/auth/login').set('User-Agent', ua).send({ email, password: PASSWORD });
 const refresh = (refreshToken: string) => request(app).post('/api/auth/refresh').send({ refreshToken });
+/** Moves the user's last rotation past the grace window. */
+const ageRotation = (userId: number) =>
+  prismaBase.userSession.updateMany({ where: { userId }, data: { rotatedAt: new Date(Date.now() - REFRESH_GRACE_MS - 1000) } });
 
 beforeAll(async () => {
   pair = await createTwoTenants('sessapi');
@@ -113,7 +116,7 @@ describe('login and list', () => {
 });
 
 describe('refresh rotation', () => {
-  it('returns a new refresh token in the same session; the old one fails; the new one works', async () => {
+  it('returns a new refresh token in the same session; the old one fails after the grace window; the new one works', async () => {
     const u = await mkUser();
     const l = await login(u.email);
     const old = l.body.tokens.refreshToken;
@@ -126,13 +129,65 @@ describe('refresh rotation', () => {
     expect(await prismaBase.userSession.count({ where: { userId: u.id } })).toBe(1); // same session
     expect(verifyAccessToken(r1.body.accessToken).sid).toBe(verifyAccessToken(l.body.tokens.accessToken).sid);
 
-    const replay = await refresh(old);
-    expect(replay.status).toBe(401);
+    const row = await prismaBase.userSession.findFirstOrThrow({ where: { userId: u.id } });
+    expect(row.tokenHash).toBe(hashToken(r1.body.refreshToken));
+    expect(row.prevTokenHash).toBe(hashToken(old));
+    expect(Date.now() - row.rotatedAt!.getTime()).toBeLessThan(REFRESH_GRACE_MS);
 
     const r2 = await refresh(r1.body.refreshToken);
     expect(r2.status).toBe(200);
     // the new access token works on a real route
     expect((await request(app).get('/api/auth/me').set(bearer(r2.body.accessToken))).status).toBe(200);
+  });
+
+  it('the previous token inside the grace window gets a new pair that works, without sliding the window', async () => {
+    const u = await mkUser();
+    const l = await login(u.email);
+    const old = l.body.tokens.refreshToken;
+    const lost = await refresh(old);
+    const rotatedAt = (await prismaBase.userSession.findFirstOrThrow({ where: { userId: u.id } })).rotatedAt;
+
+    const retry = await refresh(old);
+    expect(retry.status).toBe(200);
+    expect(retry.body.refreshToken).not.toBe(lost.body.refreshToken);
+    expect(verifyAccessToken(retry.body.accessToken).sid).toBe(verifyAccessToken(l.body.tokens.accessToken).sid);
+    const row = await prismaBase.userSession.findFirstOrThrow({ where: { userId: u.id } });
+    expect(row.tokenHash).toBe(hashToken(retry.body.refreshToken));
+    expect(row.prevTokenHash).toBe(hashToken(old));
+    expect(row.rotatedAt).toEqual(rotatedAt);
+
+    expect((await refresh(old)).status).toBe(200); // a second lost answer
+    const again = await refresh(old);
+    expect((await refresh(again.body.refreshToken)).status).toBe(200);
+    expect((await refresh(old)).status).toBe(401); // two rotations back
+    expect(await prismaBase.userSession.count({ where: { userId: u.id } })).toBe(1);
+  });
+
+  it('the previous token after the grace window is a 401', async () => {
+    const u = await mkUser();
+    const l = await login(u.email);
+    const r1 = await refresh(l.body.tokens.refreshToken);
+    await ageRotation(u.id);
+    expect((await refresh(l.body.tokens.refreshToken)).status).toBe(401);
+    expect((await refresh(r1.body.refreshToken)).status).toBe(200);
+  });
+
+  it('the previous token dies with a revoked session', async () => {
+    const u = await mkUser();
+    const l = await login(u.email);
+    const r1 = await refresh(l.body.tokens.refreshToken);
+    const sid = verifyAccessToken(r1.body.accessToken).sid;
+    expect((await request(app).delete(`/api/auth/sessions/${sid}`).set(bearer(r1.body.accessToken))).status).toBe(200);
+    expect((await refresh(l.body.tokens.refreshToken)).status).toBe(401);
+  });
+
+  it('the grace path refuses a token that is not the session owner\'s', async () => {
+    const u = await mkUser();
+    const other = await mkUser();
+    await login(u.email);
+    const foreign = generateRefreshToken({ id: other.id, email: other.email, role: other.role, tenantId: pair.a.id });
+    await prismaBase.userSession.updateMany({ where: { userId: u.id }, data: { prevTokenHash: hashToken(foreign), rotatedAt: new Date() } });
+    expect((await refresh(foreign)).status).toBe(401);
   });
 
   it('rotating one session leaves the other session untouched', async () => {
@@ -143,11 +198,12 @@ describe('refresh rotation', () => {
     expect((await refresh(b.body.tokens.refreshToken)).status).toBe(200);
   });
 
-  it('two calls with the same token at once: one wins, one gets 401', async () => {
+  it('two calls with the same token at once: at least one wins, never a second session', async () => {
     const u = await mkUser();
     const l = await login(u.email);
     const results = await Promise.all([refresh(l.body.tokens.refreshToken), refresh(l.body.tokens.refreshToken)]);
-    expect(results.map((r) => r.status).sort()).toEqual([200, 401]);
+    // 401 when both found the session by its token; 200 when the second came after the rotation (grace window)
+    expect([[200, 200], [200, 401]]).toContainEqual(results.map((r) => r.status).sort());
     expect(await prismaBase.userSession.count({ where: { userId: u.id } })).toBe(1);
   });
 
