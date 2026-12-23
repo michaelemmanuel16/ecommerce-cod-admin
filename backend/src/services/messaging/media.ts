@@ -114,12 +114,3 @@ export function previewText(row: { messageBody: string; metadata: unknown }): st
   if (media?.voice) return 'Voice message';
   return media?.filename || LABELS[media?.kind ?? 'image'];
 }
-
-/**
- * Temporary (remove once the real Meta payloads are read): the one test number whose raw inbound messages and
- * media answers are logged. A full international number in WHATSAPP_CAPTURE_PHONE; empty = off.
- */
-export function isCapturePhone(phone: string): boolean {
-  const wanted = (process.env.WHATSAPP_CAPTURE_PHONE || '').replace(/\D/g, '');
-  return !!wanted && phone.replace(/\D/g, '') === wanted;
-}
