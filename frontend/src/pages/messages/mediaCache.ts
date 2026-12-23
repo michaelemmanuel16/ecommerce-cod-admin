@@ -9,6 +9,7 @@ const kept = new Map<string, { url: string; size: number }>(); // oldest first
 const asked = new Map<string, Promise<string>>();
 const shown = new Map<string, number>(); // how many mounted components use each file
 let total = 0;
+let session = 0; // goes up at each sign-out, so a late answer is not kept for the next person
 
 const keyOf = (conversationId: number, messageId: number) => `${conversationId}:${messageId}`;
 
@@ -41,7 +42,12 @@ export function loadMedia(conversationId: number, messageId: number): Promise<st
   if (have) return Promise.resolve(have.url);
   let request = asked.get(key);
   if (!request) {
-    request = messagesService.getMedia(conversationId, messageId).then((blob) => keep(key, blob)).finally(() => asked.delete(key));
+    const from = session;
+    const mine: Promise<string> = messagesService.getMedia(conversationId, messageId).then((blob) => {
+      if (from !== session) throw new Error('signed out');
+      return keep(key, blob);
+    }).finally(() => { if (asked.get(key) === mine) asked.delete(key); });
+    request = mine;
     asked.set(key, request);
   }
   return request;
@@ -58,8 +64,9 @@ export function retainMedia(conversationId: number, messageId: number): () => vo
   };
 }
 
-/** For tests: the cache lives as long as the module. */
+/** At sign-in and sign-out: the next person must not get the last person's files. */
 export function clearMediaCache(): void {
+  session += 1;
   kept.forEach((file) => URL.revokeObjectURL(file.url));
   kept.clear();
   asked.clear();
@@ -94,7 +101,10 @@ export function useFileOnScreen(conversationId: number, messageId: number) {
   }, []);
 
   useEffect(() => {
-    if (!visible || peekMedia(conversationId, messageId)) return;
+    if (!visible) return;
+    // Another asker (a quote, a send) may have put it in the cache after this box was made
+    const have = peekMedia(conversationId, messageId);
+    if (have) { setState({ kind: 'ready', url: have }); return; }
     let live = true;
     setState({ kind: 'loading' });
     loadMedia(conversationId, messageId).then(

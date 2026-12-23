@@ -10,6 +10,7 @@ import { useCustomerRepsStore } from './customerRepsStore';
 import { useOrdersStore } from './ordersStore';
 import { useInboxStore } from './inboxStore';
 import { clearBlockCache } from '../pages/financial/profit/useBlock';
+import { clearMediaCache } from '../pages/messages/mediaCache';
 import toast from 'react-hot-toast';
 
 interface AuthState {
@@ -47,6 +48,7 @@ export const useAuthStore = create<AuthState>()(
         try {
           const { user, tokens, permissions } = await call();
           clearBlockCache(); // a new person signing in must not see the last person's cached Finance answers
+          clearMediaCache();
           set({
             user,
             accessToken: tokens.accessToken,
@@ -91,6 +93,7 @@ export const useAuthStore = create<AuthState>()(
         try {
           const { user, tokens } = await authService.registerTenant(data);
           clearBlockCache();
+          clearMediaCache();
           set({
             user,
             accessToken: tokens.accessToken,
@@ -133,6 +136,7 @@ export const useAuthStore = create<AuthState>()(
         disconnectSocket();
         useInboxStore.getState().stop(); // the next person to sign in must not see this count
         clearBlockCache(); // nor the cached Finance answers
+        clearMediaCache();
         if (showToast) {
           toast.success('Logged out successfully');
         }
