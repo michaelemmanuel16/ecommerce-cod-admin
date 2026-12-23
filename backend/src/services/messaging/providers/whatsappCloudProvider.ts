@@ -7,6 +7,7 @@ import { refreshTokenIfNeeded } from '../../whatsappTokenRefreshService';
 import {
   CallbackRequest, MediaFetch, MessagingProvider, OutboundMedia, ParsedInbound, ParsedStatus, ProviderSendInput, ProviderSendResult,
 } from '../types';
+import { MessageContact, MessageLocation, noun, safeFilename } from '../media';
 import { DAY_MS } from '../../kpi/dates';
 
 // WhatsApp Business Cloud API configuration
@@ -111,7 +112,7 @@ export function whatsappFailureReason(errors: any[] | undefined): string {
   return String(err.title || err.message || 'WhatsApp could not deliver this message').substring(0, 200);
 }
 
-/** Time limits of the calls for a photo. The browser waits 90 s for the whole send. */
+/** Time limits of the calls for a file. The browser waits 90 s for the whole send. */
 const UPLOAD_TIMEOUT_MS = 30_000;
 const SEND_TIMEOUT_MS = 15_000;
 const MEDIA_TIMEOUT_MS = 15_000;
@@ -165,13 +166,15 @@ async function sendConfig(): Promise<WhatsAppConfig> {
   return config;
 }
 
-/** Upload the photo to Meta, then send it by its id. */
-async function sendImage(config: WhatsAppConfig, to: string, media: OutboundMedia, caption?: string): Promise<ProviderSendResult> {
+/** Upload the file to Meta, then send it by its id. */
+async function sendMedia(config: WhatsAppConfig, to: string, media: OutboundMedia, caption?: string): Promise<ProviderSendResult> {
   const auth = { 'Authorization': `Bearer ${config.accessToken}` };
   let mediaId: string | undefined;
+  const kind = media.kind ?? 'image';
+  const what = noun(kind);
   const refused = async (response: Response): Promise<ProviderSendResult> => {
     const { reason, body } = await metaError(response);
-    logger.warn('WhatsApp refused a photo', { httpStatus: response.status, uploaded: !!mediaId, body });
+    logger.warn(`WhatsApp refused a ${what}`, { httpStatus: response.status, uploaded: !!mediaId, body });
     return { accepted: false, error: reason, mediaId };
   };
   try {
@@ -189,7 +192,10 @@ async function sendImage(config: WhatsAppConfig, to: string, media: OutboundMedi
     const response = await fetch(`${WHATSAPP_API_URL}/${config.phoneNumberId}/messages`, {
       method: 'POST',
       headers: { ...auth, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ messaging_product: 'whatsapp', to, type: 'image', image: { id: mediaId, ...(caption ? { caption } : {}) } }),
+      body: JSON.stringify({
+        messaging_product: 'whatsapp', to, type: kind,
+        [kind]: { id: mediaId, ...(caption ? { caption } : {}), ...(kind === 'document' ? { filename: media.filename } : {}) },
+      }),
       signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
     });
     if (!response.ok) return await refused(response);
@@ -202,8 +208,8 @@ async function sendImage(config: WhatsAppConfig, to: string, media: OutboundMedi
       mediaId,
       // After the upload the message may have reached Meta: do not tell the person it surely did not
       error: mediaId
-        ? 'WhatsApp did not answer in time. The photo may have been sent, so check with the customer before you send it again'
-        : 'WhatsApp took too long to take the photo. It was not sent',
+        ? `WhatsApp did not answer in time. The ${what} may have been sent, so check with the customer before you send it again`
+        : `WhatsApp took too long to take the ${what}. It was not sent`,
     };
   }
 }
@@ -276,6 +282,26 @@ const STATUS_MAP: Record<string, MessageStatus> = {
   failed: MessageStatus.failed,
 };
 
+const MEDIA_KINDS = ['image', 'sticker', 'video', 'audio', 'document'] as const;
+
+function locationOf(l: any): MessageLocation | undefined {
+  if (typeof l?.latitude !== 'number' || typeof l?.longitude !== 'number') return undefined;
+  return {
+    latitude: l.latitude,
+    longitude: l.longitude,
+    ...(l.name ? { name: String(l.name) } : {}),
+    ...(l.address ? { address: String(l.address) } : {}),
+  };
+}
+
+function contactsOf(list: any): MessageContact[] | undefined {
+  const out = (Array.isArray(list) ? list : []).map((c: any) => ({
+    name: String(c?.name?.formatted_name ?? ''),
+    phones: (c?.phones || []).map((p: any) => String(p?.phone || p?.wa_id || '')).filter(Boolean),
+  }));
+  return out.length ? out : undefined;
+}
+
 /** Statuses in one `change.value` of a Meta webhook. */
 export function parseStatusesFromValue(value: any): ParsedStatus[] {
   const out: ParsedStatus[] = [];
@@ -323,7 +349,7 @@ export const whatsappCloudProvider: MessagingProvider = {
     if (!config.accessToken || !config.phoneNumberId || !config.isEnabled) {
       return { accepted: false, error: 'provider_disabled' };
     }
-    if (input.media) return sendImage(config, input.to, input.media, input.body);
+    if (input.media) return sendMedia(config, input.to, input.media, input.body);
 
     let payload: object;
     if (input.template) {
@@ -387,16 +413,25 @@ export const whatsappCloudProvider: MessagingProvider = {
         }
         let media: ParsedInbound['media'];
         let caption: string | undefined;
-        if (m.type === 'image' || m.type === 'sticker') {
-          const file = m[m.type];
-          // GUESS: the field names `caption` (image) and `animated` (sticker) are not confirmed by Meta's pages
-          if (m.type === 'image') caption = String(file?.caption ?? '').trim() || undefined;
+        const kind = MEDIA_KINDS.find((k) => k === m.type);
+        if (kind) {
+          const file = m[kind];
+          if (kind === 'image' || kind === 'video' || kind === 'document') caption = String(file?.caption ?? '').trim() || undefined;
           if (file?.id) {
-            media = { id: String(file.id), kind: m.type, mimeType: String(file.mime_type ?? ''), ...(m.type === 'sticker' ? { animated: !!file.animated } : {}) };
+            media = {
+              id: String(file.id),
+              kind,
+              mimeType: String(file.mime_type ?? ''),
+              ...(kind === 'sticker' ? { animated: !!file.animated } : {}),
+              ...(kind === 'audio' ? { voice: !!file.voice } : {}),
+              ...(kind === 'document' ? { filename: safeFilename(file.filename, file.mime_type) } : {}),
+            };
           } else {
             logger.warn('WhatsApp media message with no media id', { type: m.type, keys: Object.keys(file ?? {}) });
           }
         }
+        const location = m.type === 'location' ? locationOf(m.location) : undefined;
+        const contacts = m.type === 'contacts' ? contactsOf(m.contacts) : undefined;
         const reaction = m.type === 'reaction'
           ? { messageId: String(m.reaction?.message_id ?? ''), emoji: m.reaction?.emoji || null }
           : undefined;
@@ -409,6 +444,9 @@ export const whatsappCloudProvider: MessagingProvider = {
           contextMessageId: m.context?.id ?? null,
           ...(media ? { media } : {}),
           ...(caption ? { caption } : {}),
+          ...(location ? { location } : {}),
+          ...(contacts ? { contacts } : {}),
+          ...(m.type === 'unsupported' && m.unsupported?.type === 'album' ? { albumMarker: true } : {}),
           ...(reaction ? { reaction } : {}),
           occurredAt: m.timestamp ? new Date(parseInt(m.timestamp, 10) * 1000) : new Date(),
           raw: m,

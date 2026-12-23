@@ -6,7 +6,7 @@ import { formatPhoneNumber } from '../whatsappService';
 import { messageSender, SendMessageResult } from './messageSender';
 import { isOptedOut } from './optOutService';
 import { normalizePhoneForStorage } from '../../utils/phone';
-import { mediaOf } from './media';
+import { mediaOf, noun } from './media';
 
 interface Actor {
   id: number;
@@ -40,9 +40,10 @@ async function loadForActor(id: number, actor: Actor) {
   return log;
 }
 
-/** The photo file is not kept, so it cannot be sent again; its `messageBody` alone must never go out. */
+/** The file is not kept, so it cannot be sent again; its `messageBody` alone must never go out. */
 function refuseMedia(log: { metadata: unknown }): void {
-  if (mediaOf(log.metadata)) throw new AppError('A photo cannot be sent again. Attach it again in the conversation.', 409, 'MESSAGE_HAS_MEDIA');
+  const media = mediaOf(log.metadata);
+  if (media) throw new AppError(`A ${noun(media.kind)} cannot be sent again. Attach it again in the conversation.`, 409, 'MESSAGE_HAS_MEDIA');
 }
 
 function recipientOf(log: { metadata: unknown; customer: { phoneNumber: string } | null }): string | null {

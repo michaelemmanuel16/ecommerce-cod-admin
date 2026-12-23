@@ -9,6 +9,7 @@ import { whatsappCloudProvider } from './providers';
 import { notifyCustomerReply } from './replyNotify';
 import { setOptOut } from './optOutService';
 import { isCapturePhone, previewText } from './media';
+import { clearAlbum, getAlbum, setAlbum } from './albumMark';
 import { pushConversationUpdate } from './conversationRealtime';
 import { DAY_MS } from '../kpi/dates';
 
@@ -120,6 +121,11 @@ export async function processInboundMessage(tenantId: string, msg: ParsedInbound
     logger.info('WhatsApp capture (temporary): inbound message', { message: JSON.stringify(msg.raw) });
   }
   if (msg.reaction) return processReaction(tenantId, msg);
+  // No row for the marker: it only says that the next photos and videos belong together
+  if (msg.albumMarker) {
+    if (msg.providerMessageId) await setAlbum(tenantId, msg.from, msg.providerMessageId);
+    return;
+  }
 
   if (msg.providerMessageId) {
     const existing = await prisma.messageLog.findFirst({ where: { providerMessageId: msg.providerMessageId } });
@@ -157,7 +163,18 @@ export async function processInboundMessage(tenantId: string, msg: ParsedInbound
   const conversation = await findOrCreateConversation(tenantId, phone, customerRecord?.id ?? contextMessage?.customerId ?? null, msg.occurredAt);
 
   const messageBody = trimmed || msg.caption || msg.buttonPayload || `[${msg.type || 'message'}]`;
-  const media = msg.media ? { media: { ...msg.media } } : {};
+  let albumId: string | null = null;
+  if (msg.type === 'image' || msg.type === 'video') {
+    albumId = await getAlbum(tenantId, fromPhone);
+    if (albumId) await setAlbum(tenantId, fromPhone, albumId);
+  } else if (!['sticker', 'audio', 'document'].includes(msg.type)) {
+    await clearAlbum(tenantId, fromPhone);
+  }
+  const content = {
+    ...(msg.media ? { media: { ...msg.media } } : {}),
+    ...(msg.location ? { location: { ...msg.location } } : {}),
+    ...(msg.contacts ? { contacts: msg.contacts.map((c) => ({ ...c })) } : {}),
+  };
 
   // Store first: create the MessageLog row before any order change. providerMessageId is unique.
   let createdLog: { id: number };
@@ -181,7 +198,10 @@ export async function processInboundMessage(tenantId: string, msg: ParsedInbound
           context: raw.context ?? null,
           answeredMessageLogId: contextMessage?.id ?? null,
           matchedKeyword: responseKind,
-          ...media,
+          ...content,
+          ...(albumId ? { albumId } : {}),
+          // The customer really quoted a message (inReplyToId is also set without a quote)
+          ...(contextMessage ? { quoted: true } : {}),
         },
       },
     });
@@ -241,7 +261,7 @@ export async function processInboundMessage(tenantId: string, msg: ParsedInbound
         conversationId: updated.id,
         recipientId: await replyRecipient(tenantId, updated),
         title: `New reply from ${customerRecord ? `${customerRecord.firstName} ${customerRecord.lastName}`.trim() : phone}`,
-        preview: msg.media ? previewText({ messageBody, metadata: media }) : trimmed || msg.caption || `[${msg.type || 'message'}]`,
+        preview: Object.keys(content).length ? previewText({ messageBody, metadata: content }) : trimmed || msg.caption || `[${msg.type || 'message'}]`,
       });
     } catch (err: any) {
       logger.error('Could not notify about a customer reply', { conversationId: updated.id, error: err.message });

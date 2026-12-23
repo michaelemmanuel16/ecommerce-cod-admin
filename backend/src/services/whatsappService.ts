@@ -215,9 +215,10 @@ interface SendTextOptions {
   optOutCheckedByCaller?: boolean;
 }
 
-type SendImageOptions = Pick<SendTextOptions, 'to' | 'customerId' | 'conversationId' | 'inReplyToId' | 'optOutCheckedByCaller'> & {
-  image: OutboundMedia;
+type SendMediaOptions = Pick<SendTextOptions, 'to' | 'customerId' | 'conversationId' | 'inReplyToId' | 'optOutCheckedByCaller'> & {
+  media: OutboundMedia;
   caption?: string;
+  albumId?: string;
 };
 
 /**
@@ -336,17 +337,18 @@ class WhatsAppService {
   }
 
   /**
-   * Send a photo with an optional caption. A failure comes back in the result, with Meta's reason, and does not throw.
+   * Send a photo, video or document with an optional caption. A failure comes back in the result, with Meta's reason, and does not throw.
    */
-  async sendImage(options: SendImageOptions): Promise<SendMessageResult> {
-    const { to, image, caption, customerId, conversationId, inReplyToId, optOutCheckedByCaller } = options;
+  async sendMedia(options: SendMediaOptions): Promise<SendMessageResult> {
+    const { to, media, caption, albumId, customerId, conversationId, inReplyToId, optOutCheckedByCaller } = options;
     return messageSender.send({
       tenantId: getTenantId(),
       channel: MessageChannel.whatsapp,
       to: formatPhoneNumber(to),
-      media: image,
+      media,
       body: caption,
-      logBody: caption || '[image]',
+      logBody: caption || `[${media.kind ?? 'image'}]`,
+      ...(albumId ? { metadata: { albumId } } : {}),
       customerId,
       conversationId,
       inReplyToId,
