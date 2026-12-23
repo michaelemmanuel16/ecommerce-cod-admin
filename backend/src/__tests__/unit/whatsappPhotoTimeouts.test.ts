@@ -30,6 +30,24 @@ describe('photo send time limits', () => {
     global.fetch = jest.fn<any>().mockResolvedValueOnce(new Response('{"id":"9"}')).mockRejectedValue(timeout()) as any;
     expect(await whatsappCloudProvider.send(photo)).toMatchObject({ accepted: false, mediaId: '9', error: expect.stringContaining('may have been sent') });
   });
+
+  const lookup = () => new Response('{"url":"https://lookaside.fbsbx.com/f"}');
+  const dropped = () => new TypeError('fetch failed');
+
+  it('a dropped connection to Meta is tried once more, then the file comes', async () => {
+    const fetchMock = jest.fn<any>().mockRejectedValueOnce(dropped()).mockResolvedValueOnce(lookup())
+      .mockRejectedValueOnce(dropped()).mockResolvedValueOnce(new Response('x', { headers: { 'content-type': 'image/jpeg' } }));
+    global.fetch = fetchMock as any;
+    expect(await whatsappCloudProvider.fetchMedia!('1')).toMatchObject({ ok: true, mimeType: 'image/jpeg' });
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it('two dropped connections in a row say the file was not fetched', async () => {
+    const fetchMock = jest.fn<any>().mockRejectedValue(dropped());
+    global.fetch = fetchMock as any;
+    expect(await whatsappCloudProvider.fetchMedia!('1')).toMatchObject({ ok: false, gone: false, reason: 'fetch failed' });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('requestTimeout on a route', () => {
