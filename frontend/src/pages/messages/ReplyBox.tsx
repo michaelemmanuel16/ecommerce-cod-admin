@@ -117,13 +117,15 @@ export function ReplyBox({ conversationId, windowOpen, onSent, onUnsure, send: s
         setFiles(queue.slice(done));
       }
       say('Reply sent');
-      onSent();
+      // The rep opened another conversation during the send: do not mark that one as answered
+      if (shown.current === to) onSent();
     } catch (err) {
       const e = err as { code?: string; response?: { status?: number; data?: { code?: string } } };
       const noun = kindOf(queue[done]) ?? 'file';
       // No answer in time (browser, server or proxy): the file may still go out
       const unsure = e.code === 'ECONNABORTED' || e.code === 'ETIMEDOUT' || e.response?.status === 408 || e.response?.status === 504;
       say(unsure ? `Check the conversation before you send the ${noun} again.` : await apiMessage(err, `The ${noun} was not sent`));
+      if (shown.current !== to) return;
       if (done > 0) onSent();
       else if (unsure || e.response?.data?.code === 'PHOTO_NOT_SENT') onUnsure?.();
     } finally {
