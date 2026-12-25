@@ -2,6 +2,8 @@
 
 This directory contains **5 specialized Claude Code sub-agents** focused on your E-Commerce COD Admin app's core tech stack.
 
+`.claude/` is in `.gitignore`. Use `git add -f <path>` to stage changes here.
+
 ---
 
 ## 🎯 Minimalist Philosophy
