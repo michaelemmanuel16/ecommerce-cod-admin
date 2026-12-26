@@ -473,7 +473,7 @@ export const deleteTenantAccount = async (req: AuthRequest, res: Response, next:
     const tenant = await prisma.tenant.findUnique({ where: { id: tenantId }, include: { currentPlan: true } });
     const paying = tenant
       && (tenant.subscriptionStatus === SUBSCRIPTION_STATUS.ACTIVE || tenant.subscriptionStatus === SUBSCRIPTION_STATUS.PAST_DUE)
-      && tenant.currentPlan && Number(tenant.currentPlan.priceGHS) > 0
+      && tenant.currentPlan && Number(tenant.currentPlan.priceNGN) > 0
       && !(tenant.freeAccessExpiresAt && tenant.freeAccessExpiresAt > new Date());
     if (paying) {
       throw new AppError('Cancel your subscription before deleting the account', 409, 'SUBSCRIPTION_ACTIVE');

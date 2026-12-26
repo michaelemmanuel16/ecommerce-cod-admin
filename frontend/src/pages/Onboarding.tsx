@@ -6,6 +6,7 @@ import { billingService, Subscription } from '../services/billing.service';
 import { adminService } from '../services/admin.service';
 import { onboardingService, OnboardingStatus } from '../services/onboarding.service';
 import { useAuthStore } from '../stores/authStore';
+import { useConfigStore } from '../stores/configStore';
 import { Button, Input, Select } from '../components/ui-v2';
 import { getSupportedCountries, getCurrencyForCountry, getCurrencySymbol, getCountryCode } from '../utils/countries';
 import { phonePlaceholder } from '../utils/phone';
@@ -165,6 +166,8 @@ export const Onboarding: React.FC = () => {
         taxId: store.taxId.trim() || undefined,
       });
       markDone(1, { done: true });
+      // The config was loaded before the country was picked: load it again, so the next steps show the store's own currency
+      await useConfigStore.getState().fetchConfig();
       if (partnerHandled) await moveTo(3); else goto(2);
     } catch (err) {
       setError(errorText(err, 'Could not save your store. Try again.'));
