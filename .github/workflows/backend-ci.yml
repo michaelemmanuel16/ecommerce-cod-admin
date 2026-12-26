@@ -11,6 +11,7 @@ on:
       - 'deploy/**'
       - 'scripts/tests/**'
       - '.github/workflows/backend-ci.yml'
+      - '.github/workflows/deploy-staging.yml'
       - '.github/actions/setup-backend/**'
   pull_request:
     branches: [main, develop]
@@ -201,47 +202,10 @@ jobs:
 
   deploy-staging:
     name: Deploy to Staging
-    runs-on: ubuntu-latest
     needs: build
     if: github.ref == 'refs/heads/develop'
-    # Backend CI/CD and Frontend CI/CD share this group: both run deploy-staging.sh on one server, so the second waits.
-    concurrency:
-      group: staging-deploy
-      cancel-in-progress: false
-    environment:
-      name: staging
-      url: https://staging.codadminpro.com
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-
-      - name: Deploy to staging
-        uses: appleboy/ssh-action@55dabf81b49d4120609345970c91507e2d734799 # v1.0.0
-        with:
-          host: ${{ secrets.STAGING_HOST }}
-          username: ${{ secrets.DEPLOY_USER }}
-          key: ${{ secrets.DEPLOY_SSH_KEY }}
-          # Staging sends real email with its own Resend key RESEND_API_KEY_STAGING (owner decision, 2 Dec 2026), so invites can be tested.
-          # Staging holds a copy of production data: invite only your own addresses there. The frontend Sentry DSN is set in the frontend build.
-          script: |
-            cd ${{ secrets.STAGING_PATH }}
-            echo "Pulling latest code from develop branch..."
-            git fetch origin
-            git reset --hard origin/develop
-            export META_APP_ID="${{ secrets.META_APP_ID }}"
-            export META_APP_SECRET="${{ secrets.META_APP_SECRET }}"
-            export META_ADS_CONFIG_ID="${{ secrets.META_ADS_CONFIG_ID }}"
-            export ARKESEL_CALLBACK_TOKEN="${{ secrets.ARKESEL_CALLBACK_TOKEN }}"
-            export PROVIDER_ENCRYPTION_KEY="${{ secrets.PROVIDER_ENCRYPTION_KEY }}"
-            export WHATSAPP_APP_SECRET="${{ secrets.WHATSAPP_APP_SECRET }}"
-            export SENTRY_DSN="${{ secrets.BACKEND_SENTRY_DSN }}"
-            export PLATFORM_PAYSTACK_SECRET_KEY="${{ secrets.PLATFORM_PAYSTACK_SECRET_KEY_STAGING }}"
-            export PLATFORM_PAYSTACK_PUBLIC_KEY="${{ secrets.PLATFORM_PAYSTACK_PUBLIC_KEY_STAGING }}"
-            export RESEND_API_KEY="${{ secrets.RESEND_API_KEY_STAGING }}"
-            export PLATFORM_EMAIL_API_KEY="${{ secrets.RESEND_API_KEY_STAGING }}"
-            echo "Running staging deployment script..."
-            bash scripts/deploy-staging.sh
+    uses: ./.github/workflows/deploy-staging.yml
+    secrets: inherit
 
   # Production deploys live in deploy-production.yml: one deploy per push to main,
   # after BOTH this workflow and the other CI workflow have passed.

@@ -20,6 +20,9 @@ ENV VITE_API_URL=${VITE_API_URL}
 ENV VITE_WS_URL=${VITE_WS_URL}
 ARG VITE_SENTRY_DSN=
 ENV VITE_SENTRY_DSN=${VITE_SENTRY_DSN}
+# Public tenant signup. Empty = closed. Only the image built from develop (staging) gets "true".
+ARG VITE_SAAS_SIGNUP_ENABLED=
+ENV VITE_SAAS_SIGNUP_ENABLED=${VITE_SAAS_SIGNUP_ENABLED}
 
 RUN npm run build
 
