@@ -16,7 +16,8 @@ const onboarding = vi.hoisted(() => ({ getStatus: vi.fn(), saveStore: vi.fn(), a
 const targets = vi.hoisted(() => ({ drivers: vi.fn(), tree: vi.fn(), preview: vi.fn(), calculators: vi.fn(), saveNorthStar: vi.fn(), saveDrivers: vi.fn(), saveBatch: vi.fn() }));
 vi.mock('../../services/onboarding.service', () => ({ onboardingService: onboarding }));
 vi.mock('../../services/targets.service', async (orig) => ({ ...(await orig<typeof import('../../services/targets.service')>()), targetsService: targets }));
-vi.mock('../../services/admin.service', () => ({ adminService: { getSystemConfig: vi.fn().mockResolvedValue({}) } }));
+const admin = vi.hoisted(() => ({ getSystemConfig: vi.fn(), getTenantConfig: vi.fn() }));
+vi.mock('../../services/admin.service', () => ({ adminService: admin }));
 vi.mock('../../services/billing.service', () => ({
   billingService: { getSubscription: vi.fn().mockResolvedValue({ subscriptionStatus: 'active', plan: { name: 'free', displayName: 'Free' }, billingEnabled: false }), startSubscription: vi.fn() },
 }));
@@ -45,6 +46,8 @@ beforeEach(() => {
   Object.values({ ...onboarding, ...targets }).forEach((f) => f.mockReset());
   onboarding.getStatus.mockResolvedValue(status());
   onboarding.saveNorthStarProgress.mockResolvedValue(undefined);
+  admin.getSystemConfig.mockReset().mockResolvedValue({});
+  admin.getTenantConfig.mockReset().mockResolvedValue({ currency: 'GHS' });
   targets.drivers.mockResolvedValue(DRIVERS);
   targets.tree.mockResolvedValue(EMPTY);
   targets.preview.mockImplementation(async (_year: number, _annual: number, mode: 'even' | 'grow' | 'custom', custom?: number[]) =>
@@ -158,6 +161,45 @@ describe('wizard step 3: Set your North Star', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save and set driver targets' }));
     expect(screen.getAllByText(/no orders were delivered in the last 30 days, so there is no default/).length).toBeGreaterThan(0);
     expect(targets.saveNorthStar).not.toHaveBeenCalled();
+  });
+
+  it('an empty required AOV is marked at the field on save, and no red line shows before that', async () => {
+    targets.drivers.mockResolvedValue({ ...DRIVERS, plannedAov: { value: null, source: 'auto', last30Days: null, deliveredOrders: 0, required: true } });
+    // What the API answers when it has no AOV to work with
+    targets.calculators.mockRejectedValue({ response: { data: { message: 'Set the planned AOV: no orders were delivered in the last 30 days' } } });
+    renderWizard();
+    const aov = await screen.findByLabelText('Planned average order');
+    await waitFor(() => expect(within(quarterTile(1)).getByText('GH₵360k')).toBeInTheDocument());
+    await new Promise((r) => setTimeout(r, 500)); // past the pause before the calculator call
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(targets.calculators).not.toHaveBeenCalled();
+    expect(aov).not.toHaveAttribute('aria-invalid');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save and set driver targets' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter the planned average order');
+    expect(aov).toHaveAttribute('aria-invalid', 'true');
+    expect(aov).toHaveAccessibleDescription(/Enter the planned average order/);
+    expect(aov).toHaveFocus();
+    expect(targets.saveNorthStar).not.toHaveBeenCalled();
+
+    // Typing a figure clears the message
+    await userEvent.type(aov, '20000');
+    expect(aov).not.toHaveAttribute('aria-invalid');
+    expect(screen.queryByText(/Enter the planned average order/)).not.toBeInTheDocument();
+  });
+
+  it('shows the currency of the store just set up, not the "$" from before the country was picked', async () => {
+    useConfigStore.setState({ currency: 'USD', loaded: true });
+    useAuthStore.setState({ accessToken: 'token' } as never);
+    admin.getSystemConfig.mockResolvedValue({ businessName: 'Lagos Store' });
+    admin.getTenantConfig.mockResolvedValue({ businessName: 'Lagos Store', currency: 'NGN', country: 'Nigeria' });
+    onboarding.getStatus.mockResolvedValue({ ...status(), country: 'Nigeria', steps: [{ step: 1, key: 'store', done: false }, { step: 2, key: 'partner', done: true }] });
+    onboarding.saveStore.mockResolvedValue(undefined);
+    renderWizard();
+    await userEvent.click(await screen.findByRole('button', { name: 'Next' }));
+    await ready();
+    await waitFor(() => expect(within(quarterTile(1)).getByText('₦360k')).toBeInTheDocument());
+    expect(document.querySelector('.nsf')!.textContent).not.toContain('$');
   });
 
   it('a rate of 0 is refused before anything is saved', async () => {
