@@ -5,7 +5,7 @@ import { Button, Card, useToast } from '../../components/ui-v2';
 import { todayYmd } from '../../utils/format';
 import { compactMoney } from '../dashboard/format';
 import { apiMessage } from '../orders/importText';
-import { NorthStarFields } from '../northStar/NorthStarFields';
+import { NorthStarFields, focusAov } from '../northStar/NorthStarFields';
 import { PAST_MONTHS_NOTE, quarterChanges } from '../northStar/model';
 import { useNorthStarDraft } from '../northStar/useNorthStarDraft';
 
@@ -26,10 +26,14 @@ export function NorthStarTab({ editable }: { editable: boolean }) {
 
   const changes = draft.preview && draft.saved ? quarterChanges(draft.saved.quarters.map((q) => q.value), draft.preview.quarters) : [];
 
+  // The planned average order has its message at the field; the others are listed at the Save button
+  const atSave = draft.problems.filter((p) => p !== draft.aovProblem);
+
   const ask = () => {
     setTried(true);
     setError(null);
     setConfirming(draft.problems.length === 0);
+    if (draft.aovProblem) focusAov();
   };
   const confirm = async () => {
     setBusy(true);
@@ -60,9 +64,9 @@ export function NorthStarTab({ editable }: { editable: boolean }) {
                 </p>
               )}
               {!editable && <p className="setnote">You can view this section but not change it. The owner edits the North Star.</p>}
-              <NorthStarFields draft={draft} editable={editable} tiles="four" />
-              {editable && tried && draft.problems.length > 0 && (
-                <ul className="nsgap" role="alert" style={{ marginTop: 14, paddingLeft: 18 }}>{draft.problems.map((p) => <li key={p}>{p}</li>)}</ul>
+              <NorthStarFields draft={draft} editable={editable} tiles="four" tried={tried} />
+              {editable && tried && atSave.length > 0 && (
+                <ul className="nsgap" role="alert" style={{ marginTop: 14, paddingLeft: 18 }}>{atSave.map((p) => <li key={p}>{p}</li>)}</ul>
               )}
               {editable && confirming && (
                 <div className="nsconfirm" role="group" aria-label="Confirm the new targets" style={{ marginTop: 14 }}>

@@ -181,6 +181,10 @@ jobs:
     runs-on: ubuntu-latest
     needs: build-docker
     if: github.ref == 'refs/heads/develop'
+    # Backend CI/CD and Frontend CI/CD share this group: both run deploy-staging.sh on one server, so the second waits.
+    concurrency:
+      group: staging-deploy
+      cancel-in-progress: false
     environment:
       name: staging
       url: https://staging.codadminpro.com

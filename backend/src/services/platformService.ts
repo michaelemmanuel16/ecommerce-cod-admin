@@ -20,7 +20,8 @@ export async function getPlatformMetrics() {
     prisma.plan.findMany({ where: { isActive: true } }),
   ]);
 
-  // MRR: count active tenants per plan, multiply by price
+  // MRR in naira: count active tenants per plan, multiply by the price the plan is sold at.
+  // A plan with no list price (Free, Enterprise) adds nothing.
   const tenantsByPlan = await prisma.tenant.groupBy({
     by: ['currentPlanId'],
     where: { subscriptionStatus: 'active', currentPlanId: { not: null } },
@@ -30,7 +31,7 @@ export async function getPlatformMetrics() {
   const planMap = new Map(plans.map(p => [p.id, p]));
   const mrr = Money.sum(tenantsByPlan.map((group) => {
     const plan = planMap.get(group.currentPlanId!);
-    return plan ? Money.mul(plan.priceGHS, group._count) : Money.ZERO;
+    return plan ? Money.mul(Money.orZero(plan.priceNGN), group._count) : Money.ZERO;
   }));
 
   return { totalTenants, activeTenants, suspendedTenants, mrr, activeUsers };

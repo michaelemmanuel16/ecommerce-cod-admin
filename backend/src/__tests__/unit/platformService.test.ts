@@ -37,13 +37,15 @@ describe('getPlatformMetrics', () => {
     prismaMock.user.count.mockResolvedValueOnce(42); // activeUsers
 
     prismaMock.plan.findMany.mockResolvedValueOnce([
-      { id: 'plan-1', name: 'starter', priceGHS: 50, isActive: true } as any,
-      { id: 'plan-2', name: 'pro', priceGHS: 150, isActive: true } as any,
+      { id: 'plan-1', name: 'starter', priceGHS: 0, priceNGN: 15000, isActive: true } as any,
+      { id: 'plan-2', name: 'growth', priceGHS: 0, priceNGN: 30000, isActive: true } as any,
+      { id: 'plan-3', name: 'enterprise', priceGHS: 0, priceNGN: null, isActive: true } as any,
     ]);
 
     prismaMock.tenant.groupBy.mockResolvedValueOnce([
       { currentPlanId: 'plan-1', _count: 3 } as any,
       { currentPlanId: 'plan-2', _count: 2 } as any,
+      { currentPlanId: 'plan-3', _count: 1 } as any, // no list price: adds nothing
     ]);
 
     const result = await getPlatformMetrics();
@@ -52,8 +54,8 @@ describe('getPlatformMetrics', () => {
     expect(result.activeTenants).toBe(7);
     expect(result.suspendedTenants).toBe(2);
     expect(result.activeUsers).toBe(42);
-    // MRR = (3 * 50) + (2 * 150) = 150 + 300 = 450
-    expect(Money.toApi(result.mrr)).toBe('450.00');
+    // The naira price the plans are sold at: (3 * 15,000) + (2 * 30,000) = 105,000
+    expect(Money.toApi(result.mrr)).toBe('105000.00');
   });
 
   it('should return zero mrr when no active tenants with plans', async () => {
