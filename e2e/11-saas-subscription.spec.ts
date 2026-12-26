@@ -6,7 +6,7 @@ import { test, expect } from '@playwright/test';
  * Covers the public, no-auth surface of the pricing-first funnel using API route
  * interception (no live backend / Paystack keys required):
  *   - /pricing shows the approved plans (NGN); each paid plan starts the 7-day trial
- *   - on a phone the table becomes one card for each plan (no sideways scroll)
+ *   - on a phone the same table scrolls sideways in its card; the page does not, and the row names stay in view
  *   - registering posts planName, goes to onboarding and never starts a Paystack checkout
  *
  * The signed-in Billing states are covered by SettingsBilling.test.tsx.
@@ -34,11 +34,17 @@ test.describe('Pricing page (public)', () => {
     await expect(page.getByText('We never block an order', { exact: false })).toBeVisible();
   });
 
-  test('shows one card for each plan on a phone, with no sideways scroll', async ({ page }) => {
+  test('on a phone the same table scrolls sideways, the page does not, and the row names stay in view', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 800 });
     await page.goto('/pricing');
-    await expect(page.locator('table')).toBeHidden();
-    await expect(page.getByRole('link', { name: 'Start free trial of Starter' })).toBeVisible();
+    const box = page.getByRole('region', { name: 'Compare plans' });
+    const scale = box.getByRole('link', { name: 'Start free trial of Scale' });
+    await expect(box.getByRole('link', { name: 'Start free trial of Starter' })).toBeInViewport();
+    await expect(scale).not.toBeInViewport();
+    await box.evaluate((el) => { el.scrollLeft = el.scrollWidth; });
+    await expect(box.getByRole('link', { name: 'Contact sales' })).toBeInViewport();
+    await page.getByRole('rowheader', { name: 'Orders a month' }).scrollIntoViewIfNeeded();
+    await expect(page.getByRole('rowheader', { name: 'Orders a month' })).toBeInViewport();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
   });
 });

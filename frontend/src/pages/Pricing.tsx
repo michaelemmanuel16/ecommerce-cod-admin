@@ -6,8 +6,8 @@ import { FEATURE_ROWS, LIMIT_ROWS, PLANS, SALES_EMAIL, TERMS, TRIAL_DAYS, type P
 import { formatCurrency } from '../utils/format';
 
 /**
- * Public pricing page (MAN-61, approved plan of 5 Dec 2026). A comparison table on a wide screen; one card for each
- * plan below 1100px, with the limits open and the features behind a click. Each paid plan starts the free trial.
+ * Public pricing page (MAN-61, approved plan of 5 Dec 2026). One comparison table on every screen size. On a
+ * small screen the table scrolls sideways and the row names stay in view. Each paid plan starts the free trial.
  */
 
 const GROUPS: { title: string; rows: PlanRow[] }[] = [
@@ -67,8 +67,8 @@ export function Pricing() {
       </header>
 
       <section className="prwrap prsec" aria-label="Plans">
-        {/* Wide screens: one table */}
-        <div className="card prtable">
+        {/* tabIndex: a keyboard user can scroll the table sideways too */}
+        <div className="card prtable" role="region" aria-label="Compare plans" tabIndex={0}>
           <table>
             <thead>
               <tr>
@@ -79,7 +79,7 @@ export function Pricing() {
             <tbody>
               {GROUPS.map((g) => (
                 <Fragment key={g.title}>
-                  <tr className="prgroup"><th scope="colgroup" colSpan={PLANS.length + 1}>{g.title}</th></tr>
+                  <tr className="prgroup"><th scope="colgroup" colSpan={PLANS.length + 1}><span>{g.title}</span></th></tr>
                   {g.rows.map((row) => (
                     <tr key={row.label}>
                       <th scope="row"><RowLabel row={row} /></th>
@@ -90,24 +90,6 @@ export function Pricing() {
               ))}
             </tbody>
           </table>
-        </div>
-
-        {/* Below 1100px: one card for each plan, no sideways scroll */}
-        <div className="prcards">
-          {PLANS.map((p, i) => (
-            <div key={p.name} className={`card prcard${p.recommended ? ' pop' : ''}`}>
-              <PlanHead plan={p} />
-              <dl>
-                {LIMIT_ROWS.map((row) => <div key={row.label}><dt>{row.label}</dt><dd>{row.cells[i]}</dd></div>)}
-              </dl>
-              <details>
-                <summary>See all features</summary>
-                <dl>
-                  {FEATURE_ROWS.map((row) => <div key={row.label}><dt><RowLabel row={row} /></dt><dd><Cell value={row.cells[i]} /></dd></div>)}
-                </dl>
-              </details>
-            </div>
-          ))}
         </div>
       </section>
 

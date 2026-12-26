@@ -25,7 +25,7 @@ export const PLANS: PlanInfo[] = [
   { name: 'enterprise', displayName: 'Enterprise', priceNGN: null, bestFor: 'Custom limits and support' },
 ];
 
-/** The plan a new seller can start a trial on, from the ?plan= value; undefined for Enterprise or an unknown name. */
+/** Keep in step with SELF_SERVE_PLAN_NAMES in backend/src/config/billing.ts. The plan a new seller can start a trial on, from the ?plan= value; undefined for Enterprise or an unknown name. */
 export const selfServePlan = (name: string | null | undefined): PlanInfo | undefined =>
   PLANS.find((p) => p.priceNGN !== null && p.name === name?.toLowerCase());
 
