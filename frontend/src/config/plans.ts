@@ -7,7 +7,7 @@ export type PaidPlanName = 'starter' | 'growth' | 'scale';
 export type PlanName = PaidPlanName | 'enterprise';
 
 export const TRIAL_DAYS = 7;
-export const SALES_EMAIL = 'sales@codadmin.app';
+export const SALES_EMAIL = 'support@codadminpro.com';
 
 export interface PlanInfo {
   name: PlanName;

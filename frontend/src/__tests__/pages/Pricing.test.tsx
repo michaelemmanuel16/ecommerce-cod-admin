@@ -25,7 +25,7 @@ describe('Pricing page', () => {
     for (const [label, name] of [['Starter', 'starter'], ['Growth', 'growth'], ['Scale', 'scale']]) {
       expect(table.getByRole('link', { name: `Start free trial of ${label}` })).toHaveAttribute('href', `/register?plan=${name}`);
     }
-    expect(table.getByRole('link', { name: 'Contact sales' })).toHaveAttribute('href', 'mailto:sales@codadmin.app');
+    expect(table.getByRole('link', { name: 'Contact sales' })).toHaveAttribute('href', 'mailto:support@codadminpro.com');
   });
 
   it('shows the approved limits and features', () => {

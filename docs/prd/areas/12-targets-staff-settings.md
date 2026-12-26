@@ -1041,7 +1041,7 @@ Fixed numbers used (NUMBERS.md and decisions). All GH₵ and ₦ amounts in this
 - Current app: `Billing.tsx`, `/api/billing/*`, plans table.
 - Mockup: Settings, Billing and plans (Growth 1,500 orders, 2 stores, 3 AI keys; Free 50 orders).
 - Acceptance criteria:
-  - [ ] Plans shown (from the `plans` table, not typed): Starter ₦15,000 a month, 1,500 orders, 5 staff; Growth ₦30,000, 5,000 orders, 15 staff; Scale ₦65,000, 20,000 orders, unlimited staff. Enterprise, contact sales (sales@codadmin.app). Free is admin-granted and is shown only as the current plan if it is.
+  - [ ] Plans shown (from the `plans` table, not typed): Starter ₦15,000 a month, 1,500 orders, 5 staff; Growth ₦30,000, 5,000 orders, 15 staff; Scale ₦65,000, 20,000 orders, unlimited staff. Enterprise, contact sales (support@codadminpro.com). Free is admin-granted and is shown only as the current plan if it is.
   - [ ] Removed from the mockup: "1,500 orders", "2 stores", "3 AI agent keys", "Free 50 orders, 1 store", "Stores used" row. Payment method row is dropped (matrix); the card last 4 stays in the current plan card when a card exists.
   - [ ] Current plan card: plan name, status badge, renews on, next charge in ₦, usage "Orders this month N of max" with a bar only if the plan has a limit. Example for Growth: 1,445 of 5,000 (29 percent).
   - [ ] No text says "Over the limit, new orders wait" (nothing enforces it). A soft notice at 90 percent says "You are near your plan limit".

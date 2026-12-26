@@ -52,7 +52,7 @@ Desktop sidebar (`components/layout/Sidebar.tsx`), items filtered by `usePermiss
   - `free`: admin-granted only, unlimited, never billed.
   - `growth`: NGN 10,000/mo. Per Pricing page: 5,000 orders/mo, 10 staff, 5 products, 10 delivery agents, 5 checkout forms.
   - `scale`: NGN 20,000/mo, unlimited.
-  - `enterprise`: contact sales@codadmin.app.
+  - `enterprise`: contact support@codadminpro.com.
 - Cap enforcement: backend `billingController` only reports `maxOrders` and `ordersThisMonth`. I found no cap enforcement in backend src (GUESS: display only; product, agent, form, staff caps on the Pricing page are not enforced).
 - `billingEnabled` from `GET /api/billing/subscription` (`isPlatformBillingConfigured()`). When false the Billing page shows "Billing is being set up" and hides subscribe actions.
 - Subscription states used in UI: `active`, `pending`, `past_due`, `cancelled`, `suspended`, trial (`trialEndsAt`). `past_due` and `pending` show banners with "Update payment method" / "Complete payment".
@@ -89,7 +89,7 @@ Desktop sidebar (`components/layout/Sidebar.tsx`), items filtered by `usePermiss
 - Tiers: Growth NGN 10,000 ("Most popular"), Scale NGN 20,000, Enterprise "Let's talk".
 - Cap table rows (Growth / Scale / Enterprise): Orders per month 5,000 / Unlimited / Unlimited; Staff accounts 10 / Unl / Unl; Products 5 / Unl / Unl; Delivery agents 10 / Unl / Unl; Checkout forms 5 / Unl / Unl; All feature modules Included; Custom integrations, manager, SLA Enterprise only.
 - "Every plan includes": Orders & COD, CRM, Inventory, Delivery agents + app, Cart recovery, Paystack + COD, Email + SMS alerts, Finance & accounting, Reps & commissions, Workflows, Bulk WhatsApp + SMS, Meta pixel / CAPI, API access, Advanced reports + CSV, Priority support.
-- CTAs: `/register?plan=growth|scale`, mailto:sales@codadmin.app. Log in link. Table stacks to cards under md.
+- CTAs: `/register?plan=growth|scale`, mailto:support@codadminpro.com. Log in link. Table stacks to cards under md.
 
 ## `/onboarding` - Onboarding (`pages/Onboarding.tsx`)
 - Guard: ProtectedRoute with skipOnboardingCheck; meaningful for `super_admin` only.

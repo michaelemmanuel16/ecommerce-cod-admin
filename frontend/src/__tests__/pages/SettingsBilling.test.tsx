@@ -65,7 +65,7 @@ describe('Billing & plans tab (M3-T65, F-1234)', () => {
     expect(screen.getByText('5,000 orders a month')).toBeInTheDocument();
     expect(screen.getByText('15 staff')).toBeInTheDocument();
     expect(screen.getByText('20,000 orders a month')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Contact sales' })).toHaveAttribute('href', 'mailto:sales@codadmin.app');
+    expect(screen.getByRole('link', { name: 'Contact sales' })).toHaveAttribute('href', 'mailto:support@codadminpro.com');
     expect(screen.getByRole('button', { name: 'Subscribe to Growth' })).toBeInTheDocument();
   });
 
@@ -123,7 +123,8 @@ describe('Billing & plans tab (M3-T65, F-1234)', () => {
     expect(await screen.findByText('Your free trial runs until Jan 02, 2099.')).toBeInTheDocument();
     expect(screen.getByText('Free trial')).toBeInTheDocument();
     expect(screen.getByText('Nothing due')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 4, name: /Growth/ })).toHaveTextContent('Trial plan');
+    expect(screen.getByRole('heading', { level: 4, name: /Growth/ })).toHaveTextContent(/^GrowthTrial plan$/);
+    expect(screen.queryByText('Current plan')).not.toBeInTheDocument();
     expect(container.textContent).not.toMatch(/No free trial/);
   });
 

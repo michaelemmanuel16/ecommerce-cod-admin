@@ -163,11 +163,13 @@ export function BillingTab() {
         <div className="plans">
           {plans.map((plan) => {
             const isCurrent = plan.name === current?.name && status === 'active';
+            // One tag at most: a trial plan is never also shown as the current plan
+            const planTag = trialEndsAt && plan.name === current?.name ? 'Trial plan' : isCurrent ? 'Current plan' : null;
             const enterprise = plan.name === 'enterprise' || plan.priceNGN == null;
             const lines = enterprise ? ['Custom contract', SALES_EMAIL] : limitText(plan);
             return (
               <div className={`pl${isCurrent ? ' cur' : ''}`} key={plan.id}>
-                <h4>{plan.displayName}{isCurrent && <Tag tone="ok">Current plan</Tag>}{trialEndsAt && plan.name === current?.name && <Tag tone="ok">Trial plan</Tag>}</h4>
+                <h4>{plan.displayName}{planTag && <Tag tone="ok">{planTag}</Tag>}</h4>
                 <div className="pr">
                   {enterprise ? <span className="pr-talk">Contact sales</span> : <>{formatCurrency(Number(plan.priceNGN), 'NGN')}<small> a month</small></>}
                 </div>
