@@ -50,8 +50,9 @@ Desktop sidebar (`components/layout/Sidebar.tsx`), items filtered by `usePermiss
 ## 2. Feature flags and plan gating
 - Plans (table `plans`: name, displayName, maxOrders, maxUsers, priceGHS, priceNGN, paystackPlanCode, features JSON, isActive):
   - `free`: admin-granted only, unlimited, never billed.
-  - `growth`: NGN 10,000/mo. Per Pricing page: 5,000 orders/mo, 10 staff, 5 products, 10 delivery agents, 5 checkout forms.
-  - `scale`: NGN 20,000/mo, unlimited.
+  - `starter`: NGN 15,000/mo. 1,500 orders/mo, 5 staff.
+  - `growth`: NGN 30,000/mo (recommended). 5,000 orders/mo, 15 staff.
+  - `scale`: NGN 65,000/mo. 20,000 orders/mo, unlimited staff.
   - `enterprise`: contact support@codadminpro.com.
 - Cap enforcement: backend `billingController` only reports `maxOrders` and `ordersThisMonth`. I found no cap enforcement in backend src (GUESS: display only; product, agent, form, staff caps on the Pricing page are not enforced).
 - `billingEnabled` from `GET /api/billing/subscription` (`isPlatformBillingConfigured()`). When false the Billing page shows "Billing is being set up" and hides subscribe actions.
@@ -73,8 +74,8 @@ Desktop sidebar (`components/layout/Sidebar.tsx`), items filtered by `usePermiss
 - Data: `authService.login` -> `POST /api/auth/login`; `authStore`.
 
 ## `/register` - Register (`pages/Register.tsx`)
-- Public. Fields: companyName (min 2), adminName (min 2), adminEmail, adminPassword (min 8, upper+lower+number+special). Query `?plan=growth|scale` required; bare `/register` or `plan=enterprise` redirects to `/pricing`. Link to sign in.
-- Data: `POST /api/auth/register-tenant` with `planName`. Plan payment happens in onboarding.
+- Public. Fields: companyName (min 2), adminName (min 2), adminEmail, adminPassword (min 8, upper+lower+number+special). Query `?plan=starter|growth|scale` required; bare `/register` or `plan=enterprise` redirects to `/pricing`. Link to sign in.
+- Data: `POST /api/auth/register-tenant` with `planName`. Starts a 7-day trial with no card and no Paystack call.
 
 ## `/forgot-password` - ForgotPassword
 - Field: email. Success text "If an account exists with that email, we've sent a reset link"; link expires in 15 minutes. Back to login. `POST /api/auth/forgot-password`.
@@ -86,10 +87,9 @@ Desktop sidebar (`components/layout/Sidebar.tsx`), items filtered by `usePermiss
 - Fields: email (placeholder platform@codadminpro.com), password. Redirects into platform tree when `isPlatformAdmin`. `POST /api/auth/login`.
 
 ## `/pricing` - Pricing (`pages/Pricing.tsx`, public, static)
-- Tiers: Growth NGN 10,000 ("Most popular"), Scale NGN 20,000, Enterprise "Let's talk".
-- Cap table rows (Growth / Scale / Enterprise): Orders per month 5,000 / Unlimited / Unlimited; Staff accounts 10 / Unl / Unl; Products 5 / Unl / Unl; Delivery agents 10 / Unl / Unl; Checkout forms 5 / Unl / Unl; All feature modules Included; Custom integrations, manager, SLA Enterprise only.
-- "Every plan includes": Orders & COD, CRM, Inventory, Delivery agents + app, Cart recovery, Paystack + COD, Email + SMS alerts, Finance & accounting, Reps & commissions, Workflows, Bulk WhatsApp + SMS, Meta pixel / CAPI, API access, Advanced reports + CSV, Priority support.
-- CTAs: `/register?plan=growth|scale`, mailto:support@codadminpro.com. Log in link. Table stacks to cards under md.
+- Tiers: Starter NGN 15,000, Growth NGN 30,000 (recommended), Scale NGN 65,000, Enterprise "Let's talk".
+- One comparison table. The limits, features and terms are in `frontend/src/config/plans.ts`; that file is the full list.
+- CTAs: `/register?plan=starter|growth|scale`, mailto:support@codadminpro.com. Log in link. On a phone the table scrolls sideways.
 
 ## `/onboarding` - Onboarding (`pages/Onboarding.tsx`)
 - Guard: ProtectedRoute with skipOnboardingCheck; meaningful for `super_admin` only.
