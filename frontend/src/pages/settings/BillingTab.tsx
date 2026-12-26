@@ -2,14 +2,13 @@ import { useEffect, useState } from 'react';
 import { Check } from 'lucide-react';
 import { Button, Card, Tag, type TagTone } from '../../components/ui-v2';
 import { billingService, type BillingPlan, type Subscription } from '../../services/billing.service';
+import { SALES_EMAIL } from '../../config/plans';
 import { formatCurrency, formatDate, formatNumber } from '../../utils/format';
 
-/** Where a person asks for the Enterprise plan. */
-const SALES_EMAIL = 'sales@codadmin.app';
 /** The soft notice shows from this share of the plan's order limit. Nothing is blocked. */
 const NEAR_LIMIT_PERCENT = 90;
 
-const STATUS_TONE: Record<string, TagTone> = { active: 'ok', past_due: 'bad' };
+const STATUS_TONE: Record<string, TagTone> = { active: 'ok', past_due: 'bad', trialing: 'ok' };
 const statusText = (s: string) => s.charAt(0).toUpperCase() + s.slice(1).replace(/_/g, ' ');
 
 const limitText = (plan: BillingPlan) => [
@@ -43,6 +42,11 @@ export function BillingTab() {
   const billingEnabled = subscription?.billingEnabled !== false;
   const status = subscription?.subscriptionStatus ?? 'active';
   const current = subscription?.plan ?? null;
+  // A trial that ended keeps the status `trialing` until the first payment. Nothing is blocked.
+  const trialEndsAt = status === 'trialing' ? subscription?.trialEndsAt ?? null : null;
+  const trialEnded = trialEndsAt !== null && new Date(trialEndsAt) <= new Date();
+  const canSubscribe = billingEnabled && plans.some((p) => p.paystackPlanCode);
+  const statusLabel = status !== 'trialing' ? statusText(status) : trialEnded ? 'Trial ended' : 'Free trial';
   const ordersThisMonth = subscription?.usage.ordersThisMonth ?? 0;
   const maxOrders = subscription?.usage.maxOrders ?? null;
   const percent = maxOrders ? Math.min(100, Math.round((ordersThisMonth / maxOrders) * 100)) : 0;
@@ -101,7 +105,15 @@ export function BillingTab() {
         </div>
       )}
 
-      <Card title="Billing & plans" aside={<Tag tone={STATUS_TONE[status] ?? 'warn'}>{statusText(status)}</Tag>}>
+      {trialEndsAt && (
+        <div className={`setbar${trialEnded ? ' warn' : ''}`}>
+          {trialEnded
+            ? <span><b>Your free trial ended on {formatDate(trialEndsAt)}.</b> Your orders still come in and nothing is blocked. {canSubscribe ? 'Pick a plan below to continue.' : 'You can subscribe here soon.'}</span>
+            : <span><b>Your free trial runs until {formatDate(trialEndsAt)}.</b> You have full access and no card is needed.</span>}
+        </div>
+      )}
+
+      <Card title="Billing & plans" aside={<Tag tone={trialEnded ? 'warn' : STATUS_TONE[status] ?? 'warn'}>{statusLabel}</Tag>}>
         <div className="plan">
           <div><small>Plan</small><div className="big">{current?.displayName ?? 'Free'}</div></div>
           <div><small>Limits</small><div className="big">{maxOrders ? `${formatNumber(maxOrders)} orders` : 'No limit'}</div></div>
@@ -126,7 +138,7 @@ export function BillingTab() {
           {maxOrders && percent >= NEAR_LIMIT_PERCENT && <p className="setbar warn">You are near your plan limit.</p>}
           <small className="usagenote">
             {status === 'active' && subscription?.renewsAt && <>Renews on {formatDate(subscription.renewsAt)}{subscription.cardLast4 && ` · card ending ${subscription.cardLast4}`}. </>}
-            {current ? 'Plans are billed in ₦. No free trial.' : 'Your plan was set by CodAdmin. Plans are billed in ₦. No free trial. Cancel subscription appears here after you subscribe.'}
+            {current ? 'Plans are billed in ₦.' : 'Your plan was set by CodAdmin. Plans are billed in ₦. Cancel subscription appears here after you subscribe.'}
           </small>
         </div>
         {status === 'active' && subscription?.subscriptionCode && !confirmCancel && (
@@ -151,11 +163,13 @@ export function BillingTab() {
         <div className="plans">
           {plans.map((plan) => {
             const isCurrent = plan.name === current?.name && status === 'active';
+            // One tag at most: a trial plan is never also shown as the current plan
+            const planTag = trialEndsAt && plan.name === current?.name ? 'Trial plan' : isCurrent ? 'Current plan' : null;
             const enterprise = plan.name === 'enterprise' || plan.priceNGN == null;
             const lines = enterprise ? ['Custom contract', SALES_EMAIL] : limitText(plan);
             return (
               <div className={`pl${isCurrent ? ' cur' : ''}`} key={plan.id}>
-                <h4>{plan.displayName}{isCurrent && <Tag tone="ok">Current plan</Tag>}</h4>
+                <h4>{plan.displayName}{planTag && <Tag tone="ok">{planTag}</Tag>}</h4>
                 <div className="pr">
                   {enterprise ? <span className="pr-talk">Contact sales</span> : <>{formatCurrency(Number(plan.priceNGN), 'NGN')}<small> a month</small></>}
                 </div>

@@ -6,7 +6,7 @@ import { AppError } from '../middleware/errorHandler';
 import * as platformService from '../services/platformService';
 import { PLAN_NAMES } from '../config/billing';
 
-const PLAN_ORDER: string[] = [PLAN_NAMES.FREE, PLAN_NAMES.GROWTH, PLAN_NAMES.SCALE, PLAN_NAMES.ENTERPRISE];
+const PLAN_ORDER: string[] = [PLAN_NAMES.FREE, PLAN_NAMES.STARTER, PLAN_NAMES.GROWTH, PLAN_NAMES.SCALE, PLAN_NAMES.ENTERPRISE];
 
 const createTenantSchema = z.object({
   name: z.string().min(1).max(255),

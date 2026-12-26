@@ -1,171 +1,102 @@
-import React from 'react';
+import { Fragment } from 'react';
 import { Link } from 'react-router-dom';
+import { Check, Minus } from 'lucide-react';
 import { Tag } from '../components/ui-v2';
+import { FEATURE_ROWS, LIMIT_ROWS, PLANS, SALES_EMAIL, TERMS, TRIAL_DAYS, type PlanInfo, type PlanRow } from '../config/plans';
+import { formatCurrency } from '../utils/format';
 
 /**
- * Public pricing page (MAN-61) — limits-only tier ladder. Growth and Scale are the
- * same product; the only difference is the ceiling. The design solves the
- * "identical tiers" problem with a difference-first table (the 5 caps + one
- * all-modules row), stacking into per-tier cards below md. NGN, pine accent (v2 look).
+ * Public pricing page (MAN-61, approved plan of 5 Dec 2026). One comparison table on every screen size. On a
+ * small screen the table scrolls sideways and the row names stay in view. Each paid plan starts the free trial.
  */
 
-interface Tier {
-  name: 'growth' | 'scale' | 'enterprise';
-  displayName: string;
-  price: string;
-  popular?: boolean;
-  cta: string;
-  ctaLink: string;
-  external?: boolean; // ctaLink is a mailto/external URL, not an in-app route
-}
-
-const TIERS: Tier[] = [
-  { name: 'growth', displayName: 'Growth', price: '₦10,000', popular: true, cta: 'Start with Growth', ctaLink: '/register?plan=growth' },
-  { name: 'scale', displayName: 'Scale', price: '₦20,000', cta: 'Start with Scale', ctaLink: '/register?plan=scale' },
-  // Enterprise is a sales conversation, not self-serve checkout — contact, don't route to register.
-  { name: 'enterprise', displayName: 'Enterprise', price: "Let's talk", cta: 'Contact us', ctaLink: 'mailto:sales@codadmin.app', external: true },
+const GROUPS: { title: string; rows: PlanRow[] }[] = [
+  { title: 'Limits', rows: LIMIT_ROWS },
+  { title: 'Features', rows: FEATURE_ROWS },
 ];
 
-function TierCta({ tier, className = '' }: { tier: Tier; className?: string }) {
-  const cls = `btn prcta ${tier.popular ? 'pri' : ''} ${className}`.trim();
-  return tier.external
-    ? <a href={tier.ctaLink} className={cls}>{tier.cta}</a>
-    : <Link to={tier.ctaLink} className={cls}>{tier.cta}</Link>;
+function PlanCta({ plan }: { plan: PlanInfo }) {
+  const cls = `btn prcta ${plan.recommended ? 'pri' : ''}`.trim();
+  // Enterprise is a sales conversation, not self-serve signup
+  return plan.priceNGN === null
+    ? <a href={`mailto:${SALES_EMAIL}`} className={cls}>Contact sales</a>
+    : <Link to={`/register?plan=${plan.name}`} className={cls} aria-label={`Start free trial of ${plan.displayName}`}>Start free trial</Link>;
 }
 
-// Rows are ONLY the things that differ between tiers, plus the "everything included" row.
-const CAP_ROWS: { label: string; values: Record<Tier['name'], string> }[] = [
-  { label: 'Orders / month', values: { growth: '5,000', scale: 'Unlimited', enterprise: 'Unlimited' } },
-  { label: 'Staff accounts', values: { growth: '10', scale: 'Unlimited', enterprise: 'Unlimited' } },
-  { label: 'Products', values: { growth: '5', scale: 'Unlimited', enterprise: 'Unlimited' } },
-  { label: 'Delivery agents', values: { growth: '10', scale: 'Unlimited', enterprise: 'Unlimited' } },
-  { label: 'Checkout forms', values: { growth: '5', scale: 'Unlimited', enterprise: 'Unlimited' } },
-];
+function PlanHead({ plan }: { plan: PlanInfo }) {
+  return (
+    <>
+      <div className="prname">
+        <b>{plan.displayName}</b>
+        {plan.recommended && <Tag tone="ok">Recommended</Tag>}
+      </div>
+      <div className="prprice num">
+        {plan.priceNGN === null ? "Let's talk" : <>{formatCurrency(plan.priceNGN, 'NGN')}<span> a month</span></>}
+      </div>
+      <p className="prfor">{plan.bestFor}</p>
+      <PlanCta plan={plan} />
+    </>
+  );
+}
 
-const INCLUDED_MODULES =
-  'Orders & COD · CRM · Inventory · Delivery agents + app · Cart recovery · Paystack + COD · ' +
-  'Email + SMS alerts · Finance & accounting · Reps & commissions · Workflows · Bulk WhatsApp + SMS · ' +
-  'Meta pixel / CAPI · API access · Advanced reports + CSV · Priority support';
+const RowLabel = ({ row }: { row: PlanRow }) => <>{row.label}{row.soon && <> <Tag>Coming soon</Tag></>}</>;
+
+function Cell({ value }: { value: string | boolean }) {
+  if (typeof value === 'string') return <>{value}</>;
+  return value
+    ? <><Check className="pryes" aria-hidden="true" /><span className="sr-only">Included</span></>
+    : <><Minus className="prno" aria-hidden="true" /><span className="sr-only">Not included</span></>;
+}
 
 export function Pricing() {
   return (
     <div className="v2 pricing">
-      {/* Nav */}
       <nav className="prnav">
         <div className="prwrap prnavin">
           <span className="prbrand">CodAdmin</span>
           <div className="prnavlinks">
             <Link to="/login" className="prlogin">Log in</Link>
-            <Link to="/register?plan=growth" className="btn pri">Get started</Link>
+            <Link to="/register?plan=growth" className="btn pri">Start free trial</Link>
           </div>
         </div>
       </nav>
 
-      {/* Hero */}
       <header className="prwrap prhero">
-        <h1>One toolkit. Pick your ceiling.</h1>
-        <p>
-          Growth and Scale are the same product with every feature. The only difference is how high you can go.
-        </p>
+        <h1>Try CodAdmin free for {TRIAL_DAYS} days</h1>
+        <p>See who holds your cash, and which orders really paid. You get full access on every plan, and you do not need a card to start.</p>
       </header>
 
-      {/* Difference-first table (md+) */}
-      <section className="prwrap prsec">
-        <div className="card prtable">
+      <section className="prwrap prsec" aria-label="Plans">
+        {/* tabIndex: a keyboard user can scroll the table sideways too */}
+        <div className="card prtable" role="region" aria-label="Compare plans" tabIndex={0}>
           <table>
             <thead>
               <tr>
-                <th scope="col" className="prlead"><span className="sr-only">Plan limits</span></th>
-                {TIERS.map((t) => (
-                  <th key={t.name} scope="col">
-                    <div className="prname">
-                      <b>{t.displayName}</b>
-                      {t.popular && <Tag tone="ok">Most popular</Tag>}
-                    </div>
-                    <div className="prprice num">
-                      {t.price}
-                      {t.name !== 'enterprise' && <span>/mo</span>}
-                    </div>
-                  </th>
-                ))}
+                <td className="prlead" />
+                {PLANS.map((p) => <th key={p.name} scope="col" className={p.recommended ? 'prrec' : undefined}><PlanHead plan={p} /></th>)}
               </tr>
             </thead>
             <tbody>
-              {CAP_ROWS.map((row) => (
-                <tr key={row.label}>
-                  <th scope="row">{row.label}</th>
-                  <td className="prkey">{row.values.growth}</td>
-                  <td>{row.values.scale}</td>
-                  <td>{row.values.enterprise}</td>
-                </tr>
+              {GROUPS.map((g) => (
+                <Fragment key={g.title}>
+                  <tr className="prgroup"><th scope="colgroup" colSpan={PLANS.length + 1}><span>{g.title}</span></th></tr>
+                  {g.rows.map((row) => (
+                    <tr key={row.label}>
+                      <th scope="row"><RowLabel row={row} /></th>
+                      {PLANS.map((p, i) => <td key={p.name} className={p.recommended ? 'prrec' : undefined}><Cell value={row.cells[i]} /></td>)}
+                    </tr>
+                  ))}
+                </Fragment>
               ))}
-              <tr>
-                <th scope="row">
-                  All feature modules
-                  <small>CRM, accounting, workflows, marketing, API…</small>
-                </th>
-                <td className="prkey">Included</td>
-                <td className="prkey">Included</td>
-                <td className="prkey">Included</td>
-              </tr>
-              <tr>
-                <th scope="row">Custom integrations · manager · SLA</th>
-                <td className="mut">—</td>
-                <td className="mut">—</td>
-                <td className="prkey">Included</td>
-              </tr>
-              <tr className="prctarow">
-                <td />
-                {TIERS.map((t) => (
-                  <td key={t.name}>
-                    <TierCta tier={t} />
-                  </td>
-                ))}
-              </tr>
             </tbody>
           </table>
         </div>
-
-        {/* Mobile: per-tier cards (no horizontal-scroll table) */}
-        <div className="prcards">
-          {TIERS.map((t) => (
-            <div key={t.name} className={`card prcard ${t.popular ? 'pop' : ''}`}>
-              <div className="prname">
-                <b>{t.displayName}</b>
-                {t.popular && <Tag tone="ok">Most popular</Tag>}
-              </div>
-              <div className="prprice num">
-                {t.price}
-                {t.name !== 'enterprise' && <span>/mo</span>}
-              </div>
-              <dl>
-                {CAP_ROWS.map((row) => (
-                  <div key={row.label}>
-                    <dt>{row.label}</dt>
-                    <dd>{row.values[t.name]}</dd>
-                  </div>
-                ))}
-                <div>
-                  <dt>All feature modules</dt>
-                  <dd>Included</dd>
-                </div>
-              </dl>
-              <TierCta tier={t} />
-            </div>
-          ))}
-        </div>
-
-        <p className="prnote">
-          Not sure? If you do under ~5,000 orders a month, Growth is everything you need. Cross that line and Scale removes every ceiling.
-        </p>
       </section>
 
-      {/* Shared "everything included" strip */}
-      <section className="prwrap prsec prlast">
-        <div className="card prstrip">
-          <b>Every plan includes the full toolkit</b>
-          <p>{INCLUDED_MODULES}</p>
-        </div>
+      <section className="prwrap prsec prlast" aria-label="Terms">
+        <dl className="card prterms">
+          {TERMS.map((t) => <div key={t.title}><dt>{t.title}</dt><dd>{t.text}</dd></div>)}
+        </dl>
       </section>
     </div>
   );

@@ -7,10 +7,9 @@ import { useAuthStore } from '../stores/authStore';
 import { Button, Input } from '../components/ui-v2';
 import { PasswordInput } from '../components/auth/PasswordInput';
 import { AuthLayout } from '../components/auth/AuthLayout';
+import { selfServePlan, TRIAL_DAYS } from '../config/plans';
+import { formatCurrency } from '../utils/format';
 import toast from 'react-hot-toast';
-
-// Only these self-serve tiers route to Paystack after signup.
-const SELF_SERVE_PLANS = ['growth', 'scale'];
 
 const registerSchema = z.object({
   companyName: z.string().min(2, 'Company name must be at least 2 characters'),
@@ -30,7 +29,7 @@ type RegisterFormData = z.infer<typeof registerSchema>;
 export const Register: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const selectedPlan = searchParams.get('plan')?.toLowerCase();
+  const plan = selfServePlan(searchParams.get('plan'));
   const { registerTenant, isLoading } = useAuthStore();
   const {
     control,
@@ -38,26 +37,22 @@ export const Register: React.FC = () => {
     formState: { errors },
   } = useForm<RegisterFormData>({
     resolver: zodResolver(registerSchema),
+    defaultValues: { companyName: '', adminName: '', adminEmail: '', adminPassword: '' },
   });
 
   // Pricing-first guard: registration requires a chosen self-serve tier. Anyone
   // landing here without one (bare /register, or ?plan=enterprise) is sent to
   // pricing to pick a plan, so no signup can bypass plan selection.
   useEffect(() => {
-    if (!selectedPlan || !SELF_SERVE_PLANS.includes(selectedPlan)) {
+    if (!plan) {
       navigate('/pricing', { replace: true });
     }
-  }, [selectedPlan, navigate]);
+  }, [plan, navigate]);
 
   const onSubmit = async (data: RegisterFormData) => {
     try {
-      // Pricing-first: carry the chosen tier so the tenant lands `pending`.
-      const planName = selectedPlan && SELF_SERVE_PLANS.includes(selectedPlan) ? selectedPlan : undefined;
-      await registerTenant({ ...data, planName });
-
-      // Payment is collected at the END of onboarding (final step), so the tenant
-      // fills in their business details before being charged. They land `pending`
-      // on the chosen tier and activate from the onboarding "Done" step.
+      // The chosen tier starts the free trial: no card and no payment step.
+      await registerTenant({ ...data, planName: plan?.name });
       navigate('/onboarding');
     } catch (error: any) {
       const message = error?.response?.data?.message || error?.message || 'Registration failed';
@@ -65,8 +60,14 @@ export const Register: React.FC = () => {
     }
   };
 
+  if (!plan) return null; // the effect above is on its way to /pricing
+
   return (
-    <AuthLayout title="Create your company account">
+    <AuthLayout
+      title={`Start your ${TRIAL_DAYS}-day free trial`}
+      subtitle={`Full access, no card needed. ${plan.displayName} is ${formatCurrency(plan.priceNGN ?? 0, 'NGN')} a month after the trial.`}
+    >
+      <p className="authplan">Your plan: <b>{plan.displayName}</b> <Link to="/pricing">Change plan</Link></p>
       <form onSubmit={handleSubmit(onSubmit)}>
         {/* The v2 fields do not take a ref, so each one is a Controller (value and onChange) */}
         <Controller
@@ -104,7 +105,7 @@ export const Register: React.FC = () => {
           )}
         />
         <Button type="submit" variant="primary" disabled={isLoading}>
-          {isLoading ? 'Creating account…' : 'Create account'}
+          {isLoading ? 'Creating account…' : 'Start free trial'}
         </Button>
       </form>
       <p className="authfoot">

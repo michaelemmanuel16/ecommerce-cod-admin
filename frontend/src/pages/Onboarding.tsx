@@ -12,7 +12,7 @@ import { phonePlaceholder } from '../utils/phone';
 import { StepNorthStar } from './northStar/StepNorthStar';
 import { StepDrivers } from './northStar/StepDrivers';
 import { startStep } from './northStar/model';
-import { getStoreCurrency, todayYmd } from '../utils/format';
+import { formatDate, getStoreCurrency, todayYmd } from '../utils/format';
 
 const COUNTRIES = getSupportedCountries();
 
@@ -251,6 +251,9 @@ export const Onboarding: React.FC = () => {
       <div className="wdone">
         <h2>You're all set</h2>
         <p>Your store and your North Star are set. Quarters, months and driver targets are on the Targets page.</p>
+        {subscription.subscriptionStatus === 'trialing' && subscription.trialEndsAt && (
+          <p>Your free trial of {subscription.plan?.displayName} runs until {formatDate(subscription.trialEndsAt)}. No card is needed.</p>
+        )}
         <Button variant="primary" onClick={() => navigate('/')}>Go to Dashboard</Button>
       </div>
     );

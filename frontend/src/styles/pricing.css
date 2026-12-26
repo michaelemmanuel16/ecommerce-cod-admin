@@ -15,42 +15,55 @@
 .v2 .prsec{padding-bottom:32px}
 .v2 .prlast{padding-bottom:80px}
 
-/* table, 768px and up */
-.v2 .prtable{overflow:hidden}
-.v2 .prtable table{width:100%;border-collapse:collapse;text-align:left}
-.v2 .prtable th,.v2 .prtable td{padding:20px;border-bottom:1px solid var(--line);vertical-align:bottom;font-size:14px}
-.v2 .prtable thead th{font-weight:500}
-.v2 .prtable tbody th{font-weight:500;color:var(--ink-2);vertical-align:middle}
-.v2 .prtable tbody td{font-weight:500;vertical-align:middle}
-.v2 .prtable tbody th small{display:block;font-size:12px;color:var(--ink-3);font-weight:400}
-.v2 .prtable .prlead{width:33%}
-.v2 .prtable .prkey{color:var(--pine)}
-.v2 .prtable .mut{color:var(--ink-3)}
-.v2 .prtable tr:last-child :is(th,td){border-bottom:0}
-.v2 .prname{display:flex;align-items:center;gap:8px}
-.v2 .prname b{font-size:16px;font-weight:500}
-.v2 .prprice{margin-top:4px;font-size:28px;font-weight:600;line-height:1.2;font-family:"Bricolage Grotesque",sans-serif}
-.v2 .prprice span{font-size:14px;font-weight:400;color:var(--ink-3);font-family:"Plus Jakarta Sans",system-ui,sans-serif}
-.v2 .prcta{display:flex;justify-content:center;width:100%;min-height:44px;align-items:center}
+/* plan head */
+.v2 .prname{display:flex;align-items:center;gap:8px;min-height:24px}
+.v2 .prname b{font-size:16px;font-weight:600}
+.v2 .prprice{margin-top:4px;font-size:28px;font-weight:600;line-height:1.2;font-family:"Bricolage Grotesque",sans-serif;white-space:nowrap}
+.v2 .prprice span{font-size:14px;font-weight:400;color:var(--ink-2);font-family:"Plus Jakarta Sans",system-ui,sans-serif}
+.v2 .prfor{margin-top:6px;font-size:13px;font-weight:400;color:var(--ink-2)}
+.v2 .prcta{display:flex;justify-content:center;width:100%;min-height:44px;align-items:center;margin-top:16px}
+.v2 .pryes{width:18px;height:18px;color:var(--ok-ink);display:inline-block;vertical-align:middle}
+.v2 .prno{width:18px;height:18px;color:var(--ink-3);display:inline-block;vertical-align:middle}
 
-/* cards, under 768px */
-.v2 .prcards{display:none}
-.v2 .prcard{padding:24px;display:flex;flex-direction:column}
-.v2 .prcard.pop{border-color:var(--pine)}
-.v2 .prcard dl{margin:16px 0 20px;display:flex;flex-direction:column;gap:8px;font-size:14px}
-.v2 .prcard dl > div{display:flex;justify-content:space-between;gap:12px}
-.v2 .prcard dt{color:var(--ink-3)}
-.v2 .prcard dd{margin:0;font-weight:500}
-@media (max-width:767px){
-  .v2 .prtable{display:none}
-  .v2 .prcards{display:flex;flex-direction:column;gap:16px}
+/* The table. When it is wider than the screen it scrolls sideways inside its card, and the first column stays in view.
+   position:relative keeps the hidden screen-reader words inside it, or the page itself would scroll sideways.
+   Separate borders, because a collapsed border does not move with a sticky cell. */
+.v2 .prtable{position:relative;overflow-x:auto;overscroll-behavior-x:contain}
+.v2 .prtable:focus-visible{outline:2px solid var(--pine);outline-offset:2px}
+.v2 .prtable table{width:100%;min-width:1010px;border-collapse:separate;border-spacing:0;text-align:left;table-layout:fixed}
+.v2 .prtable th,.v2 .prtable td{padding:12px 16px;border-bottom:1px solid var(--line);vertical-align:middle;font-size:14px;font-weight:500}
+.v2 .prtable thead :is(th,td){padding:20px 16px;vertical-align:top}
+.v2 .prtable .prfor{min-height:40px} /* two lines, so the buttons line up */
+.v2 .prtable tbody th{color:var(--ink-2)}
+.v2 .prtable .prgroup th{padding-top:24px;font-family:"Bricolage Grotesque",sans-serif;font-size:16px;font-weight:600;color:var(--ink)}
+.v2 .prtable .prlead{width:23%}
+.v2 .prtable .prrec{background:var(--hover)}
+.v2 .prtable tr:last-child :is(th,td){border-bottom:0}
+.v2 .prtable thead tr:last-child :is(th,td){border-bottom:0}
+.v2 .prtable :is(.prlead,tbody th[scope=row]){position:sticky;left:0;z-index:1;background:var(--card)}
+.v2 .prtable .prgroup span{position:sticky;left:16px}
+
+/* trial, yearly, extra orders, payment */
+.v2 .prterms{padding:24px;display:grid;grid-template-columns:repeat(4,1fr);gap:24px;font-size:14px}
+.v2 .prterms dt{font-weight:600}
+.v2 .prterms dd{margin:4px 0 0;color:var(--ink-2)}
+@media (max-width:1100px){
+  .v2 .prtable :is(.prlead,tbody th[scope=row]){border-right:1px solid var(--line)}
+  .v2 .prterms{grid-template-columns:1fr 1fr}
+}
+@media (max-width:760px){
+  .v2 .prterms{grid-template-columns:1fr}
+  .v2 .prtable table{min-width:852px}
+  .v2 .prtable .prlead{width:116px}
+  .v2 .prtable :is(thead th,tbody td){padding-left:12px;padding-right:12px}
+  .v2 .prtable .prprice{font-size:24px}
+  .v2 .prtable .prprice span{font-size:13px}
+  .v2 .prtable tbody th[scope=row]{padding-left:12px;padding-right:12px;font-size:13px}
+  .v2 .prtable .prgroup th{padding-left:12px}
+  .v2 .prtable .prgroup span{left:12px}
   .v2 .prwrap{padding-left:16px;padding-right:16px}
   .v2 .prhero{padding-top:40px}
 }
-.v2 .prnote{margin-top:16px;font-size:14px;color:var(--ink-3)}
-.v2 .prstrip{padding:24px}
-.v2 .prstrip b{font-weight:500}
-.v2 .prstrip p{margin-top:8px;font-size:14px;color:var(--ink-2)}
 
 /* subscription callback card (inside the app shell) */
 .v2 .cbwrap{max-width:420px;margin:48px auto 0}
