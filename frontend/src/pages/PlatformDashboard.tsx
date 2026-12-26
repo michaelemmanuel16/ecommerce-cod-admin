@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Users, DollarSign, Activity, AlertTriangle } from 'lucide-react';
+import { Users, Banknote, Activity, AlertTriangle } from 'lucide-react';
 import {
   LineChart,
   Line,
@@ -13,6 +13,7 @@ import {
 import { Card } from '../components/ui/Card';
 import { StatCard } from '../components/common/StatCard';
 import { usePlatformStore } from '../stores/platformStore';
+import { formatCurrency } from '../utils/format';
 
 type Period = '30d' | '90d' | '1y';
 
@@ -34,9 +35,6 @@ export const PlatformDashboard: React.FC = () => {
     fetchTrends(period);
   }, [fetchTrends, period]);
 
-  const formatUSD = (value: number) =>
-    `$${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-
   const chartData = trends.map(t => ({
     date: t.date,
     totalTenants: t.totalTenants,
@@ -57,8 +55,8 @@ export const PlatformDashboard: React.FC = () => {
         />
         <StatCard
           title="MRR"
-          value={isLoading ? '...' : formatUSD(metrics?.mrr ?? 0)}
-          icon={DollarSign}
+          value={isLoading ? '...' : formatCurrency(metrics?.mrr ?? 0, 'NGN')}
+          icon={Banknote}
           iconColor="text-green-600"
         />
         <StatCard
