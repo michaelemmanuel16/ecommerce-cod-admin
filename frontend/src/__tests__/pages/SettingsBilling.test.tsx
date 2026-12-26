@@ -22,8 +22,9 @@ const plan = (name: string, displayName: string, over: Partial<BillingPlan> = {}
 });
 const PLANS = [
   plan('free', 'Free'),
-  plan('growth', 'Growth', { maxOrders: 5000, maxUsers: 10, priceNGN: 10000 }),
-  plan('scale', 'Scale', { priceNGN: 20000 }),
+  plan('starter', 'Starter', { maxOrders: 1500, maxUsers: 5, priceNGN: 15000 }),
+  plan('growth', 'Growth', { maxOrders: 5000, maxUsers: 15, priceNGN: 30000 }),
+  plan('scale', 'Scale', { maxOrders: 20000, priceNGN: 65000 }),
   plan('enterprise', 'Enterprise'),
 ];
 const sub = (over: Partial<Subscription> = {}): Subscription => ({
@@ -31,7 +32,7 @@ const sub = (over: Partial<Subscription> = {}): Subscription => ({
   freeAccessExpiresAt: null, nextChargeAmount: null, billingEnabled: true, usage: { ordersThisMonth: 1445, maxOrders: null }, ...over,
 });
 const growth = (orders: number, over: Partial<Subscription> = {}) =>
-  sub({ plan: PLANS[1], subscriptionCode: 'SUB_1', renewsAt: '2026-11-12T00:00:00.000Z', nextChargeAmount: 10000, cardLast4: '4081', usage: { ordersThisMonth: orders, maxOrders: 5000 }, ...over });
+  sub({ plan: PLANS[2], subscriptionCode: 'SUB_1', renewsAt: '2026-11-12T00:00:00.000Z', nextChargeAmount: 30000, cardLast4: '4081', usage: { ordersThisMonth: orders, maxOrders: 5000 }, ...over });
 
 beforeEach(() => {
   [getPlans, getSubscription, startSubscription, cancelSubscription].forEach((m) => m.mockReset());
@@ -52,17 +53,18 @@ describe('Billing & plans tab (M3-T65, F-1234)', () => {
     expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
     expect(screen.queryByText(/near your plan limit/)).not.toBeInTheDocument();
     // Free is not offered in the plan list
-    expect(screen.getAllByRole('heading', { level: 4 }).map((h) => h.textContent)).toEqual(['Growth', 'Scale', 'Enterprise']);
+    expect(screen.getAllByRole('heading', { level: 4 }).map((h) => h.textContent)).toEqual(['Starter', 'Growth', 'Scale', 'Enterprise']);
   });
 
   it('lists the live plans with their prices and limits from the API', async () => {
     render(<BillingTab />);
     await screen.findByText('Growth');
-    expect(screen.getByText('₦10,000')).toBeInTheDocument();
-    expect(screen.getByText('₦20,000')).toBeInTheDocument();
+    expect(screen.getByText('₦15,000')).toBeInTheDocument();
+    expect(screen.getByText('₦30,000')).toBeInTheDocument();
+    expect(screen.getByText('₦65,000')).toBeInTheDocument();
     expect(screen.getByText('5,000 orders a month')).toBeInTheDocument();
-    expect(screen.getByText('10 staff')).toBeInTheDocument();
-    expect(screen.getByText('Unlimited orders')).toBeInTheDocument();
+    expect(screen.getByText('15 staff')).toBeInTheDocument();
+    expect(screen.getByText('20,000 orders a month')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Contact sales' })).toHaveAttribute('href', 'mailto:sales@codadmin.app');
     expect(screen.getByRole('button', { name: 'Subscribe to Growth' })).toBeInTheDocument();
   });
@@ -107,12 +109,39 @@ describe('Billing & plans tab (M3-T65, F-1234)', () => {
   });
 
   it('a plan without a Paystack code, or billing not set up, has no subscribe button', async () => {
-    getPlans.mockResolvedValue([PLANS[0], { ...PLANS[1], paystackPlanCode: null }, PLANS[2], PLANS[3]]);
+    getPlans.mockResolvedValue([PLANS[0], { ...PLANS[2], paystackPlanCode: null }, PLANS[3], PLANS[4]]);
     render(<BillingTab />);
     await screen.findByText('Growth');
     expect(screen.getByText('Billing is being set up')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Subscribe to Growth' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Subscribe to Scale' })).toBeInTheDocument();
+  });
+
+  it('a running trial shows its end date, full access and nothing due', async () => {
+    getSubscription.mockResolvedValue(growth(10, { subscriptionStatus: 'trialing', subscriptionCode: null, trialEndsAt: '2099-01-02T12:00:00.000Z' }));
+    const { container } = render(<BillingTab />);
+    expect(await screen.findByText('Your free trial runs until Jan 02, 2099.')).toBeInTheDocument();
+    expect(screen.getByText('Free trial')).toBeInTheDocument();
+    expect(screen.getByText('Nothing due')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 4, name: /Growth/ })).toHaveTextContent('Trial plan');
+    expect(container.textContent).not.toMatch(/No free trial/);
+  });
+
+  it('a trial that ended says so, says nothing is blocked and still offers the plans', async () => {
+    getSubscription.mockResolvedValue(growth(10, { subscriptionStatus: 'trialing', subscriptionCode: null, trialEndsAt: '2026-01-02T12:00:00.000Z' }));
+    render(<BillingTab />);
+    expect(await screen.findByText('Your free trial ended on Jan 02, 2026.')).toBeInTheDocument();
+    expect(screen.getByText('Trial ended')).toBeInTheDocument();
+    expect(screen.getByText(/nothing is blocked\. Pick a plan below/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Subscribe to Growth' })).toBeEnabled();
+  });
+
+  it('a trial that ended does not ask to pick a plan while no plan can be bought', async () => {
+    getSubscription.mockResolvedValue(growth(10, { subscriptionStatus: 'trialing', subscriptionCode: null, trialEndsAt: '2026-01-02T12:00:00.000Z' }));
+    getPlans.mockResolvedValue(PLANS.map((p) => ({ ...p, paystackPlanCode: null })));
+    render(<BillingTab />);
+    expect(await screen.findByText(/You can subscribe here soon/)).toBeInTheDocument();
+    expect(screen.queryByText(/Pick a plan below/)).not.toBeInTheDocument();
   });
 
   it('billing not enabled shows the set-up note and no subscribe buttons', async () => {

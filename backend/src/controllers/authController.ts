@@ -11,7 +11,7 @@ import { AppError } from '../middleware/errorHandler';
 import navService from '../services/navService';
 import { sendPasswordResetEmail } from '../services/emailService';
 import { acceptInvite as acceptInviteToken, checkInvite as checkInviteToken } from '../services/inviteService';
-import { SUBSCRIPTION_STATUS, SELF_SERVE_PLAN_NAMES } from '../config/billing';
+import { SUBSCRIPTION_STATUS, SELF_SERVE_PLAN_NAMES, trialEndFrom } from '../config/billing';
 import { seedTenantDefaults } from '../services/tenantDefaultsService';
 import logger from '../utils/logger';
 import { auditService } from '../services/auditService';
@@ -326,7 +326,7 @@ export const registerTenant = async (req: AuthRequest, res: Response, next: Next
   try {
     const { companyName, adminEmail, adminPassword, adminName } = req.body;
     // Pricing-first registration (MAN-61): the chosen tier arrives as a plan name
-    // (growth/scale). Optional — admin-created tenants may register without one.
+    // (starter/growth/scale). Optional — admin-created tenants may register without one.
     // Alias `planId` is accepted for the frontend's field name.
     const planName: string | undefined = (req.body.planName ?? req.body.planId)?.toString() || undefined;
 
@@ -366,22 +366,19 @@ export const registerTenant = async (req: AuthRequest, res: Response, next: Next
         slug = `${baseSlug}-${suffix++}`;
       }
 
-      // Resolve the chosen self-serve tier (if any). The tenant lands `pending`
-      // until the first Paystack charge succeeds; hard lockout of pending tenants
-      // is sibling enforcement, so this only sets the correct status + plan.
-      // Default to `pending` even with no plan: never inherit the schema default
-      // ('active') for an unpaid signup, or a no-plan tenant would land active and
-      // the enforcement sibling (which locks pending/past_due/cancelled) could
-      // never reach it — a permanent no-charge access hole.
-      let planFields: { currentPlanId?: string; subscriptionStatus?: string } = {
+      // A chosen self-serve tier starts the free trial: `trialing` with an end date,
+      // no card and no Paystack call. Without a plan there is no trial to start, so
+      // the tenant lands `pending`: never inherit the schema default ('active') for
+      // an unpaid signup.
+      let planFields: { currentPlanId?: string; subscriptionStatus?: string; trialEndsAt?: Date } = {
         subscriptionStatus: SUBSCRIPTION_STATUS.PENDING,
       };
       if (planName) {
         const plan = await tx.plan.findFirst({ where: { name: planName, isActive: true } });
         if (!plan || !SELF_SERVE_PLAN_NAMES.includes(plan.name as any)) {
-          throw new AppError('Invalid plan selected. Choose Growth or Scale.', 400);
+          throw new AppError('Invalid plan selected. Choose Starter, Growth or Scale.', 400);
         }
-        planFields = { currentPlanId: plan.id, subscriptionStatus: SUBSCRIPTION_STATUS.PENDING };
+        planFields = { currentPlanId: plan.id, subscriptionStatus: SUBSCRIPTION_STATUS.TRIALING, trialEndsAt: trialEndFrom(new Date()) };
       }
 
       const tenant = await tx.tenant.create({

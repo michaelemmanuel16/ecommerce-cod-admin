@@ -1041,11 +1041,11 @@ Fixed numbers used (NUMBERS.md and decisions). All GH₵ and ₦ amounts in this
 - Current app: `Billing.tsx`, `/api/billing/*`, plans table.
 - Mockup: Settings, Billing and plans (Growth 1,500 orders, 2 stores, 3 AI keys; Free 50 orders).
 - Acceptance criteria:
-  - [ ] Plans shown (from the `plans` table, not typed): Growth ₦10,000 a month, 5,000 orders a month, 10 staff. Scale ₦20,000, unlimited. Enterprise, contact sales (sales@codadmin.app). Free is admin-granted and is shown only as the current plan if it is.
+  - [ ] Plans shown (from the `plans` table, not typed): Starter ₦15,000 a month, 1,500 orders, 5 staff; Growth ₦30,000, 5,000 orders, 15 staff; Scale ₦65,000, 20,000 orders, unlimited staff. Enterprise, contact sales (sales@codadmin.app). Free is admin-granted and is shown only as the current plan if it is.
   - [ ] Removed from the mockup: "1,500 orders", "2 stores", "3 AI agent keys", "Free 50 orders, 1 store", "Stores used" row. Payment method row is dropped (matrix); the card last 4 stays in the current plan card when a card exists.
   - [ ] Current plan card: plan name, status badge, renews on, next charge in ₦, usage "Orders this month N of max" with a bar only if the plan has a limit. Example for Growth: 1,445 of 5,000 (29 percent).
   - [ ] No text says "Over the limit, new orders wait" (nothing enforces it). A soft notice at 90 percent says "You are near your plan limit".
-  - [ ] Cancel subscription keeps access until the cycle end (existing); confirm strip "Keep plan" and "Cancel subscription". No free trial.
+  - [ ] Cancel subscription keeps access until the cycle end (existing); confirm strip "Keep plan" and "Cancel subscription". A trial account shows the day its 7-day trial ends.
   - [ ] Status banners (past_due, pending) stay.
   - [ ] Owner only. The `/pricing` and `/register` pages stay hidden for the owner tenant (Builder A).
   - [ ] Pricing page caps on products, agents and forms are not shown in Billing (they are not in the plan table).

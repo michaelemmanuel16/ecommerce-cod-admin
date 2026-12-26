@@ -165,6 +165,14 @@ export const adminService = {
           timeZone: 'UTC',
           tenantId: tenantId ?? null,
         },
+        include: { tenant: { select: { slug: true } } },
+      }).catch(async (error) => {
+        // A new seller's first page sends several reads at once: another one made the row first, so read that row
+        const row = error?.code === 'P2002' && tenantId
+          ? await prisma.systemConfig.findUnique({ where: { tenantId }, include: { tenant: { select: { slug: true } } } })
+          : null;
+        if (!row) throw error;
+        return row;
       });
     }
 

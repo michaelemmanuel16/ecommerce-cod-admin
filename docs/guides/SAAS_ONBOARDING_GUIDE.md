@@ -24,12 +24,11 @@ Welcome to **CodAdmin**, the Cash-on-Delivery order management platform built fo
 
 ## Creating Your Account
 
-1. Go to **[codadminpro.com](https://codadminpro.com)** and click **Get Started**.
-2. Enter your name, email address, and a strong password.
-3. Click **Create Account** — you will receive a confirmation email.
-4. Confirm your email, then log in.
+1. Open the **Pricing** page and click **Start free trial** on the plan you want.
+2. Enter your company name, your name, email address, and a strong password.
+3. Click **Start free trial**. You go straight to the setup wizard.
 
-> **Trial period:** Every new account starts on a **14-day free trial** of the Pro plan. No credit card required. Your data is preserved when you choose a paid plan.
+> **Trial period:** Every new account starts on a **7-day free trial** of the plan you pick, with full access. You do not need a card.
 
 ---
 
@@ -201,21 +200,22 @@ Access reports from the **Analytics** page:
 
 ### Available plans
 
-| Plan | Monthly Cost | Orders/Month | Users | Key Features |
-|------|-------------|-------------|-------|--------------|
-| **Free** | GHS 0 | 100 | 3 | Core order management |
-| **Starter** | GHS 299 | 1,000 | 10 | + Analytics, webhooks |
-| **Pro** | GHS 799 | Unlimited | Unlimited | + API access, priority support |
+| | Starter | Growth (recommended) | Scale | Enterprise |
+|---|---|---|---|---|
+| Price a month | ₦15,000 | ₦30,000 | ₦65,000 | Contact sales |
+| Orders a month | 1,500 | 5,000 | 20,000 | Unlimited |
+| Staff | 5 | 15 | Unlimited | Unlimited |
 
-### Upgrading
+The Pricing page has the full list of limits and features. An order is never blocked by a plan limit.
+
+### Subscribing
 
 1. Go to **Settings → Billing & Plans**.
-2. Click **Upgrade** on the plan you want.
-3. Your plan is activated immediately (manual billing — contact support to pay).
+2. Click **Subscribe** on the plan you want, and pay with Paystack.
 
 ### Trial
 
-Your 14-day Pro trial gives you full Pro access. At the end of the trial, you are automatically moved to the Free plan unless you upgrade. Your data is never deleted when downgrading.
+The trial gives you full access for 7 days, with no card and no charge. **Settings → Billing & Plans** shows the day it ends. When it ends, orders still come in and nothing is blocked.
 
 ---
 
@@ -237,7 +237,7 @@ Your 14-day Pro trial gives you full Pro access. At the end of the trial, you ar
 
 - **In-app help**: Click the **?** icon in the top-right corner of any page.
 - **Email support**: support@codadminpro.com
-- **Priority support**: Pro plan customers receive responses within 4 business hours.
+- **Priority support**: included in the Scale plan.
 - **Documentation**: [docs.codadminpro.com](https://docs.codadminpro.com) *(coming soon)*
 
 ---

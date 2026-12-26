@@ -20,7 +20,7 @@ export const listPlans = async (_req: AuthRequest, res: Response, next: NextFunc
   try {
     const plans = await prisma.plan.findMany({
       where: { isActive: true },
-      orderBy: { priceGHS: 'asc' },
+      orderBy: { priceNGN: { sort: 'asc', nulls: 'last' } }, // Enterprise has no price and comes last
     });
     res.json({ plans });
   } catch (err) {

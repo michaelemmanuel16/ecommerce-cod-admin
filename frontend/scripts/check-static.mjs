@@ -66,6 +66,7 @@ export const SCANNED = [
   'src/pages/AgentMyInventory.tsx',
   'src/pages/EarningsHistory.tsx',
   'src/pages/Pricing.tsx',
+  'src/config/plans.ts',
   'src/pages/Register.tsx',
   'src/pages/SubscriptionCallback.tsx',
   'src/components/layout/MobileLayout.tsx',

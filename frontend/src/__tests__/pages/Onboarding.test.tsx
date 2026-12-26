@@ -144,13 +144,24 @@ describe('Onboarding wizard (M3-T67, F-124)', () => {
     await screen.findByRole('heading', { name: "You're all set" });
   });
 
+  it('a trial account sees the trial end date and no payment button on the final view', async () => {
+    vi.mocked(onboardingService.getStatus).mockResolvedValue({ ...status({ store: true, partner: true, country: 'Nigeria' }), northStar: { step: 6, done: true } });
+    vi.mocked(billingService.getSubscription).mockResolvedValue({
+      subscriptionStatus: 'trialing', trialEndsAt: '2099-01-02T12:00:00.000Z', plan: { name: 'starter', displayName: 'Starter', priceNGN: 15000 }, billingEnabled: true, nextChargeAmount: 15000,
+    } as never);
+    renderPage();
+    await screen.findByRole('heading', { name: "You're all set" });
+    expect(screen.getByText(/free trial of Starter runs until Jan 02, 2099/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Pay/ })).toBeNull();
+  });
+
   it('shows Activate for a pending paid plan on the final view', async () => {
     vi.mocked(onboardingService.getStatus).mockResolvedValue({ ...status({ store: true, partner: true, country: 'Ghana' }), northStar: { step: 6, done: true } });
     vi.mocked(billingService.getSubscription).mockResolvedValue({
-      subscriptionStatus: 'pending', plan: { name: 'growth', displayName: 'Growth', priceNGN: 10000 }, billingEnabled: true, nextChargeAmount: 10000,
+      subscriptionStatus: 'pending', plan: { name: 'growth', displayName: 'Growth', priceNGN: 30000 }, billingEnabled: true, nextChargeAmount: 30000,
     } as never);
     renderPage();
     await screen.findByRole('heading', { name: 'Activate Growth' });
-    expect(screen.getByRole('button', { name: /Pay ₦10,000/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Pay ₦30,000/ })).toBeInTheDocument();
   });
 });

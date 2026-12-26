@@ -15,42 +15,54 @@
 .v2 .prsec{padding-bottom:32px}
 .v2 .prlast{padding-bottom:80px}
 
-/* table, 768px and up */
-.v2 .prtable{overflow:hidden}
-.v2 .prtable table{width:100%;border-collapse:collapse;text-align:left}
-.v2 .prtable th,.v2 .prtable td{padding:20px;border-bottom:1px solid var(--line);vertical-align:bottom;font-size:14px}
-.v2 .prtable thead th{font-weight:500}
-.v2 .prtable tbody th{font-weight:500;color:var(--ink-2);vertical-align:middle}
-.v2 .prtable tbody td{font-weight:500;vertical-align:middle}
-.v2 .prtable tbody th small{display:block;font-size:12px;color:var(--ink-3);font-weight:400}
-.v2 .prtable .prlead{width:33%}
-.v2 .prtable .prkey{color:var(--pine)}
-.v2 .prtable .mut{color:var(--ink-3)}
-.v2 .prtable tr:last-child :is(th,td){border-bottom:0}
-.v2 .prname{display:flex;align-items:center;gap:8px}
-.v2 .prname b{font-size:16px;font-weight:500}
-.v2 .prprice{margin-top:4px;font-size:28px;font-weight:600;line-height:1.2;font-family:"Bricolage Grotesque",sans-serif}
-.v2 .prprice span{font-size:14px;font-weight:400;color:var(--ink-3);font-family:"Plus Jakarta Sans",system-ui,sans-serif}
-.v2 .prcta{display:flex;justify-content:center;width:100%;min-height:44px;align-items:center}
+/* plan head: the same in the table and in the cards */
+.v2 .prname{display:flex;align-items:center;gap:8px;min-height:24px}
+.v2 .prname b{font-size:16px;font-weight:600}
+.v2 .prprice{margin-top:4px;font-size:28px;font-weight:600;line-height:1.2;font-family:"Bricolage Grotesque",sans-serif;white-space:nowrap}
+.v2 .prprice span{font-size:14px;font-weight:400;color:var(--ink-2);font-family:"Plus Jakarta Sans",system-ui,sans-serif}
+.v2 .prfor{margin-top:6px;font-size:13px;font-weight:400;color:var(--ink-2)}
+.v2 .prcta{display:flex;justify-content:center;width:100%;min-height:44px;align-items:center;margin-top:16px}
+.v2 .pryes{width:18px;height:18px;color:var(--ok-ink);display:inline-block;vertical-align:middle}
+.v2 .prno{width:18px;height:18px;color:var(--ink-3);display:inline-block;vertical-align:middle}
 
-/* cards, under 768px */
-.v2 .prcards{display:none}
-.v2 .prcard{padding:24px;display:flex;flex-direction:column}
+/* table, above 1100px */
+.v2 .prtable{overflow:hidden}
+.v2 .prtable table{width:100%;border-collapse:collapse;text-align:left;table-layout:fixed}
+.v2 .prtable th,.v2 .prtable td{padding:12px 16px;border-bottom:1px solid var(--line);vertical-align:middle;font-size:14px;font-weight:500}
+.v2 .prtable thead :is(th,td){padding:20px 16px;vertical-align:top}
+.v2 .prtable .prfor{min-height:40px} /* two lines, so the buttons line up */
+.v2 .prtable tbody th{color:var(--ink-2)}
+.v2 .prtable .prgroup th{padding-top:24px;font-family:"Bricolage Grotesque",sans-serif;font-size:16px;font-weight:600;color:var(--ink)}
+.v2 .prtable .prlead{width:23%}
+.v2 .prtable .prrec{background:var(--hover)}
+.v2 .prtable tr:last-child :is(th,td){border-bottom:0}
+
+/* cards, 1100px and below */
+.v2 .prcards{display:none;grid-template-columns:1fr 1fr;gap:16px;align-items:start}
+.v2 .prcard{padding:24px}
 .v2 .prcard.pop{border-color:var(--pine)}
-.v2 .prcard dl{margin:16px 0 20px;display:flex;flex-direction:column;gap:8px;font-size:14px}
+.v2 .prcard dl{margin-top:20px;display:flex;flex-direction:column;gap:10px;font-size:14px}
 .v2 .prcard dl > div{display:flex;justify-content:space-between;gap:12px}
-.v2 .prcard dt{color:var(--ink-3)}
-.v2 .prcard dd{margin:0;font-weight:500}
-@media (max-width:767px){
+.v2 .prcard dt{color:var(--ink-2)}
+.v2 .prcard dd{margin:0;font-weight:500;text-align:right;flex:none}
+.v2 .prcard details{margin-top:12px;border-top:1px solid var(--line)}
+.v2 .prcard summary{min-height:44px;display:flex;align-items:center;font-size:14px;font-weight:500;color:var(--pine);cursor:pointer}
+.v2 .prcard details dl{margin-top:4px}
+
+/* trial, yearly, extra orders, payment */
+.v2 .prterms{padding:24px;display:grid;grid-template-columns:repeat(4,1fr);gap:24px;font-size:14px}
+.v2 .prterms dt{font-weight:600}
+.v2 .prterms dd{margin:4px 0 0;color:var(--ink-2)}
+@media (max-width:1100px){
   .v2 .prtable{display:none}
-  .v2 .prcards{display:flex;flex-direction:column;gap:16px}
+  .v2 .prcards{display:grid}
+  .v2 .prterms{grid-template-columns:1fr 1fr}
+}
+@media (max-width:760px){
+  .v2 .prcards,.v2 .prterms{grid-template-columns:1fr}
   .v2 .prwrap{padding-left:16px;padding-right:16px}
   .v2 .prhero{padding-top:40px}
 }
-.v2 .prnote{margin-top:16px;font-size:14px;color:var(--ink-3)}
-.v2 .prstrip{padding:24px}
-.v2 .prstrip b{font-weight:500}
-.v2 .prstrip p{margin-top:8px;font-size:14px;color:var(--ink-2)}
 
 /* subscription callback card (inside the app shell) */
 .v2 .cbwrap{max-width:420px;margin:48px auto 0}

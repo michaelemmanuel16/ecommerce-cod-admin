@@ -400,7 +400,7 @@ Out of scope here: the dashboard (area 02), the AI drawer and cards (area 13), t
 - Priority: P2. Milestone: M3.
 - Description: Seller SaaS is out of this rebuild (design doc non-goals). The public `/register` page, the `/pricing` page and `POST /api/auth/register-tenant` stay in the code but are switched off by a flag. Decision G2: Billing and plans stay visible inside the app (the Billing tab itself is in area 12). Plan limits and subscription status are display only. The code does not enforce them. This is a known gap, accepted until the SaaS phase.
 - Current app: `/register`, `/pricing`, `/settings/billing/callback`, `billingController`, `platformBillingService`. No limit is enforced (gap-matrix section 3 rows 9, 10, 44).
-- Mockup: Billing tab in `settings.html` (area 12). Fix the plan numbers there to match the live plans (G2): Growth ₦10,000 a month, 5,000 orders, 10 staff; Scale ₦20,000, unlimited.
+- Mockup: Billing tab in `settings.html` (area 12). Fix the plan numbers there to match the live plans (G2): Starter ₦15,000 a month, 1,500 orders, 5 staff; Growth ₦30,000, 5,000 orders, 15 staff; Scale ₦65,000, 20,000 orders, unlimited staff.
 - Acceptance criteria:
   - [ ] An env flag `SAAS_SIGNUP_ENABLED` (default `false`) controls `/register`, `/pricing`, `POST /api/auth/register-tenant` and the subscription callback page. With the flag off: the API returns 404 and the pages redirect to `/login`.
   - [ ] The Billing tab still shows the plan, the order count against the limit and the status. Nothing blocks a user when a limit is passed.
