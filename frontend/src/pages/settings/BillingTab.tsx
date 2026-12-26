@@ -4,9 +4,7 @@ import { Button, Card, Tag, type TagTone } from '../../components/ui-v2';
 import { billingService, type BillingPlan, type Subscription } from '../../services/billing.service';
 import { SALES_EMAIL } from '../../config/plans';
 import { formatCurrency, formatDate, formatNumber } from '../../utils/format';
-
-/** The soft notice shows from this share of the plan's order limit. Nothing is blocked. */
-const NEAR_LIMIT_PERCENT = 90;
+import { limitNotice, trialNotice } from '../../utils/planNotice';
 
 const STATUS_TONE: Record<string, TagTone> = { active: 'ok', past_due: 'bad', trialing: 'ok' };
 const statusText = (s: string) => s.charAt(0).toUpperCase() + s.slice(1).replace(/_/g, ' ');
@@ -18,8 +16,8 @@ const limitText = (plan: BillingPlan) => [
 
 /**
  * Billing & plans (M3-T65, F-1234). Owner only. Plans, prices and limits come from the plans table through the
- * API. Free is shown only as the current plan, never in the list. Limits are not enforced, so the page only
- * shows a soft notice near the limit and never blocks anything.
+ * API. Free is shown only as the current plan, never in the list. Limits are not enforced: the page
+ * shows a notice from 80% of the order limit (utils/planNotice) and never blocks anything.
  */
 export function BillingTab() {
   const [plans, setPlans] = useState<BillingPlan[]>([]);
@@ -42,10 +40,9 @@ export function BillingTab() {
   const billingEnabled = subscription?.billingEnabled !== false;
   const status = subscription?.subscriptionStatus ?? 'active';
   const current = subscription?.plan ?? null;
-  // A trial that ended keeps the status `trialing` until the first payment. Nothing is blocked.
-  const trialEndsAt = status === 'trialing' ? subscription?.trialEndsAt ?? null : null;
-  const trialEnded = trialEndsAt !== null && new Date(trialEndsAt) <= new Date();
-  const canSubscribe = billingEnabled && plans.some((p) => p.paystackPlanCode);
+  const trial = trialNotice(subscription, plans);
+  const trialEnded = trial?.stage === 'ended';
+  const limit = limitNotice(subscription, plans);
   const statusLabel = status !== 'trialing' ? statusText(status) : trialEnded ? 'Trial ended' : 'Free trial';
   const ordersThisMonth = subscription?.usage.ordersThisMonth ?? 0;
   const maxOrders = subscription?.usage.maxOrders ?? null;
@@ -105,11 +102,9 @@ export function BillingTab() {
         </div>
       )}
 
-      {trialEndsAt && (
-        <div className={`setbar${trialEnded ? ' warn' : ''}`}>
-          {trialEnded
-            ? <span><b>Your free trial ended on {formatDate(trialEndsAt)}.</b> Your orders still come in and nothing is blocked. {canSubscribe ? 'Pick a plan below to continue.' : 'You can subscribe here soon.'}</span>
-            : <span><b>Your free trial runs until {formatDate(trialEndsAt)}.</b> You have full access and no card is needed.</span>}
+      {trial && (
+        <div className={`setbar${trial.stage === 'running' ? '' : ' warn'}`}>
+          <span><b>{trial.title}</b> {trial.text}</span>
         </div>
       )}
 
@@ -132,10 +127,10 @@ export function BillingTab() {
           </div>
           {maxOrders && (
             <div className="prog" role="progressbar" aria-label="Orders this month" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}>
-              <i className={percent >= NEAR_LIMIT_PERCENT ? 'gold' : undefined} style={{ width: `${percent}%` }} />
+              <i className={limit ? 'gold' : undefined} style={{ width: `${percent}%` }} />
             </div>
           )}
-          {maxOrders && percent >= NEAR_LIMIT_PERCENT && <p className="setbar warn">You are near your plan limit.</p>}
+          {limit && <p className="setbar warn"><span><b>{limit.title}</b> {limit.text}</span></p>}
           <small className="usagenote">
             {status === 'active' && subscription?.renewsAt && <>Renews on {formatDate(subscription.renewsAt)}{subscription.cardLast4 && ` · card ending ${subscription.cardLast4}`}. </>}
             {current ? 'Plans are billed in ₦.' : 'Your plan was set by CodAdmin. Plans are billed in ₦. Cancel subscription appears here after you subscribe.'}
@@ -164,7 +159,7 @@ export function BillingTab() {
           {plans.map((plan) => {
             const isCurrent = plan.name === current?.name && status === 'active';
             // One tag at most: a trial plan is never also shown as the current plan
-            const planTag = trialEndsAt && plan.name === current?.name ? 'Trial plan' : isCurrent ? 'Current plan' : null;
+            const planTag = trial && plan.name === current?.name ? 'Trial plan' : isCurrent ? 'Current plan' : null;
             const enterprise = plan.name === 'enterprise' || plan.priceNGN == null;
             const lines = enterprise ? ['Custom contract', SALES_EMAIL] : limitText(plan);
             return (

@@ -94,6 +94,42 @@ describe('trial signup', () => {
     }
   });
 
+  it('the month count holds only this store, this month and orders that are not deleted; an order over the limit goes in', async () => {
+    process.env.SAAS_SIGNUP_ENABLED = 'true';
+    const res = await request(app).post('/api/auth/register-tenant').send({ ...body(), adminEmail: `flag-count-${SUFFIX}@codadmin.test`, planName: 'starter' });
+    const id = res.body.tenant.id;
+    const auth = bearer(res.body.tokens.accessToken);
+    const usage = async () => (await request(app).get('/api/billing/subscription').set(auth)).body.usage;
+    try {
+      const orders = async (tenantId: string, count: number, extra: object = {}) => {
+        const customer = await prismaBase.customer.create({
+          data: { tenantId, firstName: 'Count', lastName: 'Buyer', phoneNumber: `+2332${String(Date.now()).slice(-8)}`, address: '1 Count Rd', state: 'Greater Accra', area: 'Accra' },
+        });
+        await prismaBase.order.createMany({
+          data: Array.from({ length: count }, () => ({
+            tenantId, customerId: customer.id, subtotal: 50, totalAmount: 50, deliveryAddress: '1 Count Rd', deliveryState: 'Greater Accra', deliveryArea: 'Accra', ...extra,
+          })),
+        });
+      };
+      await orders(id, 1500);
+      await orders(id, 3, { createdAt: new Date(Date.now() - 40 * 24 * 60 * 60 * 1000) });
+      await orders(id, 2, { deletedAt: new Date() });
+      await orders(tenantB.id, 4);
+      expect(await usage()).toMatchObject({ ordersThisMonth: 1500, maxOrders: 1500 });
+
+      const product = await prismaBase.product.create({ data: { tenantId: id, sku: `COUNT-${SUFFIX}`, name: 'Count product', category: 'Test', price: 50, cogs: 20, stockQuantity: 0 } });
+      await stockUp(id, product.id, 10);
+      const order = await request(app).post('/api/orders').set(auth).send({
+        customerPhone: '+233241234568', customerName: 'Over Limit', orderItems: [{ productId: product.id, quantity: 1, unitPrice: 50 }],
+        subtotal: 50, totalAmount: 50, deliveryAddress: '7 Trial Rd', deliveryState: 'Greater Accra', deliveryArea: 'Accra',
+      });
+      expect(order.status).toBe(201);
+      expect((await usage()).ordersThisMonth).toBe(1501);
+    } finally {
+      await deleteTenantRows([id]);
+    }
+  });
+
   it('the first page loads of a new seller may ask for the settings at the same time', async () => {
     process.env.SAAS_SIGNUP_ENABLED = 'true';
     const res = await request(app).post('/api/auth/register-tenant').send({ ...body(), adminEmail: `flag-race-${SUFFIX}@codadmin.test`, planName: 'growth' });

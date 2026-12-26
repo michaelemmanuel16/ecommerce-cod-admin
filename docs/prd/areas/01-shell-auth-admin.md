@@ -228,6 +228,8 @@ Out of scope here: the dashboard (area 02), the AI drawer and cards (area 13), t
   - [ ] An active announcement shows above the page. A user can dismiss it for the session.
   - [ ] An expired announcement does not show.
   - [ ] The plan banner shows for `pending` and `past_due` and links to Billing (area 12).
+  - [ ] The trial banner shows from day 5 of the 7-day trial with the end date, and from day 7 says the trial ended. Nothing is blocked. (Owner, 26 Dec 2026)
+  - [ ] The order-limit banner shows from 80% of the plan's monthly orders. From 100% it also shows the extra-order price and the price of the next plan up. Orders still come in and nothing is charged yet. A store with no plan or no limit has no banner. (Owner, 26 Dec 2026)
   - [ ] Neither banner shows in the rep or agent apps.
 - Data: none. API: unchanged.
 - Permissions: announcements show to all admin-shell users; the plan banner shows to the owner only.
