@@ -374,11 +374,13 @@ Can branch to: cancelled, returned, failed_delivery
 - `NODE_ENV` - development | production (affects rate limits)
 - `FRONTEND_URL` - CORS origin (default: http://localhost:5173)
 - `SENTRY_DSN` - Sentry error tracking DSN (optional)
+- `SAAS_SIGNUP_ENABLED` - `true` opens tenant signup. On for staging (`docker-compose.staging.yml`), off for production
 - `PROVIDER_ENCRYPTION_KEY` - AES key for encrypting provider credentials
 
 **Frontend** (`.env`):
 - `VITE_API_URL` - Backend URL (default: http://localhost:3000)
 - `VITE_SENTRY_DSN` - Sentry error tracking DSN (optional)
+- `VITE_SAAS_SIGNUP_ENABLED` - Build-time; must match the backend `SAAS_SIGNUP_ENABLED` (`frontend-ci.yml` sets it by branch)
 
 ### Database Migrations
 
@@ -505,6 +507,7 @@ See Development Commands section for test commands.
 - Backend Jest does not exit by itself. Always use `--forceExit` and a time limit, and write the output to a log file.
 - `.claude/` is in `.gitignore`. Use `git add -f <path>` to stage a file there.
 - A pre-push hook (`scripts/pre-push-check.sh`) runs lint, type checks, backend unit tests and workflow validation. In a new worktree, run `npm ci` in `backend` and `frontend` (and `npx prisma generate` in `backend`) before the first push.
+- Both CI workflows deploy staging through `.github/workflows/deploy-staging.yml`. Add a new staging secret there, once.
 - Never place test orders on staging. Staging sends real SMS and pixel events.
 
 ## Checking your work
