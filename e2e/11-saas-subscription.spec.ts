@@ -6,7 +6,7 @@ import { test, expect } from '@playwright/test';
  * Covers the public, no-auth surface of the pricing-first funnel using API route
  * interception (no live backend / Paystack keys required):
  *   - /pricing shows the approved plans (NGN); each paid plan starts the 7-day trial
- *   - on a phone the same table scrolls sideways in its card; the page does not, and the row names stay in view
+ *   - on a phone the same table fits the screen: no sideways scroll, and no text under 14px
  *   - registering posts planName, goes to onboarding and never starts a Paystack checkout
  *
  * The signed-in Billing states are covered by SettingsBilling.test.tsx.
@@ -34,19 +34,43 @@ test.describe('Pricing page (public)', () => {
     await expect(page.getByText('We never block an order', { exact: false })).toBeVisible();
   });
 
-  test('on a phone the same table scrolls sideways, the page does not, and the row names stay in view', async ({ page }) => {
-    await page.setViewportSize({ width: 375, height: 800 });
-    await page.goto('/pricing');
-    const box = page.getByRole('region', { name: 'Compare plans' });
-    const scale = box.getByRole('link', { name: 'Start free trial of Scale' });
-    await expect(box.getByRole('link', { name: 'Start free trial of Starter' })).toBeInViewport();
-    await expect(scale).not.toBeInViewport();
-    await box.evaluate((el) => { el.scrollLeft = el.scrollWidth; });
-    await expect(box.getByRole('link', { name: 'Contact sales' })).toBeInViewport();
-    await page.getByRole('rowheader', { name: 'Orders a month' }).scrollIntoViewIfNeeded();
-    await expect(page.getByRole('rowheader', { name: 'Orders a month' })).toBeInViewport();
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
-  });
+  for (const width of [375, 360]) {
+    test(`fits a ${width}px phone with no sideways scroll`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto('/pricing');
+      const box = page.getByRole('region', { name: 'Compare plans' });
+      await expect(box).toBeVisible();
+      for (const el of [page.locator('html'), box]) {
+        expect(await el.evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0);
+      }
+      // Every plan name, price, value and button is inside the screen, and no visible text is under 14px
+      const bad = await page.locator('.pricing').evaluate((root) => {
+        const found: string[] = [];
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        while (walker.nextNode()) {
+          const parent = walker.currentNode.parentElement!;
+          if (!walker.currentNode.textContent!.trim() || parent.closest('.sr-only') || !parent.getClientRects().length) continue;
+          const range = document.createRange();
+          range.selectNodeContents(walker.currentNode);
+          const { left, right } = range.getBoundingClientRect();
+          if (left < 0 || right > document.documentElement.clientWidth || parseFloat(getComputedStyle(parent).fontSize) < 14) {
+            found.push(walker.currentNode.textContent!);
+          }
+        }
+        return found;
+      });
+      expect(bad).toEqual([]);
+      // The plan names stay in view above the values
+      await page.getByRole('rowheader', { name: 'Stock', exact: true }).evaluate((e) => e.scrollIntoView({ block: 'start' }));
+      const names = box.locator('.prnames td');
+      await expect(names).toHaveText(['Starter', 'Growth', 'Scale', 'Enterprise']);
+      const onTop = await names.evaluateAll((cells) => cells.map((cell) => {
+        const { left, top, width, height } = cell.getBoundingClientRect();
+        return document.elementFromPoint(left + width / 2, top + height / 2) === cell;
+      }));
+      expect(onTop).toEqual([true, true, true, true]);
+    });
+  }
 });
 
 test.describe('Trial signup', () => {
