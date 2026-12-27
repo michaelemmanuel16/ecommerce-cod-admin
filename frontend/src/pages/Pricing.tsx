@@ -7,7 +7,11 @@ import { formatCurrency } from '../utils/format';
 
 /**
  * Public pricing page (MAN-61, approved plan of 5 Dec 2026). One comparison table on every screen size. On a
- * small screen the table scrolls sideways and the row names stay in view. Each paid plan starts the free trial.
+ * tablet the table scrolls sideways and the row names stay in view. On a phone it fits the screen: the plans are
+ * stacked, and each row name sits above its four values (pricing.css). Each paid plan starts the free trial.
+ *
+ * The phone layout changes the CSS display of the table parts, and some browsers then stop reading them as a table
+ * to a screen reader. The explicit roles keep it a table.
  */
 
 const GROUPS: { title: string; rows: PlanRow[] }[] = [
@@ -69,21 +73,23 @@ export function Pricing() {
       <section className="prwrap prsec" aria-label="Plans">
         {/* tabIndex: a keyboard user can scroll the table sideways too */}
         <div className="card prtable" role="region" aria-label="Compare plans" tabIndex={0}>
-          <table>
-            <thead>
-              <tr>
-                <td className="prlead" />
-                {PLANS.map((p) => <th key={p.name} scope="col" className={p.recommended ? 'prrec' : undefined}><PlanHead plan={p} /></th>)}
+          <table role="table">
+            <thead role="rowgroup">
+              <tr role="row">
+                <td role="cell" className="prlead" />
+                {PLANS.map((p) => <th key={p.name} scope="col" role="columnheader" className={p.recommended ? 'prrec' : undefined}><PlanHead plan={p} /></th>)}
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
+              {/* Phone only: the plan names stay above the values while the page scrolls. The column headers already name them. */}
+              <tr className="prnames" aria-hidden="true">{PLANS.map((p) => <td key={p.name}>{p.displayName}</td>)}</tr>
               {GROUPS.map((g) => (
                 <Fragment key={g.title}>
-                  <tr className="prgroup"><th scope="colgroup" colSpan={PLANS.length + 1}><span>{g.title}</span></th></tr>
+                  <tr role="row" className="prgroup"><th scope="colgroup" role="columnheader" colSpan={PLANS.length + 1}><span>{g.title}</span></th></tr>
                   {g.rows.map((row) => (
-                    <tr key={row.label}>
-                      <th scope="row"><RowLabel row={row} /></th>
-                      {PLANS.map((p, i) => <td key={p.name} className={p.recommended ? 'prrec' : undefined}><Cell value={row.cells[i]} /></td>)}
+                    <tr key={row.label} role="row">
+                      <th scope="row" role="rowheader"><RowLabel row={row} /></th>
+                      {PLANS.map((p, i) => <td key={p.name} role="cell" className={p.recommended ? 'prrec' : undefined}><Cell value={row.cells[i]} /></td>)}
                     </tr>
                   ))}
                 </Fragment>

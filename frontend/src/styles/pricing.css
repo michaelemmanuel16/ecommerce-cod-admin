@@ -42,6 +42,7 @@
 .v2 .prtable thead tr:last-child :is(th,td){border-bottom:0}
 .v2 .prtable :is(.prlead,tbody th[scope=row]){position:sticky;left:0;z-index:1;background:var(--card)}
 .v2 .prtable .prgroup span{position:sticky;left:16px}
+.v2 .prtable .prnames{display:none} /* phone only */
 
 /* trial, yearly, extra orders, payment */
 .v2 .prterms{padding:24px;display:grid;grid-template-columns:repeat(4,1fr);gap:24px;font-size:14px}
@@ -53,16 +54,36 @@
 }
 @media (max-width:760px){
   .v2 .prterms{grid-template-columns:1fr}
-  .v2 .prtable table{min-width:852px}
-  .v2 .prtable .prlead{width:116px}
-  .v2 .prtable :is(thead th,tbody td){padding-left:12px;padding-right:12px}
+  /* The table fits the screen: no sideways scroll. overflow is visible so the plan names can stick to the page. */
+  .v2 .prtable{overflow:visible}
+  .v2 .prtable table{display:block;min-width:0}
+  .v2 .prtable :is(thead,tbody,thead tr){display:block}
+  .v2 .prtable .prlead{display:none}
+  .v2 .prtable :is(.prfor,.prprice span,.tag){font-size:14px}
+  /* one plan under the other, with its button at the side */
+  .v2 .prtable thead th{display:grid;grid-template-columns:1fr auto;column-gap:12px;padding:16px 12px;border-bottom:1px solid var(--line)}
+  .v2 .prtable thead tr:last-child th{border-bottom:1px solid var(--line)}
+  .v2 .prtable thead th:nth-child(2){border-radius:var(--r-lg) var(--r-lg) 0 0}
+  .v2 .prtable .prname{grid-column:1/-1}
   .v2 .prtable .prprice{font-size:24px}
-  .v2 .prtable .prprice span{font-size:13px}
-  .v2 .prtable tbody th[scope=row]{padding-left:12px;padding-right:12px;font-size:13px}
-  .v2 .prtable .prgroup th{padding-left:12px}
-  .v2 .prtable .prgroup span{left:12px}
+  .v2 .prtable .prfor{grid-column:1;min-height:0}
+  .v2 .prtable .prcta{grid-column:2;grid-row:2/span 2;align-self:center;width:auto;margin-top:0}
+  /* each row name sits above its four values; the last column is wider for "Enterprise" */
+  .v2 .prtable tbody tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) minmax(0,1.1fr);border-bottom:1px solid var(--line)}
+  .v2 .prtable tbody tr:last-child{border-bottom:0}
+  .v2 .prtable tbody :is(th,td){border:0;padding:2px 0 12px 12px}
+  .v2 .prtable tbody th[scope=row]{position:static;z-index:auto;border:0;grid-column:1/-1;padding:12px 12px 0}
+  .v2 .prtable tbody .prrec{background:none}
+  .v2 .prtable .prgroup th{grid-column:1/-1;padding:24px 12px 12px}
+  .v2 .prtable .prgroup span{position:static}
+  .v2 .prtable .prnames{display:grid;position:sticky;top:0;z-index:1;background:var(--card)}
+  .v2 .prtable .prnames td{padding-top:12px;font-weight:600}
   .v2 .prwrap{padding-left:16px;padding-right:16px}
   .v2 .prhero{padding-top:40px}
+}
+@media (max-width:359px){
+  .v2 .prwrap{padding-left:8px;padding-right:8px}
+  .v2 .prtable tbody :is(td,th),.v2 .prtable tbody th[scope=row]{padding-left:6px}
 }
 
 /* subscription callback card (inside the app shell) */
