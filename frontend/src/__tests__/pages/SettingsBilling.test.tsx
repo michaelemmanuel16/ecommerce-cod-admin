@@ -51,7 +51,7 @@ describe('Billing & plans tab (M3-T65, F-1234)', () => {
     expect(screen.queryByText('None')).not.toBeInTheDocument();
     expect(screen.getByText('1,445')).toBeInTheDocument();
     expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
-    expect(screen.queryByText(/near your plan limit/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Orders still come in/)).not.toBeInTheDocument();
     // Free is not offered in the plan list
     expect(screen.getAllByRole('heading', { level: 4 }).map((h) => h.textContent)).toEqual(['Starter', 'Growth', 'Scale', 'Enterprise']);
   });
@@ -75,16 +75,30 @@ describe('Billing & plans tab (M3-T65, F-1234)', () => {
     const bar = await screen.findByRole('progressbar');
     expect(bar).toHaveAttribute('aria-valuenow', '29');
     expect(screen.getByText('of 5,000')).toBeInTheDocument();
-    expect(screen.queryByText(/near your plan limit/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Orders still come in/)).not.toBeInTheDocument();
     expect(screen.getByText(/Renews on/)).toHaveTextContent('card ending 4081');
   });
 
-  it('shows the soft notice from 90 percent and never blocking text', async () => {
-    getSubscription.mockResolvedValue(growth(4600));
+  it('warns from 80 percent, never earlier, and with no blocking text', async () => {
+    getSubscription.mockResolvedValue(growth(3999)); // rounds to 80% on the bar, but is under it
+    const under = render(<BillingTab />);
+    await screen.findByRole('progressbar');
+    expect(screen.queryByText(/Orders still come in/)).not.toBeInTheDocument();
+    under.unmount();
+
+    getSubscription.mockResolvedValue(growth(4000));
     const { container } = render(<BillingTab />);
-    expect(await screen.findByText('You are near your plan limit.')).toBeInTheDocument();
-    expect(container.textContent).not.toMatch(/over the limit|new orders wait|blocked/i);
+    expect(await screen.findByText('You have 4,000 orders this month. Your plan includes 5,000.')).toBeInTheDocument();
+    expect(container.textContent).not.toMatch(/Extra orders cost|over the limit|new orders wait|blocked/i);
     expect(screen.getByRole('button', { name: 'Switch to Scale' })).toBeEnabled();
+  });
+
+  it('at 100 percent shows the extra-order price beside the price of the next plan up', async () => {
+    getSubscription.mockResolvedValue(growth(5000));
+    render(<BillingTab />);
+    expect(await screen.findByText(/Extra orders cost/)).toHaveTextContent(
+      'Orders still come in. Extra orders cost ₦12,000 for each 1,000. Scale costs ₦65,000 a month for 20,000 orders.',
+    );
   });
 
   it('cancel asks first, keeps access until the cycle end, then reloads the subscription', async () => {
@@ -133,7 +147,7 @@ describe('Billing & plans tab (M3-T65, F-1234)', () => {
     render(<BillingTab />);
     expect(await screen.findByText('Your free trial ended on Jan 02, 2026.')).toBeInTheDocument();
     expect(screen.getByText('Trial ended')).toBeInTheDocument();
-    expect(screen.getByText(/nothing is blocked\. Pick a plan below/)).toBeInTheDocument();
+    expect(screen.getByText(/nothing is blocked\. Pick a plan and pay to continue/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Subscribe to Growth' })).toBeEnabled();
   });
 
@@ -141,8 +155,8 @@ describe('Billing & plans tab (M3-T65, F-1234)', () => {
     getSubscription.mockResolvedValue(growth(10, { subscriptionStatus: 'trialing', subscriptionCode: null, trialEndsAt: '2026-01-02T12:00:00.000Z' }));
     getPlans.mockResolvedValue(PLANS.map((p) => ({ ...p, paystackPlanCode: null })));
     render(<BillingTab />);
-    expect(await screen.findByText(/You can subscribe here soon/)).toBeInTheDocument();
-    expect(screen.queryByText(/Pick a plan below/)).not.toBeInTheDocument();
+    expect(await screen.findByText(/You can subscribe soon/)).toBeInTheDocument();
+    expect(screen.queryByText(/Pick a plan/)).not.toBeInTheDocument();
   });
 
   it('billing not enabled shows the set-up note and no subscribe buttons', async () => {

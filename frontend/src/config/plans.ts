@@ -1,12 +1,14 @@
 /**
  * The approved plans (owner, 5 Dec 2026) for the public Pricing page and signup. Prices are in ₦ a month.
  * The same prices, order and staff limits are in the backend `plans` table (migration 20261226060000), which the
- * signed-in Billing tab reads. Change both together.
+ * signed-in Billing tab reads. Change both together. The extra-order price is only here.
  */
 export type PaidPlanName = 'starter' | 'growth' | 'scale';
 export type PlanName = PaidPlanName | 'enterprise';
 
 export const TRIAL_DAYS = 7;
+/** Extra orders are sold in full blocks of this many. */
+export const EXTRA_ORDERS_BLOCK = 1000;
 export const SALES_EMAIL = 'support@codadminpro.com';
 
 export interface PlanInfo {
@@ -14,20 +16,25 @@ export interface PlanInfo {
   displayName: string;
   /** Null: the price is agreed with sales. */
   priceNGN: number | null;
+  /** Price in ₦ of one block of EXTRA_ORDERS_BLOCK orders over the monthly limit. Null: agreed with sales. */
+  extraOrdersPriceNGN: number | null;
   bestFor: string;
   recommended?: boolean;
 }
 
 export const PLANS: PlanInfo[] = [
-  { name: 'starter', displayName: 'Starter', priceNGN: 15000, bestFor: 'A new store with a small team' },
-  { name: 'growth', displayName: 'Growth', priceNGN: 30000, bestFor: 'A store that runs ads every day', recommended: true },
-  { name: 'scale', displayName: 'Scale', priceNGN: 65000, bestFor: 'A large team or two businesses' },
-  { name: 'enterprise', displayName: 'Enterprise', priceNGN: null, bestFor: 'Custom limits and support' },
+  { name: 'starter', displayName: 'Starter', priceNGN: 15000, extraOrdersPriceNGN: 15000, bestFor: 'A new store with a small team' },
+  { name: 'growth', displayName: 'Growth', priceNGN: 30000, extraOrdersPriceNGN: 12000, bestFor: 'A store that runs ads every day', recommended: true },
+  { name: 'scale', displayName: 'Scale', priceNGN: 65000, extraOrdersPriceNGN: 8000, bestFor: 'A large team or two businesses' },
+  { name: 'enterprise', displayName: 'Enterprise', priceNGN: null, extraOrdersPriceNGN: null, bestFor: 'Custom limits and support' },
 ];
 
 /** Keep in step with SELF_SERVE_PLAN_NAMES in backend/src/config/billing.ts. The plan a new seller can start a trial on, from the ?plan= value; undefined for Enterprise or an unknown name. */
 export const selfServePlan = (name: string | null | undefined): PlanInfo | undefined =>
   PLANS.find((p) => p.priceNGN !== null && p.name === name?.toLowerCase());
+
+/** The extra-order price of a plan; null for Enterprise or an unknown name. */
+export const extraOrdersPrice = (name: string): number | null => PLANS.find((p) => p.name === name)?.extraOrdersPriceNGN ?? null;
 
 /** One value per plan, in the order of PLANS. true = included, false = not included. */
 type Cells = [string | boolean, string | boolean, string | boolean, string | boolean];
@@ -43,7 +50,7 @@ const FROM_SCALE: Cells = [false, false, true, true];
 
 export const LIMIT_ROWS: PlanRow[] = [
   { label: 'Orders a month', cells: ['1,500', '5,000', '20,000', 'Unlimited'] },
-  { label: 'Extra 1,000 orders', cells: ['₦15,000', '₦12,000', '₦8,000', 'Custom'] },
+  { label: 'Extra 1,000 orders', cells: PLANS.map((p) => (p.extraOrdersPriceNGN === null ? 'Custom' : `₦${p.extraOrdersPriceNGN.toLocaleString('en-US')}`)) as Cells },
   { label: 'Staff', cells: ['5', '15', 'Unlimited', 'Unlimited'] },
   { label: 'Products', cells: ['10', 'Unlimited', 'Unlimited', 'Unlimited'] },
   { label: 'Checkout forms', cells: ['5', 'Unlimited', 'Unlimited', 'Unlimited'] },
