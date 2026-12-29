@@ -7,6 +7,7 @@ import { readDateBound } from '../utils/kpiRequest';
 import { ALL_STATUSES } from '../services/orderStateMachine';
 import orderDetailService from '../services/orderDetailService';
 import { AppError } from '../middleware/errorHandler';
+import { getShortages } from '../services/stockService';
 import agingService from '../services/agingService';
 import { hasPermission } from '../middleware/auth';
 import { fullName } from '../utils/nameUtils';
@@ -147,6 +148,8 @@ export const createOrder = async (req: AuthRequest, res: Response): Promise<void
       customerConfirmed
     } = req.body;
 
+    // Read first: after the save the order's own units can count as reserved
+    const stockWarnings = await getShortages(orderItems.map((i: { productId: unknown; quantity: unknown }) => ({ productId: Number(i.productId), quantity: Number(i.quantity) })));
     const order = await orderService.createOrder({
       customerId,
       customerPhone,
@@ -176,7 +179,7 @@ export const createOrder = async (req: AuthRequest, res: Response): Promise<void
     // Invalidate analytics cache
     clearCache('/api/analytics');
 
-    res.status(201).json({ order });
+    res.status(201).json({ order, stockWarnings });
   } catch (error) {
     throw error;
   }

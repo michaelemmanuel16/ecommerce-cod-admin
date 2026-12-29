@@ -18,8 +18,9 @@ vi.mock('../../services/customers.service', () => ({ customersService: { findByP
 vi.mock('../../services/products.service', () => ({
   productsService: {
     getProducts: () => Promise.resolve([
-      { id: 1, name: 'Copybook set', price: 249, stockQuantity: 10, isActive: true },
-      { id: 2, name: 'Refill pens', price: 40, stockQuantity: 3, isActive: true },
+      { id: 1, name: 'Copybook set', price: 249, onHandTotal: 14, reservedTotal: 4, isActive: true },
+      { id: 2, name: 'Refill pens', price: 40, onHandTotal: 129, reservedTotal: 141, isActive: true },
+      { id: 3, name: 'Copybook PDF', price: 20, onHandTotal: null, reservedTotal: null, isActive: true },
     ]),
   },
 }));
@@ -98,7 +99,7 @@ describe('New order sheet (M3-T45, F-317)', () => {
   });
 
   it('creates the order with the PRD fields, never a status, and toasts the order number', async () => {
-    svc.createManualOrder.mockResolvedValue({ id: 9, orderNumber: 'ORD-0009' });
+    svc.createManualOrder.mockResolvedValue({ id: 9, orderNumber: 'ORD-0009', stockWarnings: [] });
     renderSheet();
     const u = await fillBasics();
     const total = screen.getByLabelText(/Order total/);
@@ -122,7 +123,7 @@ describe('New order sheet (M3-T45, F-317)', () => {
   });
 
   it('does not send a rep or agent, and does not show the fields, without orders:assign', async () => {
-    svc.createManualOrder.mockResolvedValue({ id: 9, orderNumber: 'ORD-0009' });
+    svc.createManualOrder.mockResolvedValue({ id: 9, orderNumber: 'ORD-0009', stockWarnings: [] });
     renderSheet({ canAssign: false });
     expect(screen.queryByLabelText('Call rep')).toBeNull();
     expect(screen.queryByLabelText('Delivery agent')).toBeNull();
@@ -147,15 +148,27 @@ describe('New order sheet (M3-T45, F-317)', () => {
     expect(svc.createManualOrder).not.toHaveBeenCalled();
   });
 
-  it('blocks a line above the available stock and shows the units available', async () => {
+  it('warns above the free stock (on hand less reserved) and still creates the order', async () => {
+    svc.createManualOrder.mockResolvedValue({ id: 9, orderNumber: 'ORD-0009', stockWarnings: [{ productId: 1, name: 'Copybook set', free: 10, requested: 11 }] });
     renderSheet();
     const u = await fillBasics();
+    expect(screen.queryByText(/free in stock/)).toBeNull();
     const qty = screen.getByLabelText('Qty');
     await u.clear(qty);
     await u.type(qty, '11');
-    expect(screen.getByText('Only 10 available.')).toBeInTheDocument();
+    expect(screen.getByText(/^10 free in stock, this order needs 11\. You can still create it\./)).toBeInTheDocument();
     await u.click(screen.getByRole('button', { name: /Create order/ }));
-    expect(svc.createManualOrder).not.toHaveBeenCalled();
+    await waitFor(() => expect(svc.createManualOrder).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText('Order ORD-0009 created. Stock was short: 10 free of Copybook set')).toBeInTheDocument();
+  });
+
+  it('shows a free stock below zero first in the warning; a digital product has no warning', async () => {
+    renderSheet();
+    const u = await fillBasics();
+    await u.selectOptions(screen.getByLabelText('Product'), 'Refill pens');
+    expect(screen.getByText(/^−12 free in stock, this order needs 1\./)).toBeInTheDocument();
+    await u.selectOptions(screen.getByLabelText('Product'), 'Copybook PDF');
+    expect(screen.queryByText(/free in stock/)).toBeNull();
   });
 
   it('shows "Existing customer: name, N orders" with a link when the phone matches', async () => {
@@ -188,7 +201,7 @@ describe('New order sheet (M3-T45, F-317)', () => {
   });
 
   it('sends the nearest landmark when it is filled, and not when it is empty', async () => {
-    svc.createManualOrder.mockResolvedValue({ id: 9, orderNumber: 'ORD-0009' });
+    svc.createManualOrder.mockResolvedValue({ id: 9, orderNumber: 'ORD-0009', stockWarnings: [] });
     renderSheet();
     const u = await fillBasics();
     await u.type(screen.getByLabelText(/Nearest landmark/), 'Opposite Kejetia market');

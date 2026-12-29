@@ -1,12 +1,12 @@
 /**
  * The plan for the amount a delivery partner collected (collectedAmount on the move to delivered): lower becomes discount, a
- * higher amount only as whole extra units of a single-line order, everything else is refused. Pure: no database.
+ * higher amount adds whole units of a single-line order or, for any other gap, changes the money only. Pure: no database.
  */
 import { describe, it, expect } from '@jest/globals';
 import { planCollectedAmount, collectedNote } from '../../services/collectedAmount';
 import { needsConfirm, movesMoney } from '../../config/confirmRules';
 
-const order = (cod: number | null, items = [{ id: 1, quantity: 1, unitPrice: 200 }], total = cod ?? 0) => ({ totalAmount: total, codAmount: cod, orderItems: items });
+const order = (cod: number | null, items = [{ id: 1, quantity: 1, unitPrice: 200 }], total = cod ?? 0, depositPaid = 0) => ({ totalAmount: total, codAmount: cod, depositPaid, orderItems: items });
 
 describe('planCollectedAmount', () => {
   it('does nothing when the amounts match', () => {
@@ -18,7 +18,7 @@ describe('planCollectedAmount', () => {
     const plan = planCollectedAmount(order(400), 200);
     expect(plan).toMatchObject({ kind: 'discount' });
     expect(plan.discount!.toString()).toBe('200');
-    expect(collectedNote(plan)).toBe('Logiswift collected 200.00, app had 400.00');
+    expect(collectedNote(plan)).toBe('Partner collected 200.00, order was 400.00');
   });
 
   it('a higher amount of one more unit raises the quantity', () => {
@@ -31,17 +31,30 @@ describe('planCollectedAmount', () => {
     expect(planCollectedAmount(order(200), 600)).toMatchObject({ kind: 'quantity', extraUnits: 2 });
   });
 
-  it('a higher amount that is not whole units is refused', () => {
-    expect(() => planCollectedAmount(order(200), 350)).toThrow(/whole number of units/);
+  it.each([
+    ['400 collected 500', order(400, [{ id: 1, quantity: 1, unitPrice: 400 }]), 500, '400', '500'],
+    ['250 collected 400', order(250, [{ id: 1, quantity: 1, unitPrice: 250 }]), 400, '250', '400'],
+    ['two lines, a gap of one unit', order(200, [{ id: 1, quantity: 1, unitPrice: 100 }, { id: 2, quantity: 1, unitPrice: 100 }]), 300, '200', '300'],
+    ['a free line', order(200, [{ id: 1, quantity: 1, unitPrice: 0 }]), 300, '200', '300'],
+    ['a deposit stays in the total', order(400, [{ id: 1, quantity: 1, unitPrice: 500 }], 500, 100), 450, '400', '550'],
+    // The COD amount is behind the total: the gap says nothing about units, and the total goes to what was collected
+    ['a COD amount that is not the total', order(200, [{ id: 1, quantity: 2, unitPrice: 200 }], 400), 400, '200', '400'],
+  ])('a higher amount that is not whole units changes the money only: %s', (_name, input, collected, previous, total) => {
+    const plan = planCollectedAmount(input, collected);
+    expect(plan.kind).toBe('amount');
+    expect(plan.extraUnits).toBeUndefined();
+    expect([plan.previous.toString(), plan.total!.toString()]).toEqual([previous, total]);
   });
 
-  it('a higher amount on an order with two lines is refused', () => {
-    const items = [{ id: 1, quantity: 1, unitPrice: 100 }, { id: 2, quantity: 1, unitPrice: 100 }];
-    expect(() => planCollectedAmount(order(200, items), 300)).toThrow(/single-line/);
-  });
-
-  it('a higher amount on an order with no COD amount is refused unless it is whole units', () => {
-    expect(() => planCollectedAmount(order(null), 150)).toThrow(/whole number of units/);
+  it.each([[null], [0]])('a COD amount of %s never adds units: the collected amount is compared with the order total', (cod) => {
+    const at = (collected: number) => planCollectedAmount(order(cod, undefined, 200), collected);
+    expect(at(400)).toMatchObject({ kind: 'amount' }); // two units' worth, still no unit
+    expect(at(400).previous.toString()).toBe('200');
+    expect(at(150)).toMatchObject({ kind: 'discount' });
+    expect(at(150).discount!.toString()).toBe('50');
+    // Equal to the total: the COD amount is still filled in, or no revenue would post
+    expect(at(200)).toMatchObject({ kind: 'amount' });
+    expect(at(200).total!.toString()).toBe('200');
   });
 
   it('zero or negative is refused', () => {

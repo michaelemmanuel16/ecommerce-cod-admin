@@ -33,3 +33,10 @@ export const unitsByProduct = (lines: DraftLine[]): Map<number, number> => {
   for (const l of lines) if (l.productId) out.set(l.productId, (out.get(l.productId) ?? 0) + num(l.qty));
   return out;
 };
+
+/** On hand less reserved. null: the product has no stock to count (digital) or the figure is not known. */
+export const freeStock = (p: { onHandTotal?: number | null; reservedTotal?: number | null } | undefined): number | null =>
+  (p?.onHandTotal == null ? null : p.onHandTotal - (p.reservedTotal ?? 0));
+
+/** "−12 free", with a real minus sign. */
+export const freeText = (free: number): string => `${free < 0 ? '−' : ''}${Math.abs(free)} free`;

@@ -16,7 +16,7 @@ import { formatCurrency, formatPhoneLocal } from '../../utils/format';
 import { formatOrderNumber } from '../../utils/orderNumber';
 import type { Option } from './useFilterOptions';
 import { phoneOk } from '../../utils/phone';
-import { asNumber, computedTotal, linesSum, totalGap, unitsByProduct, type DraftLine } from './newOrder';
+import { asNumber, computedTotal, freeStock, freeText, linesSum, totalGap, unitsByProduct, type DraftLine } from './newOrder';
 
 interface NewOrderSheetProps {
   open: boolean;
@@ -64,7 +64,6 @@ const EMPTY: Form = {
 
 let nextKey = 1;
 const blankLine = (): DraftLine => ({ key: nextKey++, productId: null, qty: '1', price: '' });
-const available = (p: Product | undefined): number => (p ? p.stockQuantity ?? p.stock ?? 0 : 0);
 const messageOf = (e: unknown): string => apiErrorMessage(e, 'The order could not be created');
 
 /**
@@ -143,17 +142,17 @@ export function NewOrderSheet({ open, onClose, onCreated, customerId, canAssign,
     setLine(key, { productId: p ? p.id : null, price: p ? String(p.price) : '' });
   };
 
-  const stockProblem = (l: DraftLine): string => {
+  /** Low stock warns and never blocks: the stock figure can be behind the real count (PRODUCT.md). */
+  const stockWarning = (l: DraftLine): string => {
     const p = productOf(l.productId);
-    if (!p) return '';
-    const have = available(p);
-    return (asked.get(p.id) ?? 0) > have ? `Only ${have} available.` : '';
+    const free = freeStock(p);
+    const units = p ? asked.get(p.id) ?? 0 : 0;
+    return free !== null && units > free ? `${freeText(free)} in stock, this order needs ${units}. You can still create it. Check the stock count.` : '';
   };
   const lineProblem = (l: DraftLine): string => {
     if (!l.productId) return tried ? 'Choose a product.' : '';
     const q = asNumber(l.qty);
-    if (!Number.isInteger(q) || q < 1) return tried ? 'Quantity must be 1 or more.' : '';
-    return stockProblem(l);
+    return tried && (!Number.isInteger(q) || q < 1) ? 'Quantity must be 1 or more.' : '';
   };
 
   const problems = {
@@ -164,7 +163,7 @@ export function NewOrderSheet({ open, onClose, onCreated, customerId, canAssign,
     town: !form.town.trim() ? 'Choose or type the city/town.' : '',
     total: form.total !== null && (form.total.trim() === '' || asNumber(form.total) < 0) ? 'Enter the order total.' : '',
   };
-  const lineOk = (l: DraftLine) => !!l.productId && Number.isInteger(asNumber(l.qty)) && asNumber(l.qty) >= 1 && !stockProblem(l);
+  const lineOk = (l: DraftLine) => !!l.productId && Number.isInteger(asNumber(l.qty)) && asNumber(l.qty) >= 1;
   const blocked = Object.values(problems).some(Boolean) || !lines.every(lineOk);
   const shown = (key: keyof typeof problems) => (tried ? problems[key] : '');
 
@@ -192,7 +191,8 @@ export function NewOrderSheet({ open, onClose, onCreated, customerId, canAssign,
         ...(canAssign && form.repId && { customerRepId: Number(form.repId) }),
         ...(canAssign && form.agentId && { deliveryAgentId: Number(form.agentId) }),
       });
-      say(`Order ${order.orderNumber || formatOrderNumber(order.id)} created`);
+      const short = order.stockWarnings.map((w) => `${freeText(w.free)} of ${w.name}`).join(', ');
+      say(`Order ${order.orderNumber || formatOrderNumber(order.id)} created${short ? `. Stock was short: ${short}` : ''}`);
       onCreated();
       onClose();
     } catch (e) {
@@ -269,6 +269,7 @@ export function NewOrderSheet({ open, onClose, onCreated, customerId, canAssign,
         </h4>
         {lines.map((l, i) => {
           const problem = lineProblem(l);
+          const warning = stockWarning(l);
           return (
             <div key={l.key} className="no-line">
               <div className="nl">
@@ -291,6 +292,7 @@ export function NewOrderSheet({ open, onClose, onCreated, customerId, canAssign,
                 </Button>
               </div>
               {problem && <p className="err">{problem}</p>}
+              {warning && <p className="hint no-gap" role="status">{warning}</p>}
             </div>
           );
         })}

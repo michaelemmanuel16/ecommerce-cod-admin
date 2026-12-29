@@ -8,6 +8,7 @@ import { prismaBase } from '../../utils/prisma';
 import { runInTenant } from '../../utils/tenantContext';
 import { transitionOrder, TransitionActor } from '../../services/orderStateMachine';
 import orderService from '../../services/orderService';
+import { FinancialSyncService } from '../../services/financialSyncService';
 import { seedTenantDefaults } from '../../services/tenantDefaultsService';
 import { GL_ACCOUNTS } from '../../config/glAccounts';
 import { createTenant, deleteTenantRows } from './helpers/twoTenants';
@@ -80,7 +81,7 @@ describe('collectedAmount on delivered', () => {
     expect(Number(order.deliveryFee)).toBe(20); // 10 percent of 200, not of 400
 
     const history = await prismaBase.orderHistory.findFirstOrThrow({ where: { orderId: id, status: 'delivered' } });
-    expect(history.notes).toBe('Logiswift ABC123 · Logiswift collected 200.00, app had 400.00');
+    expect(history.notes).toBe('Logiswift ABC123 · Partner collected 200.00, order was 400.00');
     expect(history.metadata).toMatchObject({ collectedAmount: { collected: '200.00', previous: '400.00', adjusted: 'discount' } });
   });
 
@@ -102,14 +103,42 @@ describe('collectedAmount on delivered', () => {
     expect(Number(order.landedCostTotal)).toBe(50);
   });
 
-  it('higher by a part of a unit is refused and the order is left as it was', async () => {
-    const id = await mk(1, 200);
-    await expect(deliver(id, 350)).rejects.toThrow(/whole number of units/);
+  /** The partner's collection and the COD transaction, as the queued sync writes them after the move. */
+  const syncOf = async (id: number) => {
+    await inTenant(() => FinancialSyncService.batchSyncOrders([id]));
+    const collection = await prismaBase.agentCollection.findUniqueOrThrow({ where: { orderId: id } });
+    const cod = await prismaBase.transaction.findFirstOrThrow({ where: { orderId: id, type: 'cod_collection' } });
+    return { net: Number(collection.amount), cod: Number(cod.amount) };
+  };
+  const swiftLevel = async () => levelAt((await prismaBase.stockLocation.findFirstOrThrow({ where: { tenantId, name: 'Logiswift' } })).id, productId);
+
+  it.each([
+    ['400 collected 500', { lines: [400], cod: 400, collected: 500 }],
+    ['250 collected 400', { lines: [250], cod: 250, collected: 400 }],
+    ['two lines', { lines: [200, 200], cod: 400, collected: 600 }],
+    ['an empty COD amount', { lines: [200], cod: null, collected: 400 }],
+    ['a zero COD amount', { lines: [200], cod: 0, collected: 400 }],
+    ['an empty COD amount, the total collected', { lines: [200], cod: null, collected: 200 }],
+  ])('higher, not whole units: %s. Total, revenue and collection become the collected amount; units and stock follow the order', async (_name, { lines, cod, collected }) => {
+    const total = lines.reduce((a, b) => a + b, 0);
+    const id = await mk(1, lines[0]);
+    for (const unit of lines.slice(1)) await prismaBase.orderItem.create({ data: { orderId: id, productId, quantity: 1, unitPrice: unit, totalPrice: unit } });
+    await prismaBase.order.update({ where: { id }, data: { subtotal: total, totalAmount: total, codAmount: cod } });
+    const before = await swiftLevel();
+
+    const preview = await inTenant(() => orderService.previewStatusUpdate(id, { status: 'delivered', actor: INTEGRATION, collectedAmount: collected }));
+    expect(preview.accounting).toMatchObject({ revenue: 'post', amount: `${collected}.00` });
+    await deliver(id, collected);
+
     const order = await orderOf(id);
-    expect(order.status).toBe('out_for_delivery');
-    expect(Number(order.codAmount)).toBe(200);
-    expect(order.orderItems[0].quantity).toBe(1);
-    expect(await prismaBase.orderHistory.count({ where: { orderId: id, status: 'delivered' } })).toBe(0);
+    expect(order.status).toBe('delivered');
+    expect([Number(order.totalAmount), Number(order.codAmount), Number(order.subtotal), Number(order.discount)]).toEqual([collected, collected, total, 0]);
+    expect(order.orderItems.map((i) => i.quantity)).toEqual(lines.map(() => 1));
+    expect(await swiftLevel()).toBe(before - lines.length);
+    expect(await revenueOf(id)).toBe(collected);
+    expect(await syncOf(id)).toEqual({ net: collected * 0.9, cod: collected }); // the partner keeps its 10 percent fee
+    const history = await prismaBase.orderHistory.findFirstOrThrow({ where: { orderId: id, status: 'delivered' } });
+    expect(history.notes).toBe(`Logiswift ABC123 · Partner collected ${collected}.00, order was ${total}.00`);
   });
 
   it('the same amount changes nothing and adds no note', async () => {
@@ -136,12 +165,13 @@ describe('collectedAmount on delivered', () => {
     await expect(inTenant(() => orderService.previewStatusUpdate(id, { status: 'returned', actor: INTEGRATION, collectedAmount: 100 }))).rejects.toThrow(/only be sent with a move to delivered/);
   });
 
-  it('the preview shows the collected amount as the revenue and refuses what the move would refuse', async () => {
+  it('the preview shows the collected amount as the revenue and says what changes', async () => {
     const id = await mk(2, 200);
     const preview = await inTenant(() => orderService.previewStatusUpdate(id, { status: 'delivered', actor: INTEGRATION, collectedAmount: 200 }));
     expect(preview.accounting).toMatchObject({ revenue: 'post', amount: '200.00' });
     expect(preview.collected).toMatchObject({ previous: '400.00', collected: '200.00', change: 'discount +200.00' });
-    await expect(inTenant(() => orderService.previewStatusUpdate(id, { status: 'delivered', actor: INTEGRATION, collectedAmount: 450 }))).rejects.toThrow(/whole number of units/);
+    const higher = await inTenant(() => orderService.previewStatusUpdate(id, { status: 'delivered', actor: INTEGRATION, collectedAmount: 450 }));
+    expect(higher.collected).toMatchObject({ previous: '400.00', collected: '450.00', change: 'total 450.00, quantity stays the same' });
     expect(Number((await orderOf(id)).codAmount)).toBe(400); // a preview writes nothing
   });
 });

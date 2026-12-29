@@ -60,6 +60,9 @@ export interface StockRow {
   archived: boolean;
   onHand: number;
   reserved: number;
+  /** Units on orders that are out for delivery with this holder: a part of `reserved`. */
+  outForDelivery: number;
+  /** Units of stock transfers to this location that are not confirmed yet. Not orders. */
   inTransit: number;
   count: CountCompare | null;
 }

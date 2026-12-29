@@ -463,7 +463,7 @@ async function move(
   let note = options.note;
   if (options.collectedAmount !== undefined) {
     const items = await tx.orderItem.findMany({ where: { orderId }, select: { id: true, quantity: true, unitPrice: true } });
-    const plan = planCollectedAmount({ totalAmount: order.totalAmount, codAmount: order.codAmount, orderItems: items }, options.collectedAmount);
+    const plan = planCollectedAmount({ totalAmount: order.totalAmount, codAmount: order.codAmount, depositPaid: order.depositPaid, orderItems: items }, options.collectedAmount);
     if (plan.kind !== 'none') {
       await applyCollectedPlan(tx, orderId, plan);
       order = await tx.order.findFirstOrThrow({ where: { id: orderId } });

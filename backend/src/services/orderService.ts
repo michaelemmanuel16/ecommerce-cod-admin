@@ -20,7 +20,7 @@ import { customerPhoneSearch, normalizePhone, normalizePhoneForStorage, phoneLoo
 import { ORDER_EVENT_INCLUDE } from './orderSideEffects';
 import { getAvailableMany, RESERVING } from './stockService';
 import assignmentService from './assignmentService';
-import { planCollectedAmount, CollectedPlan } from './collectedAmount';
+import { planCollectedAmount, collectedChange, CollectedPlan } from './collectedAmount';
 import { transitionOrder, checkTransition, allowedTransitions, actorOf, ownsOrder, TransitionActor, TransitionOptions } from './orderStateMachine';
 import { hasPermission } from './permissionService';
 import { findAndReactivateCustomerByPhone, findCustomerByPhoneIncludingArchived } from '../utils/customerLookup';
@@ -544,7 +544,7 @@ export class OrderService {
       throw new AppError('A confirmed order needs the person who took the call.', 400);
     }
 
-    // Validate products and check stock (batch query to avoid N+1)
+    // Validate products (batch query to avoid N+1)
     const productIds = [...new Set(data.orderItems.map(item => item.productId))];
     const products = await withSoftDeleted(() => prisma.product.findMany({
       where: { id: { in: productIds } }
@@ -591,20 +591,7 @@ export class OrderService {
 
     // Create order in transaction
     const created = await prisma.$transaction(async (tx) => {
-      // Available to sell: on hand less the units reserved for open orders (M4-T16). A digital product has no stock (absent from the map).
-      const availableById = await getAvailableMany(productIds, tx);
-      for (const item of data.webhook ? [] : data.orderItems) {
-        const available = availableById.get(item.productId);
-        if (available !== undefined && available < item.quantity) {
-          throw new AppError(
-            `Insufficient stock for product ${productMap.get(item.productId).name}.Current stock: ${available} `,
-            400
-          );
-        }
-      }
-
-
-      // Create order
+      // Low stock never blocks an order: the caller warns with `getShortages` (stockService)
       const newOrder = await tx.order.create({
         data: {
           customerId: customer.id,
@@ -1537,16 +1524,17 @@ export class OrderService {
     });
   }
 
-  /** The money an order's collected-amount plan reads (COD, total, each line), for the stale key of a proposal that carries one. */
+  /** The money an order's collected-amount plan reads (COD, total, deposit, each line), for the stale key of a proposal that carries one. */
   async collectedAmountInputs(orderId: number) {
     const order = await prisma.order.findFirst({
       where: { id: orderId, deletedAt: null },
-      select: { codAmount: true, totalAmount: true, orderItems: { select: { id: true, quantity: true, unitPrice: true }, orderBy: { id: 'asc' } } },
+      select: { codAmount: true, totalAmount: true, depositPaid: true, orderItems: { select: { id: true, quantity: true, unitPrice: true }, orderBy: { id: 'asc' } } },
     });
     if (!order) throw new AppError(`Order ${orderId} not found`, 404);
     return {
       codAmount: order.codAmount === null ? null : Money.toApi(order.codAmount),
       totalAmount: Money.toApi(order.totalAmount),
+      depositPaid: Money.toApi(order.depositPaid),
       items: order.orderItems.map((i) => ({ id: i.id, quantity: i.quantity, unitPrice: Money.toApi(i.unitPrice) })),
     };
   }
@@ -1805,7 +1793,7 @@ export class OrderService {
     if (data.collectedAmount !== undefined) {
       if (data.status !== 'delivered') throw new AppError('A collected amount can only be sent with a move to delivered.', 400, 'COLLECTED_AMOUNT_MISMATCH');
       const orderItems = await prisma.orderItem.findMany({ where: { orderId }, select: { id: true, quantity: true, unitPrice: true } });
-      collected = planCollectedAmount({ totalAmount: order.totalAmount, codAmount: order.codAmount, orderItems }, data.collectedAmount);
+      collected = planCollectedAmount({ totalAmount: order.totalAmount, codAmount: order.codAmount, depositPaid: order.depositPaid, orderItems }, data.collectedAmount);
     }
     const cod = collected && check.changed ? collected.collected : Money.orZero(order.codAmount);
     const posts = data.status === 'delivered' && check.changed && cod.gt(0);
@@ -1822,7 +1810,7 @@ export class OrderService {
       },
       collected: collected && check.changed && collected.kind !== 'none' ? {
         previous: Money.toApi(collected.previous), collected: Money.toApi(collected.collected),
-        change: collected.kind === 'discount' ? `discount +${Money.toApi(collected.discount!)}` : `quantity +${collected.extraUnits}`,
+        change: collectedChange(collected),
       } : null,
     };
   }

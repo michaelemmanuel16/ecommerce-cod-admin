@@ -638,7 +638,7 @@ describe('M7-T07: customer and order creation for reps', () => {
       expect(res.body.error ?? res.body.message).toContain('Archived packages are not selectable');
     });
 
-    it('stock check rejects order exceeding available stock (400)', async () => {
+    it('an order above the free stock is created with a warning (201)', async () => {
       // lowStockProductId has stockQuantity = 2
       const res = await request(app)
         .post('/api/orders')
@@ -652,8 +652,8 @@ describe('M7-T07: customer and order creation for reps', () => {
           orderItems: [{ productId: lowStockProductId, quantity: 10, unitPrice: 50 }],
         });
 
-      expect(res.status).toBe(400);
-      expect(res.body.error ?? res.body.message).toContain('Insufficient stock for product');
+      expect(res.status).toBe(201);
+      expect(res.body.stockWarnings).toMatchObject([{ productId: lowStockProductId, free: 2, requested: 10 }]);
     });
   });
 
