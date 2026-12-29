@@ -28,6 +28,7 @@ describe('TOOL_PERMISSIONS', () => {
     // The 14 tools old keys were issued with: a tool added later never reaches the Legacy role
     expect(legacy.tools).toHaveLength(14);
     expect(legacy.tools).not.toContain('partner_payout_record');
+    expect(legacy.tools).not.toContain('partner_payout_line_link');
     for (const t of ['comment_add', 'reminder_create', 'expense_add', 'stock_adjust', 'stock_transfer', 'stock_allocate']) expect(legacy.tools).not.toContain(t);
   });
 });

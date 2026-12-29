@@ -38,10 +38,12 @@
 .v2 .findings .filters{border-bottom:1px solid var(--line)}
 .v2 .findwrap td small{display:block;color:var(--ink-3);font-size:12px;white-space:normal;max-width:360px}
 .v2 .findwrap .fnote{white-space:normal;min-width:220px;max-width:380px}
+.v2 .findings .findacts{display:flex;gap:8px;justify-content:flex-end}
 .v2 .dlg .fform{display:flex;flex-direction:column;gap:14px}
 .v2 .dlg .fform textarea{width:100%;min-height:84px}
 .v2 .dlg .fmeta{color:var(--ink-2);font-size:13px}
 .v2 .dlg .fmeta b{color:var(--ink)}
+.v2 .dlg .linkplan{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px}
 
 /* Orders "Unpaid by agent" row line (new) */
 .v2 .ot .unpaidline{margin-top:3px;font-size:13px;font-weight:500;color:var(--coral)}

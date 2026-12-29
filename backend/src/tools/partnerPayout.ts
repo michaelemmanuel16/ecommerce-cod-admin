@@ -1,8 +1,9 @@
 import { z } from 'zod';
 import { defineTool, registerToolDef } from './registry';
 import { moneyFormatter } from './previewText';
-import { partnerPayoutSchema } from '../validators/partnerPayoutSchema';
+import { partnerPayoutSchema, payoutLineLinkToolSchema } from '../validators/partnerPayoutSchema';
 import { previewPartnerPayout, recordPartnerPayout } from '../services/partnerSettlementService';
+import { findPayoutLine, lineLinkState, linkPayoutLine, previewLineLink } from '../services/payoutLineLinkService';
 
 type PayoutPlan = ReturnType<typeof previewPartnerPayout>;
 /** The matcher run for one input object: the gate asks the preview and the stale key for the same input, so they share one run. A confirm parses a new input and runs again. */
@@ -62,5 +63,43 @@ registerToolDef(defineTool({
     trace.resourceId = String(settlement.id);
     trace.after = { status: settlement.status, replayed: settlement.replayed, payoutAmount: settlement.payoutAmount };
     return settlement;
+  },
+}));
+
+const STATUS_WORDS: Record<string, string> = { matched: 'matched', short: 'short', over: 'over', unmatched: 'lines to check' };
+
+registerToolDef(defineTool({
+  name: 'partner_payout_line_link',
+  description:
+    'Link one line of a saved partner payout to its order, when the line matched no order at the time (for example the order was not Delivered yet). ' +
+    'The money held for the line pays the order: the order is settled with the partner\'s real charge, the held amount goes down and the Finding of the line is closed. ' +
+    'The order must be delivered, assigned to the same partner and not settled yet. For an Owner or Admin agent; it always waits for a confirm. ' +
+    'Input: partnerId, reference (of the payout), externalOrderRef (the line as it was sent in the payout) and orderId (the CodAdmin order).',
+  input: payoutLineLinkToolSchema as z.ZodType<z.infer<typeof payoutLineLinkToolSchema>>,
+  kind: 'write',
+  money: true,
+  adminOnly: true,
+  preview: async (input) => {
+    const p = await previewLineLink(await findPayoutLine(input.partnerId, input.reference, input.externalOrderRef), input.orderId);
+    const fmt = await moneyFormatter();
+    const left = Number(p.orderLeftUnpaid) > 0 ? ` ${fmt(p.orderLeftUnpaid)} of the order stays unpaid.` : '';
+    const fee = p.charge === p.feeBooked ? '' : ` The delivery fee changes from ${fmt(p.feeBooked)} to ${fmt(p.charge)}.`;
+    return {
+      summary: `Link line "${p.externalOrderRef}" of payout "${p.reference}" from ${p.partnerName} to order #${p.orderId}: ${fmt(p.appliedToOrder)} of the held money pays the order.${left}${fee} Held money goes from ${fmt(p.heldBefore)} to ${fmt(p.heldAfter)}.`,
+      before: { payoutStatus: STATUS_WORDS[p.statusBefore], heldAsUnapplied: p.heldBefore, deliveryFee: p.feeBooked },
+      after: {
+        payoutStatus: STATUS_WORDS[p.statusAfter], heldAsUnapplied: p.heldAfter, deliveryFee: p.charge,
+        appliedToOrder: p.appliedToOrder, orderLeftUnpaid: p.orderLeftUnpaid, linesStillToCheck: p.unmatchedLinesLeft,
+      },
+    };
+  },
+  staleKey: async (input) => lineLinkState(await findPayoutLine(input.partnerId, input.reference, input.externalOrderRef), input.orderId),
+  handler: async (input, ctx, trace) => {
+    const lineId = await findPayoutLine(input.partnerId, input.reference, input.externalOrderRef);
+    const { link, settlement } = await linkPayoutLine({ id: ctx.actorId }, lineId, input.orderId);
+    trace.resourceId = String(settlement.id);
+    trace.before = { status: link.statusBefore, unappliedAmount: link.heldBefore };
+    trace.after = { status: link.statusAfter, unappliedAmount: link.heldAfter, linkedOrderId: link.orderId, appliedToOrder: link.appliedToOrder };
+    return { link, settlement };
   },
 }));

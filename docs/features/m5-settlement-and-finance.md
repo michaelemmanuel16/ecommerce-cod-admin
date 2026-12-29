@@ -349,3 +349,21 @@ Every Finance tab now follows `docs/mockups/v2/finance.html` in the v2 tokens (M
 - Left as is (no data): 3PL/Agent tag, AI-agent row in Rep commissions, "% of target", Payout history description.
 - Demo data: the margin moved 76% to 84% during the compare. No code wrote data; the likely cause is the stored date range (to 26 Oct vs 27 Oct).
 - Key files: `frontend/src/pages/Financial.tsx`, `pages/financial/AgentCollections.tsx`, `RepCommissions.tsx`, `profit/ProfitTrendCard.tsx`, `components/financial/BarList.tsx`, `CashExposureCard.tsx`, `ui-v2/Modal.tsx`, `backend/src/services/finance/profitService.ts`, `backend/src/routes/glRoutes.ts`.
+
+---
+
+## Link a held payout line to its order
+**Date:** 2026-12-29 | **Type:** feat
+
+### Summary
+A payout line that matched no order holds its money in 2040. The owner or an admin can now link the line to its order, so the held money pays that order.
+
+### Rules
+- **Match rule:** `refusalFor` in `settlementMatching.ts`, the same one a payout uses when it is saved. The order must be delivered, with the same partner, and not settled.
+- **Who:** the owner and admins, with `payouts:create`. In the app: Finance, Findings, "Link to order". Through MCP: `partner_payout_line_link`, for an Owner or Admin agent, always a proposal first (`adminOnly` in the tool registry).
+- **Ledger:** DR 2040 / CR 1015 for the money the order takes, dated the day of the link, source `agent_deposit`. When the charge differs from the fee booked, one more true-up entry DR 5070 / CR 1015 (or the reverse). Rejecting the deposit voids the link entry too.
+- **Amount:** the smallest of the line's net, the money still held, and what the order owes. Less money than the order owes leaves the order part paid and the payout short, as at save time.
+- **Written off:** when the "Extra deposit" Finding was written off, the money left 2040, so the link is refused.
+- **After a link:** the line's Finding is closed with the order number, the "Extra deposit" Finding goes down (closed at 0), and `settlementOutcome` gives the payout its status again.
+
+Code: `backend/src/services/payoutLineLinkService.ts`, `frontend/src/pages/financial/LinkLineModal.tsx`. Tests: `payoutLineLink.test.ts`, `LinkLineModal.test.tsx`.

@@ -271,7 +271,7 @@ export async function updateFinding(requester: Requester, id: number, change: Fi
 }
 
 /** What closing a Finding writes: its status, the note, and when and by whom (null for the system). The one place for every close. */
-const resolveData = (status: FindingStatus, explanation: string, resolvedById: number | null) =>
+export const resolveData = (status: FindingStatus, explanation: string, resolvedById: number | null) =>
   ({ status, explanation, resolvedAt: new Date(), resolvedById });
 
 /**

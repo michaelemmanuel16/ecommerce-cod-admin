@@ -25,7 +25,7 @@ export function cardTexts(preview: { summary: string; before?: unknown; after?: 
 }
 
 /** The write tools whose summary always names an amount. */
-const MONEY_TOOLS = ['expense_add', 'shipment_create', 'shipment_receive', 'collection_verify', 'deposit_create', 'partner_payout_record'];
+const MONEY_TOOLS = ['expense_add', 'shipment_create', 'shipment_receive', 'collection_verify', 'deposit_create', 'partner_payout_record', 'partner_payout_line_link'];
 
 export function expectPlainPreview(tool: string, preview: { summary: string; before?: unknown; after?: unknown }, opts: { money?: boolean } = {}): void {
   const texts = cardTexts(preview);

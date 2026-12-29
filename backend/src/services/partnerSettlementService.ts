@@ -22,7 +22,7 @@ import { resolveTenantId } from '../utils/tenantContext';
 import { getCurrency } from '../utils/currency';
 import { phoneLookupVariants } from '../utils/phone';
 import { formatOrderNumber, parseOrderNumber } from '../utils/orderNumber';
-import { loadOrdersByRefs } from '../utils/orderLookup';
+import { loadOrdersByRefs, LookupOrder } from '../utils/orderLookup';
 import { isUniqueViolation } from '../utils/prismaErrors';
 import { OPEN_COLLECTION_STATUSES, outstandingOf } from '../utils/collectionCash';
 import * as Money from '../utils/money';
@@ -56,14 +56,14 @@ export const parsePartnerPayout = (raw: unknown): PartnerPayoutInput => parseWit
 export const parseManualPayout = (raw: unknown): ManualPayoutInput => parseWith(manualPayoutSchema, raw, 'INVALID_PAYOUT');
 export const parseManualPreview = (raw: unknown): ManualPreviewInput => parseWith(manualPreviewSchema, raw, 'INVALID_PAYOUT');
 
-type SettlementWithLines = PartnerSettlement & { lines: PartnerSettlementLine[] };
-type FindingRef = { id: number; type: string };
+export type SettlementWithLines = PartnerSettlement & { lines: PartnerSettlementLine[] };
+export type FindingRef = { id: number; type: string };
 
 /** What the settlement keeps in `payload`: the input as received (a paid list) and the Findings the call opened, so a repeat can return them. */
 /** `owedOrders`: a manual payout keeps how many orders the partner owed for, beside `expectedNet` (what they owed). */
 /** `receiptUrl`: a manual payout may keep the link of its uploaded receipt photo. */
 /** `transferFee` (decimal string) and `feeExpenseId`: what the payment channel took from a manual payout, and the expense that books it. */
-interface SettlementPayload { input?: unknown; findings: FindingRef[]; owedOrders?: number; receiptUrl?: string; transferFee?: string; feeExpenseId?: number }
+export interface SettlementPayload { input?: unknown; findings: FindingRef[]; owedOrders?: number; receiptUrl?: string; transferFee?: string; feeExpenseId?: number }
 
 const lineView = (l: PartnerSettlementLine) => ({
   id: l.id,
@@ -108,7 +108,7 @@ export function settlementView(s: SettlementWithLines, extra: { replayed?: boole
 
 export type SettlementView = ReturnType<typeof settlementView>;
 
-const findExisting = (partnerId: number, reference: string) =>
+export const findExisting = (partnerId: number, reference: string) =>
   prisma.partnerSettlement.findFirst({ where: { partnerId, reference }, include: { lines: { orderBy: { id: 'asc' } } } });
 
 /** The first result again, for a repeated reference. */
@@ -125,8 +125,23 @@ function pushTo<V>(map: Map<string, V[]>, key: string, value: V): void {
   if (list) list.push(value); else map.set(key, [value]);
 }
 
+/** An order as the pure matcher sees it. */
+export function candidateOf(o: LookupOrder): OrderCandidate {
+  const c = o.agentCollection;
+  return {
+    id: o.id,
+    deliveryAgentId: o.deliveryAgentId,
+    status: o.status,
+    gross: Money.parse(o.codAmount ?? o.totalAmount),
+    deliveryFee: o.deliveryFee === null ? null : Money.parse(o.deliveryFee),
+    externalOrderId: o.externalOrderId,
+    phone: o.customer?.phoneNumber ?? null,
+    collection: c ? { id: c.id, status: c.status, amount: Money.parse(c.amount), allocatedAmount: Money.orZero(c.allocatedAmount), collectionDate: c.collectionDate } : null,
+  };
+}
+
 /** The partner's orders the lines may point at, in the shape the pure matcher wants. */
-async function loadMatchIndex(tx: TransactionClient, partnerId: number, lines: PartnerPayoutInput['lines']): Promise<MatchIndex> {
+export async function loadMatchIndex(tx: TransactionClient, partnerId: number, lines: PartnerPayoutInput['lines']): Promise<MatchIndex> {
   const ids = new Set<number>();
   for (const line of lines) {
     if (line.orderId !== undefined) ids.add(line.orderId);
@@ -141,17 +156,7 @@ async function loadMatchIndex(tx: TransactionClient, partnerId: number, lines: P
 
   const index: MatchIndex = { byId: new Map(), byExternalId: new Map(), byPhone: new Map() };
   for (const o of orders) {
-    const c = o.agentCollection;
-    const candidate: OrderCandidate = {
-      id: o.id,
-      deliveryAgentId: o.deliveryAgentId,
-      status: o.status,
-      gross: Money.parse(o.codAmount ?? o.totalAmount),
-      deliveryFee: o.deliveryFee === null ? null : Money.parse(o.deliveryFee),
-      externalOrderId: o.externalOrderId,
-      phone: o.customer?.phoneNumber ?? null,
-      collection: c ? { id: c.id, status: c.status, amount: Money.parse(c.amount), allocatedAmount: Money.orZero(c.allocatedAmount), collectionDate: c.collectionDate } : null,
-    };
+    const candidate = candidateOf(o);
     index.byId.set(o.id, candidate);
     if (o.externalOrderId) pushTo(index.byExternalId, o.externalOrderId, candidate);
     if (candidate.phone) {
@@ -275,12 +280,32 @@ const auditPayoutCall = (actor: SettlementActor, input: { partnerId: number; ref
     input, after: { status: view.status, replayed: view.replayed },
   });
 
+// ---- The Findings of a payout, in one place: a line matched at save time and a line linked later open the same ones ----
+
+type FindingInput = Prisma.FindingUncheckedCreateInput;
+type FindingOwner = { tenantId: string; id: number; reference: string };
+
+export const shortPayFinding = (s: FindingOwner, payout: Money.MoneyInput, expectedNet: Money.MoneyInput, amount: Money.Money): FindingInput => ({
+  tenantId: s.tenantId, type: 'short_pay', subjectType: 'partner_settlement', subjectId: String(s.id), amount,
+  note: `Settlement ${s.reference}: the payout of ${Money.toApi(payout)} is ${Money.toApi(amount)} less than the ${Money.toApi(expectedNet)} the list expects.`,
+});
+
+export const overPayFinding = (s: FindingOwner, payout: Money.MoneyInput, expectedNet: Money.MoneyInput, amount: Money.Money): FindingInput => ({
+  tenantId: s.tenantId, type: 'over_pay', subjectType: 'partner_settlement', subjectId: String(s.id), amount,
+  note: `Settlement ${s.reference}: the payout of ${Money.toApi(payout)} is ${Money.toApi(amount)} more than the ${Money.toApi(expectedNet)} the list expects.`,
+});
+
+export const chargeVarianceFinding = (s: FindingOwner, v: { lineId: number; orderId: number; booked: Money.Money; charge: Money.Money }): FindingInput => ({
+  tenantId: s.tenantId, type: 'charge_variance', subjectType: 'settlement_line', subjectId: String(v.lineId), amount: v.charge.minus(v.booked).abs(),
+  note: `Settlement ${s.reference}, order #${v.orderId}: the partner charged ${Money.toApi(v.charge)}, the fee booked was ${Money.toApi(v.booked)}.`,
+});
+
 // ---- Record partner payout (the paid-order list) ----
 
 interface PayoutContext { tenantId: string; currency: string; actor: SettlementActor; input: PartnerPayoutInput }
 
 /** Batched true-up: the collections' cash and the orders' fee change to the real charge, each in one statement, row counts compared. */
-async function applyTrueUps(
+export async function applyTrueUps(
   tx: TransactionClient,
   items: Array<{ collection: NonNullable<OrderCandidate['collection']>; orderId: number; charge: Money.Money; diff: Money.Money }>,
 ): Promise<void> {
@@ -370,26 +395,18 @@ async function applyPayout(tx: TransactionClient, { tenantId, currency, actor, i
   const outcome = settlementOutcome({ unmatchedLines: unmatchedLines.length, payout: input.payoutAmount, expectedNet });
   const needsReview = isChargeVariance(feeBooked, feeCharged);
 
-  const wanted: Array<Prisma.FindingUncheckedCreateInput> = [];
-  const want = (type: Prisma.FindingUncheckedCreateInput['type'], subjectType: string, subjectId: number, amount: Money.Money, note: string) =>
-    wanted.push({ tenantId, type, subjectType, subjectId: String(subjectId), amount, note });
-  if (outcome.shortAmount.gt(0)) {
-    want('short_pay', 'partner_settlement', settlement.id, outcome.shortAmount,
-      `Settlement ${input.reference}: the payout of ${Money.toApi(input.payoutAmount)} is ${Money.toApi(outcome.shortAmount)} less than the ${Money.toApi(expectedNet)} the list expects.`);
-  }
+  const owner = { tenantId, id: settlement.id, reference: input.reference };
+  const wanted: FindingInput[] = [];
+  if (outcome.shortAmount.gt(0)) wanted.push(shortPayFinding(owner, input.payoutAmount, expectedNet, outcome.shortAmount));
   // Cash above the open collections is already reported by the deposit entry as excess_deposit
-  if (outcome.overAmount.gt(0) && plan.remaining.isZero()) {
-    want('over_pay', 'partner_settlement', settlement.id, outcome.overAmount,
-      `Settlement ${input.reference}: the payout of ${Money.toApi(input.payoutAmount)} is ${Money.toApi(outcome.overAmount)} more than the ${Money.toApi(expectedNet)} the list expects.`);
-  }
+  if (outcome.overAmount.gt(0) && plan.remaining.isZero()) wanted.push(overPayFinding(owner, input.payoutAmount, expectedNet, outcome.overAmount));
   for (const line of unmatchedLines) {
-    want('unmatched_line', 'settlement_line', line.id, Money.sub(line.expAmount, line.charge),
-      `Settlement ${input.reference}, line "${line.externalOrderRef}": ${line.note ?? 'no order matches'}.`);
+    wanted.push({
+      tenantId, type: 'unmatched_line', subjectType: 'settlement_line', subjectId: String(line.id), amount: Money.sub(line.expAmount, line.charge),
+      note: `Settlement ${input.reference}, line "${line.externalOrderRef}": ${line.note ?? 'no order matches'}.`,
+    });
   }
-  for (const v of variances) {
-    want('charge_variance', 'settlement_line', v.lineId, v.charge.minus(v.booked).abs(),
-      `Settlement ${input.reference}, order #${v.orderId}: the partner charged ${Money.toApi(v.charge)}, the fee booked was ${Money.toApi(v.booked)}.`);
-  }
+  for (const v of variances) wanted.push(chargeVarianceFinding(owner, v));
   const ids = await openFindingsOnce(wanted, tx);
   const findings: FindingRef[] = wanted.map((w, i) => ({ type: w.type, id: ids[i] }));
   if (excessFindingId !== null) findings.push({ type: 'excess_deposit', id: excessFindingId });
@@ -465,7 +482,7 @@ export async function previewPartnerPayout(input: PartnerPayoutInput) {
   };
 }
 
-const partnerName = (p: { firstName?: string | null; lastName?: string | null }) => `${p.firstName ?? ''} ${p.lastName ?? ''}`.trim();
+export const partnerName = (p: { firstName?: string | null; lastName?: string | null }) => `${p.firstName ?? ''} ${p.lastName ?? ''}`.trim();
 
 /**
  * Record a partner payout from a paid-order list (already parsed with `partnerPayoutSchema`). Checks the currency and the

@@ -21,19 +21,23 @@ export interface Person { id: number; role: string }
 const isDecider = (tenantId: string, person: Person): Promise<boolean> =>
   runInTenant(tenantId, async () => (await waitingRecipients()).includes(person.id));
 
+/** The tool's permission cell, and for an owner and admin tool (`adminOnly`) the person's base role too. */
+const mayDecide = async (person: Person, tool: string): Promise<boolean> =>
+  (!getTool(tool)?.adminOnly || person.role === 'super_admin' || person.role === 'admin') && holdsCell(person, tool);
+
 /** The actions of the tenant, limited to those the person may confirm (the Inbox lists only these). */
 export async function listForPerson(tenantId: string, person: Person, q: { status?: AiActionStatus; limit?: number }): Promise<ActionView[]> {
   if (!(await isDecider(tenantId, person))) return [];
   const rows = await listActions(tenantId, q);
   const tools = [...new Set(rows.map((r) => r.tool))];
-  const allowed = new Set((await Promise.all(tools.map(async (t) => ((await holdsCell(person, t)) ? t : null)))).filter((t): t is string => t !== null));
+  const allowed = new Set((await Promise.all(tools.map(async (t) => ((await mayDecide(person, t)) ? t : null)))).filter((t): t is string => t !== null));
   return rows.filter((r) => allowed.has(r.tool));
 }
 
 /** The action, after a 404 for a missing one (or another tenant's) and a 403 for a person who is not an Owner, Admin or Manager role holder or lacks the tool's permission. */
 async function actionFor(tenantId: string, person: Person, actionId: string): Promise<ActionView> {
   const action = await getAction(tenantId, actionId);
-  if (!(await isDecider(tenantId, person)) || !(await holdsCell(person, action.tool))) throw new AppError('You do not have permission to decide this change.', 403);
+  if (!(await isDecider(tenantId, person)) || !(await mayDecide(person, action.tool))) throw new AppError('You do not have permission to decide this change.', 403);
   return action;
 }
 

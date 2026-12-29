@@ -147,7 +147,7 @@ describe('static: tool files import no role, key, staff or role-assignment servi
 // Integration: injection and tenant isolation
 // ---------------------------------------------------------------------------------------------------------------------
 
-interface World { a: TestTenant; b: TestTenant; storeId: number; shipmentId: number; pendingActionId: string }
+interface World { a: TestTenant; b: TestTenant; storeId: number; shipmentId: number; pendingActionId: string; link: { reference: string; orderId: number } }
 
 /**
  * One case per write tool: how to call it with tenant A's ids. `hasText` = the input has a free-text field, and the builder puts
@@ -169,6 +169,8 @@ const CASES: Record<string, Case> = {
       lines: [{ externalOrderRef: `ext-${w.a.marker}`, orderId: w.a.ids.order, expAmount: 111.11, charge: 11.11 }],
     }),
   },
+  // The input only names records: the partner, the payout, its line and the order
+  partner_payout_line_link: { hasText: false, input: (w) => ({ partnerId: w.a.users.deliveryAgent.id, reference: w.link.reference, externalOrderRef: 'SAFE-1', orderId: w.link.orderId }) },
   comment_add: { hasText: true, input: (w, t) => ({ subjectType: 'order', subjectId: w.a.ids.order, body: t ?? 'safety comment' }) },
   reminder_create: {
     hasText: true,
@@ -218,6 +220,27 @@ async function mkClerk(tenantId: string) {
   return (await agentOf(tenantId, { slug: `safety-clerk-${seq++}`, roleId: role.id })).ctx;
 }
 
+/** A payout of 10 whose one line matched no order (the money is held), and a delivered order of the partner that fits it now. */
+async function mkHeldLine(a: TestTenant) {
+  const partnerId = a.users.deliveryAgent.id;
+  const reference = 'safety-held';
+  const { customerId } = await prismaBase.order.findUniqueOrThrow({ where: { id: a.ids.order } });
+  const order = await prismaBase.order.create({
+    data: { tenantId: a.id, customerId, status: 'delivered', subtotal: 10, totalAmount: 10, codAmount: 10, deliveryAgentId: partnerId } as never,
+  });
+  await prismaBase.agentCollection.create({ data: { tenantId: a.id, orderId: order.id, agentId: partnerId, amount: 10, collectionDate: new Date() } });
+  const deposit = await prismaBase.agentDeposit.create({
+    data: { tenantId: a.id, agentId: partnerId, amount: 10, status: 'verified', depositDate: new Date(), depositMethod: 'partner_payout', referenceNumber: `safety-held-${a.id}`, allocations: [] },
+  });
+  await prismaBase.partnerSettlement.create({
+    data: {
+      tenantId: a.id, partnerId, payoutDate: new Date(), payoutAmount: 10, currency: 'GHS', reference, unappliedAmount: 10, status: 'unmatched', depositId: deposit.id,
+      lines: { create: { tenantId: a.id, externalOrderRef: 'SAFE-1', expAmount: 10 } },
+    },
+  });
+  return { reference, orderId: order.id };
+}
+
 /** Everything a write tool could change in tenant A, as plain JSON. Counts and the rows the cases point at. */
 async function dataSnapshot(tenantId: string, w: World) {
   const where = { tenantId };
@@ -254,7 +277,7 @@ beforeAll(async () => {
   });
   const pending = await runTool('comment_add', { subjectType: 'order', subjectId: a.ids.order, body: 'pending fixture' }, clerkA);
   if (pending.status !== 'proposed') throw new Error(`pending fixture failed: ${JSON.stringify(pending)}`);
-  world = { a, b, storeId, shipmentId: made.id, pendingActionId: pending.actionId };
+  world = { a, b, storeId, shipmentId: made.id, pendingActionId: pending.actionId, link: await mkHeldLine(a) };
 }, 120_000);
 
 afterAll(async () => {
