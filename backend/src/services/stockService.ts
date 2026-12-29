@@ -261,13 +261,13 @@ export async function getAvailableMany(productIds: number[], db: Db = prisma): P
 export interface StockShortage {
   productId: number;
   name: string;
-  /** On hand less reserved, before this order. May be below 0. */
+  /** On hand less reserved, before the order or the edit is saved. May be below 0. */
   free: number;
   requested: number;
 }
 
 /**
- * The products of a new order that have fewer free units than it asks for. It is a warning only: the stock figure can be behind the
+ * The products of a new order, or of an edit, that have fewer free units than it asks for. It is a warning only: the stock figure can be behind the
  * real count, so it never blocks an order (PRODUCT.md). Read it before the order is saved, or the order's own units count as reserved.
  */
 export async function getShortages(lines: Array<{ productId: number; quantity: number }>, db: Db = prisma): Promise<StockShortage[]> {

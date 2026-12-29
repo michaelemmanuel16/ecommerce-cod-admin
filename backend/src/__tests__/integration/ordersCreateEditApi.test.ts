@@ -295,7 +295,7 @@ describe('PUT /api/orders/:id by status group', () => {
     expect(none.body.message).toBe('An order needs at least one item');
   });
 
-  it('a price of 0 is for the owner and admin only; stock is checked for a bigger line', async () => {
+  it('a price of 0 is for the owner and admin only; a bigger line than the stock saves with a warning', async () => {
     const id = await mkOrder('pending_confirmation');
     const free = { orderItems: [{ productId: productA, quantity: 2, unitPrice: 0 }], totalAmount: 0 };
     expect((await edit('manager', id, free)).status).toBe(403);
@@ -303,8 +303,8 @@ describe('PUT /api/orders/:id by status group', () => {
     // already free: a manager may keep it
     expect((await edit('manager', id, { orderItems: [{ productId: productA, quantity: 3, unitPrice: 0 }], totalAmount: 0 })).status).toBe(200);
     const big = await edit('admin', id, { orderItems: [{ productId: productB, quantity: 6, unitPrice: 20 }], totalAmount: 120 });
-    expect(big.status).toBe(400);
-    expect(big.body.message).toContain('Insufficient stock');
+    expect(big.status).toBe(200);
+    expect(big.body.stockWarnings).toMatchObject([{ productId: productB, requested: 6 }]);
   });
 });
 
@@ -430,11 +430,15 @@ describe('available to sell (M4-T16)', () => {
     const id = await mkOrder('pending_confirmation');
     const line = (quantity: number) => ({ orderItems: [{ productId: productC, quantity, unitPrice: 30 }], totalAmount: quantity * 30 });
     // the order made above holds 4 but does not reserve (no delivery partner): the 4 sold above are still counted on hand
-    expect((await edit('admin', id, line(5))).status).toBe(400);
-    expect((await edit('admin', id, line(5))).body.message).toContain('Insufficient stock');
+    const short = await edit('admin', id, line(5));
+    expect(short.status).toBe(200);
+    expect(short.body.stockWarnings).toEqual([{ productId: productC, name: 'Reserved set', free: 4, requested: 5 }]);
+    // Fewer units than before, or an edit that leaves the lines alone, warns about nothing
+    expect((await edit('admin', id, { notes: 'lines stay' })).body.stockWarnings).toEqual([]);
+    expect((await edit('admin', id, line(1))).body.stockWarnings).toEqual([]);
   });
 
-  it('an order that reserves its units needs only the growth: 10 on hand, 5 reserved by this order, 5 to 6 is allowed; a pending order compares the full quantity', async () => {
+  it('an order that reserves its units needs only the growth: 10 on hand, 5 reserved by this order, 5 to 10 gives no warning; a pending order compares the full quantity', async () => {
     const product = (await prismaBase.product.create({ data: { sku: `D-${SUFFIX}`, name: 'Growth set', category: 'x', price: 30, stockQuantity: 0, tenantId } })).id;
     const swiftUser = await prismaBase.user.create({ data: { email: `oce-grow-${SUFFIX}@codadmin.test`, password: 'x', firstName: 'Grow', lastName: 'T', role: 'delivery_agent', kind: 'company', tenantId } });
     await stockUp(tenantId, product, 10, { name: 'Grow 3PL', type: 'partner_3pl', userId: swiftUser.id });
@@ -447,12 +451,37 @@ describe('available to sell (M4-T16)', () => {
     const line = (quantity: number) => ({ orderItems: [{ productId: product, quantity, unitPrice: 30 }], discount: 0, totalAmount: quantity * 30, confirmTotalChange: true });
 
     const confirmed = await mk('confirmed', { deliveryAgentId: swiftUser.id }); // reserves 5: available 5
-    expect((await edit('admin', confirmed, line(10))).status).toBe(200); // growth 5 fits the 5 spare
-    expect((await edit('admin', confirmed, line(16))).status).toBe(400); // growth 6 does not
+    expect((await edit('admin', confirmed, line(10))).body.stockWarnings).toEqual([]); // growth 5 fits the 5 spare
+    const more = await edit('admin', confirmed, line(16)); // growth 6 does not: nothing is free now
+    expect(more.status).toBe(200);
+    expect(more.body.stockWarnings).toMatchObject([{ free: 0, requested: 6 }]);
     // Pending, no partner: reserves nothing, so the full quantity is compared with available
     await prismaBase.order.update({ where: { id: confirmed }, data: { status: 'cancelled' } });
     const pending = await mk('pending_confirmation', {});
-    expect((await edit('admin', pending, line(10))).status).toBe(200);
-    expect((await edit('admin', pending, line(11))).status).toBe(400);
+    expect((await edit('admin', pending, line(10))).body.stockWarnings).toEqual([]);
+    expect((await edit('admin', pending, line(11))).body.stockWarnings).toMatchObject([{ free: 10, requested: 11 }]);
+  });
+
+  it.each([['0', 0], ['below 0', -12]])('free stock %s never blocks an edit: a quantity from 1 to 3 and a second product line both save', async (_name, free) => {
+    const mkProduct = async (name: string) => {
+      const p = await prismaBase.product.create({ data: { sku: `${name}${free}-${SUFFIX}`, name, category: 'x', price: 30, stockQuantity: 0, tenantId } });
+      if (free !== 0) await stockUp(tenantId, p.id, free, { name: 'Short 3PL', type: 'partner_3pl' });
+      return p.id;
+    };
+    const [first, second] = [await mkProduct('First set'), await mkProduct('Second set')];
+    const id = await mkOrder('pending_confirmation');
+    const one = [{ productId: first, quantity: 1, unitPrice: 30 }];
+    await edit('admin', id, { orderItems: one, totalAmount: 30 });
+
+    const raised = await edit('admin', id, { orderItems: [{ ...one[0], quantity: 3 }], totalAmount: 90 });
+    expect(raised.status).toBe(200);
+    expect(raised.body.stockWarnings).toEqual([{ productId: first, name: 'First set', free, requested: 3 }]);
+
+    const added = await edit('admin', id, { orderItems: [{ ...one[0], quantity: 3 }, { productId: second, quantity: 1, unitPrice: 30 }], totalAmount: 120 });
+    expect(added.status).toBe(200);
+    // Only the line that was added: the first one did not change
+    expect(added.body.stockWarnings).toEqual([{ productId: second, name: 'Second set', free, requested: 1 }]);
+    const items = await prismaBase.orderItem.findMany({ where: { orderId: id }, orderBy: { productId: 'asc' }, select: { productId: true, quantity: true } });
+    expect(items).toEqual([{ productId: first, quantity: 3 }, { productId: second, quantity: 1 }]);
   });
 });

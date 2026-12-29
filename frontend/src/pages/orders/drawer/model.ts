@@ -4,6 +4,7 @@ import type { OrderStatus } from '../../../types';
 import { formatPhoneLocal, getStoreZone } from '../../../utils/format';
 import { personName } from '../../../utils/people';
 import { orderLineName } from '../../../utils/orderLineName';
+import { shortText, unitsByProduct } from '../newOrder';
 
 /** Which fields an edit may change, by status group (F-318). The server enforces the same table. */
 type EditGroup = 'full' | 'dispatched' | 'notes';
@@ -105,6 +106,26 @@ export function draftOf(o: OrderDetail): EditDraft {
 /** Lines minus the discount: the total the form shows until the person types their own. */
 export const linesTotal = (d: EditDraft): number =>
   d.items.reduce((sum, i) => sum + (Number(i.quantity) || 0) * (Number(i.unitPrice) || 0), 0) - (Number(d.discount) || 0) + d.shipping;
+
+/** The editable statuses whose orders already hold their units at the delivery partner (RESERVING in the backend's stockService). */
+const HOLDS: OrderStatus[] = ['confirmed', 'preparing', 'ready_for_pickup'];
+
+/**
+ * The low-stock warning per product the edit adds or raises. An order that already holds its units needs only the extra ones,
+ * as on the server. `free` is absent for a product with no stock to count.
+ */
+export function editWarnings(o: OrderDetail, d: EditDraft, free: ReadonlyMap<number, number>): Map<number, string> {
+  const before = unitsByProduct(o.items.map((i) => ({ productId: i.productId, qty: i.quantity })));
+  const holds = HOLDS.includes(o.status) && o.assignees.deliveryAgent != null;
+  const out = new Map<number, string>();
+  for (const [productId, now] of unitsByProduct(d.items.map((i) => ({ productId: i.productId, qty: i.quantity })))) {
+    const was = before.get(productId) ?? 0;
+    const extra = holds && was > 0;
+    const text = now > was ? shortText(free.get(productId) ?? null, extra ? now - was : now, 'save', extra) : '';
+    if (text) out.set(productId, text);
+  }
+  return out;
+}
 
 const FIELDS: Record<EditGroup, ReadonlyArray<keyof EditBodyFields>> = {
   full: ['customerName', 'customerEmail', 'customerPhone', 'alternatePhone', 'deliveryAddress', 'deliveryState', 'deliveryArea', 'notes', 'orderItems', 'discount', 'totalAmount'],
