@@ -22,7 +22,7 @@ import { moneyFormatter, plainPreview } from './previewText';
  */
 
 /** Bump when a tool name, input schema or permission changes. */
-export const REGISTRY_VERSION = '2026.12.2';
+export const REGISTRY_VERSION = '2026.12.3';
 
 export type ToolKind = 'read' | 'write';
 
@@ -105,11 +105,13 @@ export interface ToolDef<S extends ZodTypeAny = ZodTypeAny, R = unknown> {
    * not listed for other keys). Only these four tools use it (a lint test lists them).
    */
   settles?: 'any' | 'admin';
+  /** Only an Admin agent (a key with the Owner or Admin role) may call it, and only an owner or admin may confirm it in the app, on top of the permission cell. */
+  adminOnly?: boolean;
 }
 
 /** What a tool file writes: the permission cell is not its choice, and the rest have defaults. */
 export type ToolSpec<S extends ZodTypeAny, R> = Omit<ToolDef<S, R>, 'permission' | 'kind' | 'money' | 'destructive'> &
-  Partial<Pick<ToolDef<S, R>, 'kind' | 'money' | 'destructive' | 'moneyFields' | 'confirmFields' | 'allowedChannels' | 'settles'>>;
+  Partial<Pick<ToolDef<S, R>, 'kind' | 'money' | 'destructive' | 'moneyFields' | 'confirmFields' | 'allowedChannels' | 'settles' | 'adminOnly'>>;
 
 /** Build a ToolDef: the permission cell always comes from TOOL_PERMISSIONS. */
 export function defineTool<S extends ZodTypeAny, R>(spec: ToolSpec<S, R>): ToolDef<S, R> {
@@ -172,7 +174,7 @@ function decide(def: ToolDef, channel: AuditChannel, facts: AccessFacts, permitt
     return { shown: 'Your role does not include this tool.', detail: `the role does not list ${def.name}` };
   }
   // M12-T09: confirm and reject are for an Admin agent only, on top of the checks above
-  if (def.settles === 'admin' && !facts.confirm?.admin) return { shown: 'Only an Admin agent can do this.', detail: `${def.name} is for an Admin agent` };
+  if ((def.settles === 'admin' || def.adminOnly) && !facts.confirm?.admin) return { shown: 'Only an Admin agent can do this.', detail: `${def.name} is for an Admin agent` };
   return null;
 }
 

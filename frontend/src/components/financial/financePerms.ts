@@ -19,6 +19,8 @@ export const FINANCE_PERMS = {
   deleteExpense: { resource: 'expenses', action: 'delete', reason: 'You do not have permission to delete expenses.' },
   postJournal: { resource: 'journal', action: 'post', reason: 'You do not have permission to post journal entries.' },
   recordPayout: { resource: 'payouts', action: 'create', reason: 'You do not have permission to record payouts.' },
+  // Link a saved payout line to its order: the route asks for the payout permission and the owner or admin role
+  linkPayoutLine: { resource: 'payouts', action: 'create', roles: ['super_admin', 'admin'], reason: 'Only the owner and admins can link a payout line to an order.' },
   // Agent collections (M5-T36). The routes check roles: verify (accountant and up), block (manager and up), write-off (owner).
   verifyCollection: { resource: 'financial', action: 'update', roles: ['super_admin', 'admin', 'manager', 'accountant'], reason: 'You do not have permission to verify collections.' },
   remindPartner: { resource: 'financial', action: 'update', reason: 'You do not have permission to send reminders.' },

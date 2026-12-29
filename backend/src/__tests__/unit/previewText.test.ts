@@ -47,6 +47,11 @@ const RAW: Record<string, { before?: unknown; after?: unknown; shows: string[] }
     after: { partnerId: 5, reference: 'PV-1', payoutAmount: '200.00', matchedLines: [{ orderId: 1 }], unmatchedLines: [{ externalOrderRef: 'x' }], matchedNet: '200.00', heldAsUnapplied: '0.00' },
     shows: ['Payout amount: GH₵200', 'Matched lines: 1'],
   },
+  partner_payout_line_link: {
+    before: { payoutStatus: 'lines to check', heldAsUnapplied: '175.00', deliveryFee: '25.00' },
+    after: { payoutStatus: 'matched', heldAsUnapplied: '0.00', deliveryFee: '35.00', appliedToOrder: '165.00', orderLeftUnpaid: '0.00', linesStillToCheck: 0 },
+    shows: ['Applied to order: GH₵165', 'Delivery fee: GH₵35', 'Payout status: matched'],
+  },
   shipment_create: { after: { product: 'Copybook', quantity: 300, totalCost: '8700.00', landedCostPerUnit: '29.00' }, shows: ['Total cost: GH₵8,700'] },
   shipment_receive: { before: { status: 'pending', shipped: 300 }, after: { status: 'received', counted: 288, locationId: 2, claimAmount: '324.00' }, shows: ['Claim amount: GH₵324'] },
   collection_verify: { before: { status: 'draft', cashHeld: '400.00' }, after: { status: 'reconciled', cashHeld: '200.00', amount: '200.00', partnerId: 5, orderId: 9 }, shows: ['Cash held: GH₵200'] },

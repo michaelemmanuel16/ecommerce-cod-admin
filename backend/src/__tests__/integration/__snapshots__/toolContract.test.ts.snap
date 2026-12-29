@@ -372,6 +372,6 @@ exports[`tools/list is pinned to the registry version the snapshot of the list f
       "name": "reps_status",
     },
   ],
-  "version": "2026.12.2",
+  "version": "2026.12.3",
 }
 `;

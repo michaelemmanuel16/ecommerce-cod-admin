@@ -120,3 +120,14 @@ export type ManualPayoutInput = z.infer<typeof manualPayoutSchema>;
 /** Input of the manual payout preview: the same partner and amount, nothing else. */
 export const manualPreviewSchema = manualPayoutBase.pick({ partnerId: true, amount: true });
 export type ManualPreviewInput = z.infer<typeof manualPreviewSchema>;
+
+/** Input of a line link: the order that takes the line. The line is in the path. */
+export const lineLinkSchema = z.object({ orderId: z.number().int().positive().max(2_147_483_647) });
+
+/** Input of the MCP tool `partner_payout_line_link`: the line named by its payout, and the order that takes it. */
+export const payoutLineLinkToolSchema = z.object({
+  partnerId: z.number().int().positive().max(2_147_483_647),
+  reference,
+  externalOrderRef: z.string().trim().min(1, 'externalOrderRef is required').max(120),
+  orderId: z.number().int().positive().max(2_147_483_647),
+});

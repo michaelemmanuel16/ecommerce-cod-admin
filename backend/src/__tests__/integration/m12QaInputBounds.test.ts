@@ -35,6 +35,7 @@ const TABLE: Record<string, { valid: Record<string, unknown>; ids?: string[]; co
   deposit_create: { valid: { partnerId: 1, amount: 5, depositMethod: 'cash', referenceNumber: 'r' }, ids: ['partnerId'] },
   // partner_payout_record has its own M5 schema (partnerId and each line's orderId); it is reported, not changed, in M12-T15.
   partner_payout_record: { valid: { partnerId: 1, payoutDate: '2026-11-29', payoutAmount: 5, reference: 'r', lines: [{ externalOrderRef: '1', expAmount: 5 }] } },
+  partner_payout_line_link: { valid: { partnerId: 1, reference: 'r', externalOrderRef: '1', orderId: 1 }, ids: ['partnerId', 'orderId'] },
   ai_action_confirm: { valid: { actionId: '00000000-0000-4000-8000-000000000000' } },
   ai_action_reject: { valid: { actionId: '00000000-0000-4000-8000-000000000000' } },
 };

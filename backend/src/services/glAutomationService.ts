@@ -523,13 +523,15 @@ export class GLAutomationService {
     settlement: { id: number; reference: string; tenantId?: string | null },
     net: Money.MoneyInput,
     userId: number,
-    entryDate: Date = new Date()
+    entryDate: Date = new Date(),
+    /** Set when one saved line is linked to its order later: the line has its own true-up entry beside the payout's. */
+    lineId?: number
   ): Promise<JournalEntryWithTransactions | null> {
     const amount = Money.parse(net);
     const more = amount.gt(0);
     return this.postOnce(tx, {
       sourceType: JournalSourceType.delivery_fee,
-      externalRef: `trueup:${settlement.id}`,
+      externalRef: lineId === undefined ? `trueup:${settlement.id}` : `trueup:${settlement.id}:line:${lineId}`,
       sourceId: settlement.id,
       entryDate,
       description: `Delivery fee true-up - settlement ${settlement.reference}`,
@@ -540,6 +542,31 @@ export class GLAutomationService {
       amount: amount.abs(),
       debitNote: `Partner charge ${more ? 'above' : 'below'} the fee booked (settlement ${settlement.reference})`,
       creditNote: 'Fee true-up netted from the cash the partner holds',
+    });
+  }
+
+  /**
+   * Held partner money pays an order: a payout line that matched no order is linked to one later. The deposit entry put the
+   * money in 2040, so this moves the part the order takes out of it: DR 2040 / CR 1015, the credit a matched line gets at save time.
+   * Dated the day of the link. Its source is the deposit, so rejecting the deposit voids it too. Posted once per line.
+   */
+  static async createHeldMoneyAppliedEntry(
+    tx: Prisma.TransactionClient,
+    p: { lineId: number; orderId: number; reference: string; depositId: number; tenantId: string; amount: Money.MoneyInput; userId: number }
+  ): Promise<JournalEntryWithTransactions | null> {
+    return this.postOnce(tx, {
+      sourceType: JournalSourceType.agent_deposit,
+      externalRef: `payout-line-link:${p.lineId}`,
+      sourceId: p.depositId,
+      entryDate: new Date(),
+      description: `Held partner money applied to order #${p.orderId} - settlement ${p.reference}`,
+      createdBy: p.userId,
+      tenantId: p.tenantId,
+      debitCode: GL_ACCOUNTS.UNAPPLIED_PARTNER_RECEIPTS,
+      creditCode: GL_ACCOUNTS.CASH_IN_TRANSIT,
+      amount: p.amount,
+      debitNote: `Held money applied to order #${p.orderId}`,
+      creditNote: `Order #${p.orderId} paid by settlement ${p.reference}`,
     });
   }
 

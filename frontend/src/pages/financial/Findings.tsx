@@ -10,6 +10,7 @@ import { ListSkeleton } from '../deliveries/ListSkeleton';
 import {
   FINDING_TYPES, findingAssignees, findingsService, type Assignee, type Finding, type FindingFilters, type FindingStatus, type FindingType, type LedgerGapLine,
 } from '../../services/findings.service';
+import { LinkLineModal } from './LinkLineModal';
 import { apiErrorMessage } from '../../utils/apiError';
 import { formatCurrency, formatDate } from '../../utils/format';
 import { dayLabel, findingTitle, ledgerGapExplanation, STATUS_LABEL, STATUS_TONE, TYPE_LABEL } from './findingsModel';
@@ -172,6 +173,7 @@ export function Findings() {
   const people: Assignee[] = useBlock('findings:assignees', findingAssignees).data ?? [];
   const [resolving, setResolving] = useState<Finding | null>(null);
   const [viewing, setViewing] = useState<Finding | null>(null);
+  const [linking, setLinking] = useState<Finding | null>(null);
   const data = list.data;
 
   const set = (key: string, value: string) =>
@@ -205,7 +207,13 @@ export function Findings() {
       key: 'act',
       header: 'Action',
       right: true,
-      render: (f) => (f.status === 'open' ? <Button size="mini" variant="primary" aria-label={`Resolve ${findingTitle(f)}`} onClick={() => setResolving(f)}>Resolve</Button> : null),
+      render: (f) => (
+        <div className="findacts">
+          {/* A closed one is linked already. One that was only explained still holds the partner's money, so it can be linked. */}
+          {f.type === 'unmatched_line' && f.status !== 'closed' && <GuardedButtonV2 perm="linkPayoutLine" size="mini" variant={f.status === 'open' ? 'primary' : undefined} onClick={() => setLinking(f)}>Link to order</GuardedButtonV2>}
+          {f.status === 'open' && <Button size="mini" variant={f.type === 'unmatched_line' ? undefined : 'primary'} aria-label={`Resolve ${findingTitle(f)}`} onClick={() => setResolving(f)}>Resolve</Button>}
+        </div>
+      ),
     },
   ], []);
 
@@ -254,6 +262,7 @@ export function Findings() {
       </div>
 
       {viewing && <GapDetailModal finding={viewing} onClose={() => setViewing(null)} />}
+      {linking && <LinkLineModal lineId={Number(linking.subjectId)} onClose={() => setLinking(null)} onLinked={list.retry} />}
       {resolving && <ResolveModal finding={resolving} people={people} onClose={() => setResolving(null)} onDone={list.retry} />}
     </section>
   );

@@ -50,8 +50,8 @@ export interface LineVerdict {
 
 const unmatched = (note: string): LineVerdict => ({ order: null, matchedBy: null, note });
 
-/** Why this order cannot take the line, or null when it can. */
-function refusalFor(order: OrderCandidate, line: LineToMatch, partnerId: number, taken: ReadonlySet<number>): string | null {
+/** Why this order cannot take the line, or null when it can. The one rule for a payout line: at save time and when a saved line is linked later. */
+export function refusalFor(order: OrderCandidate, line: LineToMatch, partnerId: number, taken: ReadonlySet<number>): string | null {
   if (order.deliveryAgentId !== partnerId) return OTHER_PARTNER_NOTE;
   if (order.status !== 'delivered') return `The order is ${order.status.replace(/_/g, ' ')}, not delivered`;
   if (!order.collection) return 'No cash collection is recorded for this order yet';
