@@ -4,6 +4,8 @@ import { Button, Input, Modal, Select, useToast } from '../../components/ui-v2';
 import { staffService, type InviteResult, type PayMethod, type StaffRole, type StaffRow } from '../../services/staff.service';
 import { formatCurrency } from '../../utils/format';
 import { apiMessage } from '../orders/importText';
+import { FirstFees } from '../deliveries/FirstFees';
+import { blankFirstFees, checkFirstFees, firstFeeRules, type FirstFeesForm } from '../deliveries/firstFeesModel';
 import { blankForm, payChoices, validatePerson, VEHICLES, type PersonForm } from './model';
 
 interface PersonModalProps {
@@ -49,12 +51,13 @@ function formOf(row: StaffRow, roles: StaffRole[], company: PersonModalProps['co
 
 /**
  * Invite a person (F-1158) and edit a person (F-1159) in one modal, built from the Person modal of docs/mockups/v2/staff.html.
- * A delivery partner has no amount here: its fee is one rule per partner (Deliveries), and the modal links to it.
+ * A delivery partner has no amount here: an invite asks for its three delivery fees, and an edit links to them (Deliveries).
  */
 export function PersonModal({ row, roles, roleId, company, currency, onClose, onInvited, onSaved }: PersonModalProps) {
   const say = useToast();
   const editing = row !== undefined;
   const [form, setForm] = useState<PersonForm>(() => (row ? formOf(row, roles, company) : { ...blankForm(), roleId: roleId ? String(roleId) : '' }));
+  const [fees, setFees] = useState<FirstFeesForm>(blankFirstFees);
   const [touched, setTouched] = useState(false);
   const [busy, setBusy] = useState(false);
   // Roles load after the page: once they are there, an edit picks its role (and an invite its first)
@@ -67,6 +70,8 @@ export function PersonModal({ row, roles, roleId, company, currency, onClose, on
   const role = roles.find((r) => String(r.roleId) === roleValue);
   const delivery = role !== undefined && !role.payPolicy.amountEditable; // paid by its fee rule: a delivery partner
   const errors = useMemo(() => validatePerson(form, { invite: !editing, delivery }), [form, editing, delivery]);
+  const asksFees = delivery && !editing;
+  const feeErrors = asksFees ? checkFirstFees(fees) : {};
   const set = (patch: Partial<PersonForm>) => setForm((f) => ({ ...f, ...patch }));
   const choices = payChoices(role?.payPolicy);
   const payMethod: PayMethod = choices.includes(form.payMethod) ? form.payMethod : choices[0];
@@ -77,7 +82,7 @@ export function PersonModal({ row, roles, roleId, company, currency, onClose, on
 
   const send = async () => {
     setTouched(true);
-    if (Object.keys(errors).length > 0) return;
+    if (Object.keys(errors).length > 0 || Object.keys(feeErrors).length > 0) return;
     setBusy(true);
     try {
       const amount = payMethod === 'per_order' ? (useCompany ? company?.baseCommission : Number(form.amount)) : undefined;
@@ -98,6 +103,7 @@ export function PersonModal({ row, roles, roleId, company, currency, onClose, on
           ...(amount !== undefined && { amount }),
           ...(delivery && { vehicleType: form.vehicleType, ...(form.vehicleId.trim() && { vehicleId: form.vehicleId.trim() }) }),
           ...(form.city.trim() && { city: form.city.trim() }),
+          ...(asksFees && { feeRules: firstFeeRules(fees) }),
         });
         onInvited(result);
       }
@@ -155,6 +161,7 @@ export function PersonModal({ row, roles, roleId, company, currency, onClose, on
             <Input label="Vehicle number" value={form.vehicleId} onChange={(e) => set({ vehicleId: e.target.value })} placeholder="e.g. GR 4821-23" optional />
           </div>
           <Input label="Base town" value={form.city} onChange={(e) => set({ city: e.target.value })} placeholder="Town" hint="The same town the Deliveries drawer shows." optional />
+          {asksFees && <FirstFees value={fees} errors={touched ? feeErrors : {}} onChange={setFees} />}
         </>
       )}
       {!editing && (

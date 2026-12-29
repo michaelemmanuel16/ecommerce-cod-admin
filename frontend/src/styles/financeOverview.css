@@ -26,6 +26,7 @@
 .v2 .fov .tablewrap{overflow-x:auto}
 .v2 .fov .two{align-items:start}
 .v2 .fov .dt td small{display:block;color:var(--ink-3);font-size:12px}
+.v2 .fov .dt td small.feediff{white-space:normal;max-width:150px;margin-left:auto}
 .v2 .fov .dt .who{min-width:190px}
 .v2 .fov .dt .who .tag{margin-left:4px;vertical-align:1px}
 .v2 .fov .rowact{margin-top:6px}

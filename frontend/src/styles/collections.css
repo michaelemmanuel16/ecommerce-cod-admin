@@ -38,6 +38,12 @@
 .v2 .findings .filters{border-bottom:1px solid var(--line)}
 .v2 .findwrap td small{display:block;color:var(--ink-3);font-size:12px;white-space:normal;max-width:360px}
 .v2 .findwrap .fnote{white-space:normal;min-width:220px;max-width:380px}
+/* a payout is one row; its Findings open under it, set in */
+.v2 .findwrap .payrow{display:inline-flex;align-items:flex-start;gap:6px;text-align:left;white-space:normal;font-weight:500}
+.v2 .findwrap .payrow svg{flex:none;width:16px;height:16px;margin-top:2px;transform:rotate(-90deg)}
+.v2 .findwrap .payrow svg.flip{transform:none}
+.v2 .findwrap tr.inpay td{background:var(--hover)}
+.v2 .findwrap tr.inpay td:first-child{padding-left:42px}
 .v2 .findings .findacts{display:flex;gap:8px;justify-content:flex-end}
 .v2 .dlg .fform{display:flex;flex-direction:column;gap:14px}
 .v2 .dlg .fform textarea{width:100%;min-height:84px}

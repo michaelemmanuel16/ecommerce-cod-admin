@@ -1011,6 +1011,7 @@ export class GLAutomationService {
         subjectType: 'agent_deposit',
         subjectId: String(deposit.id),
         amount: excess,
+        settlementId: deposit.settlementId,
         note: `Deposit ${deposit.referenceNumber} is ${Money.toApi(excess)} more than the partner's open collections. The excess is held in 2040.`,
       }, { includeClosed: true }, tx as any);
     }

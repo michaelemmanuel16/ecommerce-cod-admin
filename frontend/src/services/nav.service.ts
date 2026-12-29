@@ -9,7 +9,7 @@ export interface NavCounts {
 
 export const navService = {
   async getCounts(): Promise<NavCounts> {
-    const response = await apiClient.get('/api/nav/counts');
+    const response = await apiClient.get('/api/nav/counts', { skipCache: true });
     return response.data;
   },
 };

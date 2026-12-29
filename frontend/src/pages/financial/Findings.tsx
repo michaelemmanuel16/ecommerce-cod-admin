@@ -1,22 +1,25 @@
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, ShieldCheck } from 'lucide-react';
-import { useBlock } from './profit/useBlock';
+import { ArrowLeft, ChevronDown, ShieldCheck } from 'lucide-react';
+import { refreshBlocks, useBlock } from './profit/useBlock';
 import { useV2Page } from '../../components/shell/useV2Page';
 import { useShellStore } from '../../stores/shellStore';
 import { Button, ConfirmDialog, EmptyState, Modal, Pagination, Select, Table, Tag, useToast, type Column } from '../../components/ui-v2';
 import { GuardedButtonV2 } from '../../components/financial/GuardedButtonV2';
 import { ListSkeleton } from '../deliveries/ListSkeleton';
 import {
-  FINDING_TYPES, findingAssignees, findingsService, type Assignee, type Finding, type FindingFilters, type FindingStatus, type FindingType, type LedgerGapLine,
+  FINDING_TYPES, findingAssignees, findingsService, type Assignee, type Finding, type FindingFilters, type FindingItem, type FindingStatus, type FindingType, type LedgerGapLine,
 } from '../../services/findings.service';
 import { LinkLineModal } from './LinkLineModal';
 import { apiErrorMessage } from '../../utils/apiError';
 import { formatCurrency, formatDate } from '../../utils/format';
-import { dayLabel, findingTitle, ledgerGapExplanation, STATUS_LABEL, STATUS_TONE, TYPE_LABEL } from './findingsModel';
+import { dayLabel, feeScreenOf, findingTitle, ledgerGapExplanation, payoutTitle, STATUS_LABEL, STATUS_TONE, TYPE_LABEL } from './findingsModel';
 
 const PAGE_SIZE = 25;
 const STATUSES: FindingStatus[] = ['open', 'explained', 'closed', 'written_off'];
+
+/** After a save every cached list is old, whatever its filters. */
+const reload = () => refreshBlocks(['findings:{']);
 
 /** What is wrong with one ledger gap day: how many orders differ, and the first reasons in plain words. Shown in the Resolve window. */
 function GapSummary({ finding }: { finding: Finding }) {
@@ -151,6 +154,76 @@ function ResolveModal({ finding, people, onClose, onDone }: { finding: Finding; 
   );
 }
 
+type PayoutItem = FindingItem & { payout: NonNullable<FindingItem['payout']> };
+/** A table row: the payout itself, or one Finding (inside an open payout, or on its own). */
+type Row = { kind: 'payout'; item: PayoutItem; open: boolean } | { kind: 'finding'; finding: Finding; inside: boolean };
+
+const isPayout = (item: FindingItem): item is PayoutItem => item.payout !== null;
+const openOf = (item: FindingItem) => item.findings.filter((f) => f.status === 'open');
+
+const rowsOf = (items: FindingItem[], opened: ReadonlySet<string>): Row[] =>
+  items.flatMap((item): Row[] => {
+    const inside = isPayout(item);
+    const findings = item.findings.map((finding): Row => ({ kind: 'finding', finding, inside }));
+    if (!isPayout(item)) return findings;
+    const open = opened.has(item.key);
+    return [{ kind: 'payout', item, open }, ...(open ? findings : [])];
+  });
+
+/** Accept every open Finding of one payout with one note. It explains them; it never writes off money. */
+function AcceptAllModal({ item, onClose, onDone }: { item: PayoutItem; onClose: () => void; onDone: () => void }) {
+  const say = useToast();
+  const [note, setNote] = useState('Checked. Accepted as the partner reported it.');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const open = openOf(item);
+
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await findingsService.acceptPayout(item.payout.id, open.map((f) => f.id), note.trim());
+      void useShellStore.getState().fetchCounts(); // the Finance pill counts open items
+      say('Payout accepted');
+      onDone();
+      onClose();
+    } catch (e) {
+      setBusy(false);
+      setError(apiErrorMessage(e, 'The payout could not be accepted.'));
+    }
+  };
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="Accept all for this payout?"
+      description={payoutTitle(item)}
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" disabled={busy || note.trim() === ''} onClick={() => void save()}>Accept all</Button>
+        </>
+      }
+    >
+      <div className="fform">
+        <ul className="fmeta linkplan">
+          {open.map((f) => <li key={f.id}><b>{TYPE_LABEL[f.type]}</b>{f.amount !== null && <> · <span className="num">{formatCurrency(f.amount)}</span></>}</li>)}
+        </ul>
+        <p className="fmeta">
+          These are marked explained. No money is written off.
+          {item.payout.heldAmount > 0 && ` ${formatCurrency(item.payout.heldAmount)} stays held for ${item.payout.partnerName}, and you can still link a line to its order.`}
+        </p>
+        <div className="fl">
+          <label htmlFor="accept-note">Note</label>
+          <textarea id="accept-note" value={note} onChange={(e) => setNote(e.target.value)} />
+        </div>
+        {error && <p className="err" role="alert">{error}</p>}
+      </div>
+    </Modal>
+  );
+}
+
 /** The filters in the URL: status is open unless the link says otherwise or "all"; an unknown type or assignee is ignored. */
 function parseFilters(search: URLSearchParams) {
   const type = (FINDING_TYPES as readonly string[]).includes(search.get('type') ?? '') ? (search.get('type') as FindingType) : undefined;
@@ -174,6 +247,13 @@ export function Findings() {
   const [resolving, setResolving] = useState<Finding | null>(null);
   const [viewing, setViewing] = useState<Finding | null>(null);
   const [linking, setLinking] = useState<Finding | null>(null);
+  const [accepting, setAccepting] = useState<PayoutItem | null>(null);
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
+  const toggle = (key: string) => setOpened((prev) => {
+    const next = new Set(prev);
+    if (!next.delete(key)) next.add(key);
+    return next;
+  });
   const data = list.data;
 
   const set = (key: string, value: string) =>
@@ -184,43 +264,92 @@ export function Findings() {
       return next;
     });
 
-  const columns = useMemo<Column<Finding>[]>(() => [
+  const columns = useMemo<Column<Row>[]>(() => [
     {
       key: 'finding',
       header: 'Finding',
-      render: (f) => (
-        <div className="fnote">
-          {f.type === 'ledger_gap'
-            ? <button type="button" className="linkbtn" aria-label={`See the orders behind ${findingTitle(f)}`} onClick={() => setViewing(f)}>{findingTitle(f)}</button>
-            : <b>{TYPE_LABEL[f.type]}</b>}
-          {f.type === 'ledger_gap' && ledgerGapExplanation(f.amount) && <small>{ledgerGapExplanation(f.amount)}</small>}
-          {f.note && <small>{f.note}</small>}
-          {f.explanation && <small>Note: {f.explanation}</small>}
-        </div>
-      ),
+      render: (r) => {
+        if (r.kind === 'payout') {
+          const { item, open } = r;
+          return (
+            <div className="fnote">
+              <button type="button" className="linkbtn payrow" aria-expanded={open} onClick={() => toggle(item.key)}>
+                <ChevronDown className={open ? 'flip' : undefined} />{payoutTitle(item)}
+              </button>
+              <small>Payout {item.payout.reference}</small>
+            </div>
+          );
+        }
+        const f = r.finding;
+        return (
+          <div className="fnote">
+            {f.type === 'ledger_gap'
+              ? <button type="button" className="linkbtn" aria-label={`See the orders behind ${findingTitle(f)}`} onClick={() => setViewing(f)}>{findingTitle(f)}</button>
+              : <b>{TYPE_LABEL[f.type]}</b>}
+            {f.type === 'ledger_gap' && ledgerGapExplanation(f.amount) && <small>{ledgerGapExplanation(f.amount)}</small>}
+            {f.note && <small>{f.note}</small>}
+            {f.explanation && <small>Note: {f.explanation}</small>}
+          </div>
+        );
+      },
     },
-    { key: 'amount', header: 'Amount', right: true, render: (f) => (f.amount === null ? <span className="mut">—</span> : <b className="num">{formatCurrency(f.amount)}</b>) },
-    { key: 'status', header: 'Status', render: (f) => <Tag tone={STATUS_TONE[f.status]}>{STATUS_LABEL[f.status]}</Tag> },
-    { key: 'who', header: 'Assigned to', render: (f) => f.assignee?.name ?? <span className="mut">Nobody</span> },
-    { key: 'opened', header: 'Opened', render: (f) => formatDate(f.createdAt, 'd MMM') },
+    {
+      key: 'amount',
+      header: 'Amount',
+      right: true,
+      render: (r) => {
+        if (r.kind === 'payout') return r.item.payout.heldAmount > 0 ? <><b className="num">{formatCurrency(r.item.payout.heldAmount)}</b><small>held</small></> : <span className="mut">—</span>;
+        return r.finding.amount === null ? <span className="mut">—</span> : <b className="num">{formatCurrency(r.finding.amount)}</b>;
+      },
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      render: (r) => {
+        const status = r.kind === 'finding' ? r.finding.status : openOf(r.item).length > 0 ? 'open' : r.item.findings[0].status;
+        return <Tag tone={STATUS_TONE[status]}>{STATUS_LABEL[status]}</Tag>;
+      },
+    },
+    { key: 'who', header: 'Assigned to', render: (r) => (r.kind === 'payout' ? null : r.finding.assignee?.name ?? <span className="mut">Nobody</span>) },
+    { key: 'opened', header: 'Opened', render: (r) => formatDate(r.kind === 'payout' ? r.item.findings[0].createdAt : r.finding.createdAt, 'd MMM') },
     {
       key: 'act',
       header: 'Action',
       right: true,
-      render: (f) => (
-        <div className="findacts">
-          {/* A closed one is linked already. One that was only explained still holds the partner's money, so it can be linked. */}
-          {f.type === 'unmatched_line' && f.status !== 'closed' && <GuardedButtonV2 perm="linkPayoutLine" size="mini" variant={f.status === 'open' ? 'primary' : undefined} onClick={() => setLinking(f)}>Link to order</GuardedButtonV2>}
-          {f.status === 'open' && <Button size="mini" variant={f.type === 'unmatched_line' ? undefined : 'primary'} aria-label={`Resolve ${findingTitle(f)}`} onClick={() => setResolving(f)}>Resolve</Button>}
-        </div>
-      ),
+      render: (r) => {
+        if (r.kind === 'payout') {
+          return openOf(r.item).length > 0
+            ? <div className="findacts"><GuardedButtonV2 perm="resolveFinding" size="mini" variant="primary" aria-label={`Accept all: ${payoutTitle(r.item)}`} onClick={() => setAccepting(r.item)}>Accept all</GuardedButtonV2></div>
+            : null;
+        }
+        const f = r.finding;
+        const feeScreen = feeScreenOf(f);
+        return (
+          <div className="findacts">
+            {feeScreen && f.status === 'open' && <Link className="mini" to={feeScreen}>Set the fees</Link>}
+            {/* A closed one is linked already. One that was only explained still holds the partner's money, so it can be linked. */}
+            {f.type === 'unmatched_line' && f.status !== 'closed' && <GuardedButtonV2 perm="linkPayoutLine" size="mini" variant={f.status === 'open' ? 'primary' : undefined} onClick={() => setLinking(f)}>Link to order</GuardedButtonV2>}
+            {f.status === 'open' && <Button size="mini" variant={f.type === 'unmatched_line' ? undefined : 'primary'} aria-label={`Resolve ${findingTitle(f)}`} onClick={() => setResolving(f)}>Resolve</Button>}
+          </div>
+        );
+      },
     },
   ], []);
 
   let body;
   if (!data && list.status === 'failed') body = <EmptyState title="The Findings could not load." action={<Button onClick={list.retry}>Try again</Button>} />;
   else if (!data) body = <ListSkeleton label="Loading Findings" rows={3} height={44} />;
-  else if (data.findings.length > 0) body = <Table label="Findings" columns={columns} rows={data.findings} rowKey={(f) => f.id} />;
+  else if (data.items.length > 0) {
+    body = (
+      <Table
+        label="Findings"
+        columns={columns}
+        rows={rowsOf(data.items, opened)}
+        rowKey={(r) => (r.kind === 'payout' ? r.item.key : r.finding.id)}
+        rowClass={(r) => (r.kind === 'finding' && r.inside ? 'inpay' : undefined)}
+      />
+    );
+  }
   else if (filtered) body = <EmptyState title="No Findings match" text="Change the filters to see more." action={<Button onClick={() => setSearch(new URLSearchParams())}>Clear filters</Button>} />;
   else body = <EmptyState icon={<ShieldCheck />} title="No open Findings" text="A gap shows here when a payout, count or deposit does not match the books." />;
 
@@ -229,7 +358,7 @@ export function Findings() {
       <div className="head">
         <div>
           <h1>Findings</h1>
-          <p>Gaps between the books and what happened. Work each one until it is explained or written off.</p>
+          <p>Gaps between the books and what happened. A partner payout is one item, with its lines inside.</p>
         </div>
         <Link className="btn" to="/finance"><ArrowLeft />Finance</Link>
       </div>
@@ -257,13 +386,14 @@ export function Findings() {
         {body}
 
         {data && data.pagination.total > 0 && (
-          <Pagination page={page ?? 1} pageSize={PAGE_SIZE} total={data.pagination.total} noun="Findings" onPageChange={(p) => setSearch((prev) => { const n = new URLSearchParams(prev); n.set('page', String(p)); return n; })} />
+          <Pagination page={page ?? 1} pageSize={PAGE_SIZE} total={data.pagination.total} noun="items" onPageChange={(p) => setSearch((prev) => { const n = new URLSearchParams(prev); n.set('page', String(p)); return n; })} />
         )}
       </div>
 
       {viewing && <GapDetailModal finding={viewing} onClose={() => setViewing(null)} />}
-      {linking && <LinkLineModal lineId={Number(linking.subjectId)} onClose={() => setLinking(null)} onLinked={list.retry} />}
-      {resolving && <ResolveModal finding={resolving} people={people} onClose={() => setResolving(null)} onDone={list.retry} />}
+      {linking && <LinkLineModal lineId={Number(linking.subjectId)} onClose={() => setLinking(null)} onLinked={reload} />}
+      {accepting && <AcceptAllModal item={accepting} onClose={() => setAccepting(null)} onDone={reload} />}
+      {resolving && <ResolveModal finding={resolving} people={people} onClose={() => setResolving(null)} onDone={reload} />}
     </section>
   );
 }

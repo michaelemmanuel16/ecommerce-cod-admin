@@ -2206,17 +2206,21 @@ model Finding {
   resolvedById    Int?             @map("resolved_by_id")
   resolvedAt      DateTime?        @map("resolved_at")
   explanation     String?
+  /// The partner payout the Finding came from: the Findings screen shows one item for each payout. Null: not from a payout, or opened before 29 Dec 2026.
+  settlementId    Int?             @map("settlement_id")
   createdAt       DateTime         @default(now()) @map("created_at")
   tenantId        String           @map("tenant_id")
   tenant          Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   assignee        User?            @relation("FindingAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
   resolvedBy      User?            @relation("FindingResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
+  settlement      PartnerSettlement? @relation(fields: [settlementId], references: [id], onDelete: SetNull)
   stockCountLines StockCountLine[]
 
   @@index([tenantId])
   @@index([tenantId, assigneeId, status])
   @@index([tenantId, type, status])
   @@index([tenantId, type, subjectType, subjectId])
+  @@index([settlementId])
   @@map("findings")
 }
 
@@ -2433,6 +2437,7 @@ model PartnerSettlement {
   deposit         AgentDeposit?           @relation("SettlementDeposit", fields: [depositId], references: [id], onDelete: SetNull)
   deposits        AgentDeposit[]          @relation("DepositSettlement")
   lines           PartnerSettlementLine[]
+  findings        Finding[]
   tenantId        String                  @map("tenant_id")
   tenant          Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
@@ -2450,6 +2455,8 @@ model PartnerSettlementLine {
   externalOrderRef String            @map("external_order_ref")
   expAmount        Decimal           @map("exp_amount") @db.Decimal(19, 4)
   charge           Decimal           @default(0) @db.Decimal(19, 4)
+  /// The fee booked on the order before this line's charge replaced it. Null: no order yet, a manual payout, or a line saved before 29 Dec 2026.
+  bookedFee        Decimal?          @map("booked_fee") @db.Decimal(19, 4)
   outcome          FeeOutcome?
   matched          Boolean           @default(false)
   matchedBy        String?           @map("matched_by")

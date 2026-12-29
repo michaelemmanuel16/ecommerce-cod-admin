@@ -18,6 +18,8 @@ export type Weekday = (typeof WEEKDAYS)[number];
 export const DEFAULT_FIRST_CALL_TARGET_MINUTES = 15;
 export const DEFAULT_QUEUE_WAIT_ALERT_MINUTES = 30;
 
+export const DEFAULT_FEE_DIFFERENCE_PERCENT = 5;
+
 export interface DayHours { open: string; close: string; enabled: boolean }
 export interface OperatingHours {
   days: Partial<Record<Weekday, DayHours>>;
@@ -25,6 +27,8 @@ export interface OperatingHours {
   queueWaitAlertMinutes?: number;
   defaultDaysToPay?: number;
   lowStockCoverDays?: number;
+  /** A payout opens one Finding when its fee differences are above this percent of its charges. */
+  feeDifferencePercent?: number;
 }
 
 const HHMM = /^([01]\d|2[0-3]):([0-5]\d)$/;
@@ -70,6 +74,11 @@ export function parseOperatingHours(value: unknown): OperatingHours {
       throw new RangeError(`operatingHours.${key} must be a positive whole number`);
     }
     out[key] = n;
+  }
+  if (input.feeDifferencePercent !== undefined) {
+    const n = input.feeDifferencePercent;
+    if (typeof n !== 'number' || !Number.isFinite(n) || n < 0 || n > 100) throw new RangeError('operatingHours.feeDifferencePercent must be a number from 0 to 100');
+    out.feeDifferencePercent = n;
   }
   const { firstCallTargetMinutes: target, queueWaitAlertMinutes: alert } = out;
   if (target !== undefined && alert !== undefined && alert < target) throw new RangeError('queueWaitAlertMinutes must not be below firstCallTargetMinutes');

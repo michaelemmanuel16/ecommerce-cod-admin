@@ -48,7 +48,7 @@ export function Deliveries() {
   }, [setAvailability, data.refetch]);
   const target = summary?.deliverySuccess.target ?? 60;
   const phrase = rangePhrase(range);
-  const openPartner = useCallback((r: PartnerRow) => go({ ...view, partner: r.partnerId }), [go, view]);
+  const openPartner = useCallback((r: PartnerRow) => go({ ...view, partner: r.partnerId, fees: false }), [go, view]);
   const columns = useMemo(
     () => buildColumns({ target, total: list?.total ?? null, canSwitch: isManager, onSwitch: switchAvailability, onOpen: openPartner }),
     [target, list?.total, isManager, switchAvailability, openPartner],
@@ -168,7 +168,7 @@ export function Deliveries() {
         target={target}
         canEdit={isAdmin}
         canSwitch={isManager}
-        startTab={view.partner !== null && view.partner === addedId ? 'fees' : 'summary'}
+        startTab={view.partner !== null && (view.fees || view.partner === addedId) ? 'fees' : 'summary'}
         onClose={() => go({ ...view, partner: null })}
         onChanged={() => void data.refetch()}
         onFeeRulesSaved={(feeRule) => view.partner !== null && data.setFeeRule(view.partner, feeRule)}

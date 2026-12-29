@@ -46,6 +46,8 @@ router.post(
     body('email').isEmail().withMessage('A valid email is required').trim(),
     body('phoneNumber').optional({ nullable: true }).isString().isLength({ max: 30 }),
     body('password').optional().isString().isLength({ min: 8, max: 128 }).withMessage('Password must be at least 8 characters'),
+    // The service checks each rule (outcome, basis, amount, date), as on the fee-rules route
+    body('feeRules').optional().isArray({ max: 3 }).withMessage('feeRules must be a list of up to 3 rules'),
     ...profileFields,
     validate,
   ],

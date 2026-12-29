@@ -14,7 +14,6 @@ import prisma, { TransactionClient } from '../utils/prisma';
 import { AppError } from '../middleware/errorHandler';
 import appEvents, { AppEvent } from '../utils/appEvents';
 import { TRANSACTION_CONFIG } from '../config/transactionConfig';
-import { GL_ACCOUNTS } from '../config/glAccounts';
 import { resolveTenantId } from '../utils/tenantContext';
 import { getCurrency } from '../utils/currency';
 import { loadOrdersByRefs } from '../utils/orderLookup';
@@ -25,11 +24,11 @@ import * as Money from '../utils/money';
 import { ymdOfUtc } from './kpi/dates';
 import agentReconciliationService, { planCover } from './agentReconciliationService';
 import { GLAutomationService } from './glAutomationService';
-import { closeClearedShortPays, openFindingsOnce, resolveData, syncFindings } from './findingService';
+import { closeClearedShortPays, resolveData, syncFindings } from './findingService';
 import { auditService } from './auditService';
-import { isChargeVariance, matchLine, refusalFor, settlementOutcome } from './settlementMatching';
+import { feeDifferenceOf, isAboveFeeLimit, matchLine, refusalFor, settlementOutcome } from './settlementMatching';
 import {
-  applyTrueUps, candidateOf, chargeVarianceFinding, findExisting, FindingRef, loadMatchIndex, overPayFinding, partnerName, SettlementPayload,
+  applyTrueUps, candidateOf, feeDifferenceFinding, feeDifferencePercent, findExisting, FindingRef, loadMatchIndex, overPayFinding, partnerName, SettlementPayload,
   settlementView, shortPayFinding,
 } from './partnerSettlementService';
 
@@ -76,20 +75,8 @@ async function lineRefusal(db: Db, line: LoadedLine): Promise<{ message: string;
   return null;
 }
 
-/** What the payout's fee true-ups added to the fees booked so far (5070 debits less credits), so the review rule can compare the whole payout as at save time. */
-async function trueUpSoFar(db: Db, settlementId: number): Promise<Money.Money> {
-  const entries = await (db as TransactionClient).journalEntry.findMany({
-    where: {
-      sourceType: 'delivery_fee', isVoided: false,
-      OR: [{ externalRef: `trueup:${settlementId}` }, { externalRef: { startsWith: `trueup:${settlementId}:` } }],
-    },
-    select: { transactions: { where: { account: { code: GL_ACCOUNTS.DELIVERY_FEES } }, select: { debitAmount: true, creditAmount: true } } },
-  });
-  return Money.sum(entries.flatMap((e) => e.transactions.map((t) => Money.sub(t.debitAmount, t.creditAmount))));
-}
-
 /** Everything one link changes, worked out with no write. Throws the reason when the line or the order cannot be linked. */
-async function planLink(db: Db, line: LoadedLine, orderId: number) {
+async function planLink(db: Db, line: LoadedLine, orderId: number, feeLimit: number) {
   const s = line.settlement;
   const blocked = await lineRefusal(db, line);
   if (blocked) throw new AppError(blocked.message, 409, blocked.code);
@@ -125,13 +112,14 @@ async function planLink(db: Db, line: LoadedLine, orderId: number) {
   const expectedNet = Money.add(s.expectedNet, due);
   const unmatchedLines = s.lines.length - matchedLines.length - 1;
   const outcome = settlementOutcome({ unmatchedLines, payout: s.payoutAmount, expectedNet });
-  const chargedBefore = Money.sum(matchedLines.map((l) => Money.parse(l.charge)));
-  const bookedBefore = chargedBefore.minus(await trueUpSoFar(db, s.id));
-  const needsReview = isChargeVariance(bookedBefore.plus(booked), chargedBefore.plus(charge));
+  // Only a link that brings a difference can raise the Finding. Lines saved before the booked fee was kept had one Finding each and do not count again.
+  const feeLines = s.lines.map((l) => (l.id === line.id ? { charge, bookedFee: booked } : l));
+  const difference = feeDifferenceOf(feeLines);
+  const aboveLimit = !diff.isZero() && isAboveFeeLimit(difference, feeLines, feeLimit);
 
   return {
     line, settlement: s, order, collection: open, booked, charge, diff, expAmount, net, cover, held, heldAfter, orderLeft,
-    expectedNet, unmatchedLines, outcome, needsReview, variance: isChargeVariance(booked, charge),
+    expectedNet, unmatchedLines, outcome, difference, feeLimit, aboveLimit, needsReview: s.needsReview || aboveLimit,
   };
 }
 type LinkPlan = Awaited<ReturnType<typeof planLink>>;
@@ -147,7 +135,7 @@ const summaryOf = (p: LinkPlan) => ({
   expAmount: Money.toApi(p.expAmount),
   feeBooked: Money.toApi(p.booked),
   charge: Money.toApi(p.charge),
-  chargeVariance: p.variance,
+  chargeVariance: p.aboveLimit,
   appliedToOrder: Money.toApi(p.cover.matched),
   orderLeftUnpaid: Money.toApi(p.orderLeft),
   heldBefore: Money.toApi(p.held),
@@ -160,7 +148,10 @@ const summaryOf = (p: LinkPlan) => ({
 
 /** What linking the line to the order would do, with no write. Throws the refusal the link would throw. */
 export async function previewLineLink(lineId: number, orderId: number) {
-  const [plan, currency] = await Promise.all([loadLine(prisma, lineId).then((line) => planLink(prisma, line, orderId)), getCurrency()]);
+  const [plan, currency] = await Promise.all([
+    Promise.all([loadLine(prisma, lineId), feeDifferencePercent()]).then(([line, feeLimit]) => planLink(prisma, line, orderId, feeLimit)),
+    getCurrency(),
+  ]);
   const order = await prisma.order.findFirst({ where: { id: orderId }, select: { customer: { select: { firstName: true, lastName: true } } } });
   return { currency, customerName: fullName(order?.customer) || null, ...summaryOf(plan) };
 }
@@ -233,11 +224,9 @@ async function updateFindings(tx: TransactionClient, p: LinkPlan, actorId: numbe
     });
   }
 
-  const opened = p.variance ? [chargeVarianceFinding(s, { lineId: line.id, orderId: order.id, booked: p.booked, charge: p.charge })] : [];
-  const refs: FindingRef[] = (await openFindingsOnce(opened, tx)).map((id, i) => ({ id, type: opened[i].type }));
-
   // The payout's own gaps. As at save time, money still held is reported by excess_deposit and not again as over_pay.
   const gaps = [
+    ...(p.aboveLimit ? [feeDifferenceFinding(s, p.difference, p.feeLimit)] : []),
     ...(outcome.shortAmount.gt(0) ? [shortPayFinding(s, s.payoutAmount, p.expectedNet, outcome.shortAmount)] : []),
     ...(outcome.overAmount.gt(0) && p.heldAfter.isZero() ? [overPayFinding(s, s.payoutAmount, p.expectedNet, outcome.overAmount)] : []),
   ];
@@ -246,13 +235,11 @@ async function updateFindings(tx: TransactionClient, p: LinkPlan, actorId: numbe
     await tx.finding.updateMany({ where: { ...ofPayout, type: 'over_pay' }, data: resolveData('closed', `Line linked to order ${number}: the payout is not above the list any more.`, actorId) });
   }
   await syncFindings(gaps, { updateOpen: true }, tx);
-  if (gaps.length > 0) {
-    refs.push(...(await tx.finding.findMany({ where: { ...ofPayout, type: { in: gaps.map((g) => g.type) } }, select: { id: true, type: true } })));
-  }
-  return refs;
+  if (gaps.length === 0) return [];
+  return tx.finding.findMany({ where: { ...ofPayout, type: { in: gaps.map((g) => g.type) } }, select: { id: true, type: true } });
 }
 
-async function applyLink(tx: TransactionClient, actor: LinkActor, lineId: number, orderId: number) {
+async function applyLink(tx: TransactionClient, actor: LinkActor, lineId: number, orderId: number, feeLimit: number) {
   const tenantId = resolveTenantId();
   // Locks first, in the order the other money paths take them (payout, deposit, partner balance, collections), then read
   const first = await loadLine(tx, lineId);
@@ -262,14 +249,14 @@ async function applyLink(tx: TransactionClient, actor: LinkActor, lineId: number
   await tx.$queryRaw`SELECT id FROM agent_balances WHERE id = ${balance.id} FOR UPDATE`;
 
   // Read again after the locks: another link may have changed the line since the first read
-  const p = await planLink(tx, await loadLine(tx, lineId), orderId);
+  const p = await planLink(tx, await loadLine(tx, lineId), orderId, feeLimit);
   const { settlement: s, line, order, cover } = p;
   const deposit = s.deposit!;
   const changed = () => new AppError('This payout was changed by someone else. Reload and try again.', 409, 'PAYOUT_CHANGED');
 
   const claim = await tx.partnerSettlementLine.updateMany({
     where: { id: line.id, matched: false },
-    data: { matched: true, orderId: order.id, matchedBy: 'linked', note: null, outcome: 'delivered' },
+    data: { matched: true, orderId: order.id, matchedBy: 'linked', bookedFee: p.booked, note: null, outcome: 'delivered' },
   });
   if (claim.count !== 1) throw changed();
 
@@ -330,7 +317,8 @@ async function applyLink(tx: TransactionClient, actor: LinkActor, lineId: number
 
 /** Link the line to the order in one transaction. A line or an order that is already matched is refused (409), also when two people link at once. */
 export async function linkPayoutLine(actor: LinkActor, lineId: number, orderId: number) {
-  const result = await prisma.$transaction((tx) => applyLink(tx, actor, lineId, orderId), TRANSACTION_CONFIG);
+  const feeLimit = await feeDifferencePercent();
+  const result = await prisma.$transaction((tx) => applyLink(tx, actor, lineId, orderId, feeLimit), TRANSACTION_CONFIG);
   appEvents.emit(AppEvent.AGENT_COLLECTION_RECONCILED);
   if (actor.auditChannel) {
     const { link } = result;

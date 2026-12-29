@@ -71,6 +71,8 @@ export interface ReconRow {
   orders: number;
   /** A manual part payment: what the partner still owes after it. Null on any other payout. */
   stillOwed: Amount | null;
+  /** What the partner charged against the fees booked at delivery. `total` has no sign; `net` above 0 means it kept more. */
+  feeDifference: { lines: number; total: Amount; net: Amount };
   status: SettlementStatus;
   shortAmount: Amount;
   overAmount: Amount;

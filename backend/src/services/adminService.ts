@@ -42,7 +42,7 @@ import {
   parseOperatingHours,
   readOperatingSettings,
   DEFAULT_FIRST_CALL_TARGET_MINUTES,
-  DEFAULT_QUEUE_WAIT_ALERT_MINUTES,
+  DEFAULT_QUEUE_WAIT_ALERT_MINUTES, DEFAULT_FEE_DIFFERENCE_PERCENT,
 } from './kpi/workingTime';
 import { getStoreTimeZone } from './kpi/dates';
 import { normalizeInternationalPhone, normalizePhone } from '../utils/phone';
@@ -256,6 +256,7 @@ export const adminService = {
       firstCallTargetMinutes: opHours?.firstCallTargetMinutes ?? DEFAULT_FIRST_CALL_TARGET_MINUTES,
       defaultDaysToPay: opHours?.defaultDaysToPay ?? 7,
       lowStockCoverDays: opHours?.lowStockCoverDays ?? 14,
+      feeDifferencePercent: opHours?.feeDifferencePercent ?? DEFAULT_FEE_DIFFERENCE_PERCENT,
     };
   },
 
@@ -266,6 +267,7 @@ export const adminService = {
     firstCallTargetMinutes?: number;
     defaultDaysToPay?: number;
     lowStockCoverDays?: number;
+    feeDifferencePercent?: number;
   }) {
     await this.checkAdminPrivilege(requester, 'super_admin');
 
@@ -287,6 +289,9 @@ export const adminService = {
       if (data.lowStockCoverDays !== undefined) {
         cloned.lowStockCoverDays = data.lowStockCoverDays;
       }
+      if (data.feeDifferencePercent !== undefined) {
+        cloned.feeDifferencePercent = data.feeDifferencePercent;
+      }
       try {
         operatingHours = parseOperatingHours(cloned);
       } catch (error) {
@@ -297,7 +302,8 @@ export const adminService = {
       data.queueWaitAlertMinutes !== undefined ||
       data.firstCallTargetMinutes !== undefined ||
       data.defaultDaysToPay !== undefined ||
-      data.lowStockCoverDays !== undefined
+      data.lowStockCoverDays !== undefined ||
+      data.feeDifferencePercent !== undefined
     ) {
       const current = await this.getSystemConfig();
       const currentHours = current.operatingHours && typeof current.operatingHours === 'object' && !Array.isArray(current.operatingHours)
@@ -307,6 +313,7 @@ export const adminService = {
       if (data.firstCallTargetMinutes !== undefined) (currentHours as any).firstCallTargetMinutes = data.firstCallTargetMinutes;
       if (data.defaultDaysToPay !== undefined) (currentHours as any).defaultDaysToPay = data.defaultDaysToPay;
       if (data.lowStockCoverDays !== undefined) (currentHours as any).lowStockCoverDays = data.lowStockCoverDays;
+      if (data.feeDifferencePercent !== undefined) (currentHours as any).feeDifferencePercent = data.feeDifferencePercent;
       try {
         operatingHours = parseOperatingHours(currentHours);
       } catch (error) {

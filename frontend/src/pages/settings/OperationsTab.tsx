@@ -37,7 +37,7 @@ interface OperationsTabProps {
 /**
  * Settings, Operations (M7-T21, F-1229).
  * Operating hours per weekday, queue wait alert, first-call target, default days to pay,
- * low stock days of cover.
+ * low stock days of cover, fee difference limit.
  */
 export function OperationsTab({ editable = true }: OperationsTabProps) {
   const say = useToast();
@@ -51,6 +51,7 @@ export function OperationsTab({ editable = true }: OperationsTabProps) {
   const [firstCallTargetMinutes, setFirstCallTargetMinutes] = useState('15');
   const [defaultDaysToPay, setDefaultDaysToPay] = useState('7');
   const [lowStockCoverDays, setLowStockCoverDays] = useState('14');
+  const [feeDifferencePercent, setFeeDifferencePercent] = useState('5');
 
   const applySettings = (data: OperationsSettings) => {
     if (data.timeZone) setStoreZone(data.timeZone);
@@ -58,6 +59,7 @@ export function OperationsTab({ editable = true }: OperationsTabProps) {
     if (data.firstCallTargetMinutes !== undefined) setFirstCallTargetMinutes(String(data.firstCallTargetMinutes));
     if (data.defaultDaysToPay !== undefined) setDefaultDaysToPay(String(data.defaultDaysToPay));
     if (data.lowStockCoverDays !== undefined) setLowStockCoverDays(String(data.lowStockCoverDays));
+    if (data.feeDifferencePercent !== undefined) setFeeDifferencePercent(String(data.feeDifferencePercent));
 
     const incoming = data.operatingHours?.days || {};
     const nextDays: Record<DayKey, DayHours> = { ...DEFAULT_DAYS };
@@ -110,11 +112,13 @@ export function OperationsTab({ editable = true }: OperationsTabProps) {
           firstCallTargetMinutes: Number(firstCallTargetMinutes),
           defaultDaysToPay: Number(defaultDaysToPay),
           lowStockCoverDays: Number(lowStockCoverDays),
+          feeDifferencePercent: Number(feeDifferencePercent),
         },
         queueWaitAlertMinutes: Number(queueWaitAlertMinutes),
         firstCallTargetMinutes: Number(firstCallTargetMinutes),
         defaultDaysToPay: Number(defaultDaysToPay),
         lowStockCoverDays: Number(lowStockCoverDays),
+        feeDifferencePercent: Number(feeDifferencePercent),
       };
       const res = await adminService.updateOperationsSettings(payload);
       applySettings(res);
@@ -185,7 +189,7 @@ export function OperationsTab({ editable = true }: OperationsTabProps) {
         )}
       </Card>
 
-      <Card title="Queue and stock rules">
+      <Card title="Queue, stock and payout rules">
         <div className="fields">
           <Input
             label="Queue wait alert (minutes)"
@@ -224,6 +228,18 @@ export function OperationsTab({ editable = true }: OperationsTabProps) {
             disabled={!editable || loading}
             onChange={(e) => setLowStockCoverDays(e.target.value)}
             hint="Alert when stock covers fewer days than this. Each product can override it."
+          />
+          <Input
+            label="Fee difference limit (%)"
+            type="number"
+            min={0}
+            max={100}
+            step="any"
+            required
+            value={feeDifferencePercent}
+            disabled={!editable || loading}
+            onChange={(e) => setFeeDifferencePercent(e.target.value)}
+            hint="A payout opens one Finding when the partner's charges differ from your fee rules by more than this share of all its charges."
           />
         </div>
         {editable && (

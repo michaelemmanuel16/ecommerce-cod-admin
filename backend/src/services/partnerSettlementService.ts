@@ -29,9 +29,10 @@ import * as Money from '../utils/money';
 import { loadPartner } from './deliveryPartnerAdminService';
 import agentReconciliationService, { OpenCollection, planCover } from './agentReconciliationService';
 import { GLAutomationService } from './glAutomationService';
+import { adminService } from './adminService';
 import { closeClearedShortPays, openFindingsOnce } from './findingService';
 import { auditService } from './auditService';
-import { isChargeVariance, matchLine, MatchIndex, OrderCandidate, settlementOutcome } from './settlementMatching';
+import { FeeDifference, feeDifferenceOf, isAboveFeeLimit, matchLine, MatchIndex, OrderCandidate, settlementOutcome } from './settlementMatching';
 import {
   ManualPayoutInput, ManualPreviewInput, manualPayoutSchema, manualPreviewSchema, PartnerPayoutInput, partnerPayoutSchema,
 } from '../validators/partnerPayoutSchema';
@@ -74,11 +75,18 @@ const lineView = (l: PartnerSettlementLine) => ({
   outcome: l.outcome,
   matched: l.matched,
   matchedBy: l.matchedBy,
+  bookedFee: l.bookedFee === null ? null : Money.toApi(l.bookedFee),
   note: l.note,
 });
 
 const unappliedWarning = (currency: string, amount: Money.Money, verb: string) =>
   `${currency} ${Money.toApi(amount)} ${verb} held as unapplied (account 2040)`;
+
+/** The fee differences of a payout, for the API. */
+export function feeDifferenceView(lines: Array<Pick<PartnerSettlementLine, 'charge' | 'bookedFee'>>) {
+  const d = feeDifferenceOf(lines);
+  return { lines: d.lines, total: Money.toApi(d.total), net: Money.toApi(d.net) };
+}
 
 /** One settlement as the API and the tool return it. The Findings come from the stored payload. */
 export function settlementView(s: SettlementWithLines, extra: { replayed?: boolean; warnings?: string[] } = {}) {
@@ -97,6 +105,7 @@ export function settlementView(s: SettlementWithLines, extra: { replayed?: boole
     depositId: s.depositId,
     matchedLines: s.lines.filter((l) => l.matched).length,
     unmatchedLines: s.lines.filter((l) => !l.matched).length,
+    feeDifference: feeDifferenceView(s.lines),
     lines: s.lines.map(lineView),
     findings: ((s.payload as unknown as SettlementPayload | null)?.findings ?? []),
     receiptUrl: (s.payload as unknown as SettlementPayload | null)?.receiptUrl ?? null,
@@ -286,23 +295,27 @@ type FindingInput = Prisma.FindingUncheckedCreateInput;
 type FindingOwner = { tenantId: string; id: number; reference: string };
 
 export const shortPayFinding = (s: FindingOwner, payout: Money.MoneyInput, expectedNet: Money.MoneyInput, amount: Money.Money): FindingInput => ({
-  tenantId: s.tenantId, type: 'short_pay', subjectType: 'partner_settlement', subjectId: String(s.id), amount,
+  tenantId: s.tenantId, settlementId: s.id, type: 'short_pay', subjectType: 'partner_settlement', subjectId: String(s.id), amount,
   note: `Settlement ${s.reference}: the payout of ${Money.toApi(payout)} is ${Money.toApi(amount)} less than the ${Money.toApi(expectedNet)} the list expects.`,
 });
 
 export const overPayFinding = (s: FindingOwner, payout: Money.MoneyInput, expectedNet: Money.MoneyInput, amount: Money.Money): FindingInput => ({
-  tenantId: s.tenantId, type: 'over_pay', subjectType: 'partner_settlement', subjectId: String(s.id), amount,
+  tenantId: s.tenantId, settlementId: s.id, type: 'over_pay', subjectType: 'partner_settlement', subjectId: String(s.id), amount,
   note: `Settlement ${s.reference}: the payout of ${Money.toApi(payout)} is ${Money.toApi(amount)} more than the ${Money.toApi(expectedNet)} the list expects.`,
 });
 
-export const chargeVarianceFinding = (s: FindingOwner, v: { lineId: number; orderId: number; booked: Money.Money; charge: Money.Money }): FindingInput => ({
-  tenantId: s.tenantId, type: 'charge_variance', subjectType: 'settlement_line', subjectId: String(v.lineId), amount: v.charge.minus(v.booked).abs(),
-  note: `Settlement ${s.reference}, order #${v.orderId}: the partner charged ${Money.toApi(v.charge)}, the fee booked was ${Money.toApi(v.booked)}.`,
+/** One for the whole payout, and only when `isAboveFeeLimit` says so. The orders already carry the real charge. */
+export const feeDifferenceFinding = (s: FindingOwner, d: FeeDifference, percent: number): FindingInput => ({
+  tenantId: s.tenantId, settlementId: s.id, type: 'charge_variance', subjectType: 'partner_settlement', subjectId: String(s.id), amount: d.total,
+  note: `Settlement ${s.reference}: the partner's charge differs from the booked fee on ${d.lines} ${d.lines === 1 ? 'line' : 'lines'}, ${Money.toApi(d.total)} in all. That is above your limit of ${percent}% of the payout's charges. The orders already have the real charge.`,
 });
+
+/** The tenant's limit for fee differences, in percent of a payout's charges (Settings, Operations). */
+export const feeDifferencePercent = async (): Promise<number> => (await adminService.getOperationsSettings()).feeDifferencePercent;
 
 // ---- Record partner payout (the paid-order list) ----
 
-interface PayoutContext { tenantId: string; currency: string; actor: SettlementActor; input: PartnerPayoutInput }
+interface PayoutContext { tenantId: string; currency: string; actor: SettlementActor; input: PartnerPayoutInput; feeLimit: number }
 
 /** Batched true-up: the collections' cash and the orders' fee change to the real charge, each in one statement, row counts compared. */
 export async function applyTrueUps(
@@ -330,7 +343,7 @@ export async function applyTrueUps(
     WHERE o.id = v.id AND o.tenant_id = ${tenantId}`;
 }
 
-async function applyPayout(tx: TransactionClient, { tenantId, currency, actor, input }: PayoutContext): Promise<SettlementView> {
+async function applyPayout(tx: TransactionClient, { tenantId, currency, actor, input, feeLimit }: PayoutContext): Promise<SettlementView> {
   const { partnerId } = input;
   const settlement = await tx.partnerSettlement.create({
     data: {
@@ -352,6 +365,7 @@ async function applyPayout(tx: TransactionClient, { tenantId, currency, actor, i
     data: input.lines.map((line, i) => ({
       tenantId, settlementId: settlement.id, externalOrderRef: line.externalOrderRef,
       expAmount: line.expAmount, charge: line.charge ?? Money.ZERO,
+      bookedFee: verdicts[i].order ? verdicts[i].order!.deliveryFee ?? Money.ZERO : null,
       orderId: verdicts[i].order?.id ?? null, matched: verdicts[i].order !== null, matchedBy: verdicts[i].matchedBy,
       note: verdicts[i].note, outcome: (verdicts[i].order ? 'delivered' : null) as FeeOutcome | null,
     })),
@@ -361,16 +375,10 @@ async function applyPayout(tx: TransactionClient, { tenantId, currency, actor, i
 
   // 2. True up each order's fee: the real charge replaces the fee booked at delivery. The collection holds cash net of the fee, so it moves by the difference.
   let trueUp: Money.Money = Money.ZERO;
-  let feeBooked: Money.Money = Money.ZERO;
-  let feeCharged: Money.Money = Money.ZERO;
-  const variances: Array<{ lineId: number; orderId: number; booked: Money.Money; charge: Money.Money }> = [];
   const changes: Parameters<typeof applyTrueUps>[1] = [];
   for (const { line, order } of matched) {
     const booked = order.deliveryFee ?? Money.ZERO;
     const charge = Money.parse(line.charge);
-    feeBooked = feeBooked.plus(booked);
-    feeCharged = feeCharged.plus(charge);
-    if (isChargeVariance(booked, charge)) variances.push({ lineId: line.id, orderId: order.id, booked, charge });
     const diff = charge.minus(booked);
     if (diff.isZero()) continue;
     changes.push({ collection: order.collection!, orderId: order.id, charge, diff });
@@ -393,7 +401,8 @@ async function applyPayout(tx: TransactionClient, { tenantId, currency, actor, i
   const expectedNet = Money.sum(matched.map((m) => Prisma.Decimal.max(Money.sub(Money.sub(m.line.expAmount, m.line.charge), m.order.collection!.allocatedAmount), Money.ZERO)));
   const unmatchedLines = lines.filter((l) => !l.matched);
   const outcome = settlementOutcome({ unmatchedLines: unmatchedLines.length, payout: input.payoutAmount, expectedNet });
-  const needsReview = isChargeVariance(feeBooked, feeCharged);
+  const difference = feeDifferenceOf(lines);
+  const needsReview = isAboveFeeLimit(difference, lines, feeLimit);
 
   const owner = { tenantId, id: settlement.id, reference: input.reference };
   const wanted: FindingInput[] = [];
@@ -402,11 +411,11 @@ async function applyPayout(tx: TransactionClient, { tenantId, currency, actor, i
   if (outcome.overAmount.gt(0) && plan.remaining.isZero()) wanted.push(overPayFinding(owner, input.payoutAmount, expectedNet, outcome.overAmount));
   for (const line of unmatchedLines) {
     wanted.push({
-      tenantId, type: 'unmatched_line', subjectType: 'settlement_line', subjectId: String(line.id), amount: Money.sub(line.expAmount, line.charge),
+      tenantId, settlementId: settlement.id, type: 'unmatched_line', subjectType: 'settlement_line', subjectId: String(line.id), amount: Money.sub(line.expAmount, line.charge),
       note: `Settlement ${input.reference}, line "${line.externalOrderRef}": ${line.note ?? 'no order matches'}.`,
     });
   }
-  for (const v of variances) wanted.push(chargeVarianceFinding(owner, v));
+  if (needsReview) wanted.push(feeDifferenceFinding(owner, difference, feeLimit));
   const ids = await openFindingsOnce(wanted, tx);
   const findings: FindingRef[] = wanted.map((w, i) => ({ type: w.type, id: ids[i] }));
   if (excessFindingId !== null) findings.push({ type: 'excess_deposit', id: excessFindingId });
@@ -497,10 +506,10 @@ export async function recordPartnerPayout(actor: SettlementActor, input: Partner
   }
   await loadPartner(input.partnerId);
 
-  const first = await findExisting(input.partnerId, input.reference);
+  const [first, feeLimit] = await Promise.all([findExisting(input.partnerId, input.reference), feeDifferencePercent()]);
   const view = first
     ? replayView(first, currency)
-    : await runSettlement(input.partnerId, input.reference, (tx) => applyPayout(tx, { tenantId, currency, actor, input }), (winner) => replayView(winner, currency));
+    : await runSettlement(input.partnerId, input.reference, (tx) => applyPayout(tx, { tenantId, currency, actor, input, feeLimit }), (winner) => replayView(winner, currency));
   if (actor.auditChannel) await auditPayoutCall(actor, { partnerId: input.partnerId, reference: input.reference, lines: input.lines.length }, view);
   return view;
 }

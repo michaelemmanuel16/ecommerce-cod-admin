@@ -146,7 +146,7 @@ describe('the order became Delivered after the payout was saved', () => {
       const end = await settlementOf(s.id);
       const order = await prismaBase.order.findUniqueOrThrow({ where: { id: b } });
       const coll = await collectionOf(b);
-      const variance = await finding('charge_variance', s.lines[1].id);
+      const variance = await finding('charge_variance', s.id);
       return {
         books: moved(start, await books()), balance: await agentBalance(partner),
         payout: { status: end.status, expectedNet: Number(end.expectedNet), short: Number(end.shortAmount), held: Number(end.unappliedAmount), needsReview: end.needsReview },
@@ -166,7 +166,7 @@ describe('the order became Delivered after the payout was saved', () => {
     const s = await payout(partner, 174, [line(a, 26)]);
     await deliverNow(a);
     expect((await link(s.lines[0].id, a)).body.settlement).toMatchObject({ status: 'matched', needsReview: false });
-    expect(await finding('charge_variance', s.lines[0].id)).toBeNull();
+    expect(await finding('charge_variance', s.id)).toBeNull();
     expect(await linesOfEntry({ externalRef: `trueup:${s.id}:line:${s.lines[0].id}` })).toEqual([['1015', 0, 1], ['5070', 1, 0]]);
   });
 });

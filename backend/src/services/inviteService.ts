@@ -16,6 +16,7 @@ import { smsService } from './smsService';
 import { whatsappService } from './whatsappService';
 import { assertMayTouchRole, findRole } from './roleService';
 import { StaffRow, findStaff, payMethodNotAllowed, payPolicyFor, staffSelect, staffStatus, staffView } from './staffService';
+import { firstFeeRules } from './feeRuleService';
 import { VEHICLE_TYPES, normalizeVehicleType, updatePartner } from './deliveryPartnerAdminService';
 import type { RequestMeta } from './sessionService';
 import type { InviteChannel, inviteStaffSchema } from '../validators/staffSchema';
@@ -108,24 +109,32 @@ export async function inviteStaff(actor: Requester, input: InviteStaffInput) {
     throw new AppError(`Vehicle type must be one of: ${VEHICLE_TYPES.join(', ')}`, 400, 'INVALID_VEHICLE_TYPE');
   }
 
+  if (input.feeRules?.length && base !== 'delivery_agent') throw new AppError('Only a delivery partner has fee rules', 400, 'NOT_A_PARTNER');
+  const feeRules = firstFeeRules(actor, input.feeRules ?? []);
+
   // createUser checks the rank (the actor must outrank the base role; an admin cannot invite an Owner-level role) and the email.
   // The controller writes the one audit row (staff_invite).
-  const { inviteToken, inviteExpiresAt, ...person } = await adminService.createUser(actor, {
-    email: input.email,
-    ...splitName(input.name),
-    phoneNumber: input.phoneNumber || undefined,
-    role: base,
-    roleId: input.roleId,
-    commissionAmount: payMethod === 'per_order' ? (input.amount ?? DEFAULT_PER_ORDER_AMOUNT) : 0,
-    vehicleType: vehicleType ?? undefined,
-    vehicleId: input.vehicleId || undefined,
-    // A delivery partner's town is the base town of its profile (set below); `location` is for the other roles
-    location: !policy.amountEditable ? undefined : input.city || undefined,
-    preferences: { payMethod },
-    access: 'invite',
-    select: staffSelect,
-    skipAudit: true,
-  }) as unknown as StaffRow & { inviteToken: string; inviteExpiresAt: Date };
+  const { inviteToken, inviteExpiresAt, ...person } = await prisma.$transaction(async (tx) => {
+    const created = await adminService.createUser(actor, {
+      email: input.email,
+      ...splitName(input.name),
+      phoneNumber: input.phoneNumber || undefined,
+      role: base,
+      roleId: input.roleId,
+      commissionAmount: payMethod === 'per_order' ? (input.amount ?? DEFAULT_PER_ORDER_AMOUNT) : 0,
+      vehicleType: vehicleType ?? undefined,
+      vehicleId: input.vehicleId || undefined,
+      // A delivery partner's town is the base town of its profile (set below); `location` is for the other roles
+      location: !policy.amountEditable ? undefined : input.city || undefined,
+      preferences: { payMethod },
+      access: 'invite',
+      select: staffSelect,
+      skipAudit: true,
+      tx,
+    }) as unknown as StaffRow & { inviteToken: string; inviteExpiresAt: Date };
+    await feeRules.store(tx, created.id);
+    return created;
+  });
 
   if (!policy.amountEditable && input.city) await updatePartner(actor, person.id, { baseTown: input.city }, { anyStatus: true });
   return sendLink(inviter, person, { raw: inviteToken, expiresAt: inviteExpiresAt }, input.channel);

@@ -23,7 +23,7 @@ describe('Customer reps is dropped', () => {
     const gate = app.indexOf('<Route element={<AccessGate />}>');
     for (const re of [
       /<Route path="customer-reps" element=\{<Navigate to="\/staff" replace \/>\} \/>/,
-      /<Route path="deliveries" element=\{<Navigate to="\/delivery-agents" replace \/>\} \/>/,
+      /<Route path="deliveries" element=\{<DeliveriesRedirect \/>\} \/>/,
     ]) {
       const at = app.search(re);
       expect(at).toBeGreaterThan(-1);

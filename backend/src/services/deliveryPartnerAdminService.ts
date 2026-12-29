@@ -19,6 +19,7 @@ import { DEFAULT_DAYS_TO_PAY } from './orderPaymentTag';
 import { defaultDataSource, feeRuleView, partnerTypeOf, type PartnerType } from './deliveryPartnerService';
 import { fullName } from '../utils/nameUtils';
 import { emailConflictOf } from '../utils/prismaErrors';
+import { firstFeeRules, type FeeRuleInput } from './feeRuleService';
 
 /** Vehicle types the Staff person modal offers (F-707). */
 export const VEHICLE_TYPES = ['Motorbike', 'Car', 'Tricycle', 'Bicycle', 'On foot'] as const;
@@ -52,6 +53,8 @@ export interface CreatePartnerInput {
   dataSource?: PartnerDataSource;
   vehicleType?: string;
   vehicleId?: string;
+  /** The delivery fee per outcome, saved with the partner. */
+  feeRules?: FeeRuleInput[];
 }
 
 const clean = (v: string | undefined) => (v ?? '').trim();
@@ -75,6 +78,8 @@ export async function createPartner(requester: Requester, input: CreatePartnerIn
   const vehicleType = input.vehicleType ? requireVehicleType(input.vehicleType) : undefined;
   const settings = await adminService.getOperationsSettings();
   const daysToPay = input.daysToPay ?? settings.defaultDaysToPay ?? DEFAULT_DAYS_TO_PAY;
+
+  const feeRules = firstFeeRules(requester, input.feeRules ?? []);
 
   const tenantId = resolveTenantId();
   const type: PartnerType = partnerTypeOf(input.kind as UserKind);
@@ -108,6 +113,7 @@ export async function createPartner(requester: Requester, input: CreatePartnerIn
           baseTown: clean(input.baseTown) || null,
         },
       });
+      await feeRules.store(tx, user.id);
       await auditService.record({
         actorId: requester.id, actorKind: 'person', channel: 'app',
         action: 'create', resource: 'delivery_partner', resourceId: String(user.id),
@@ -151,10 +157,10 @@ export async function loadPartner(partnerId: number, opts: { anyStatus?: boolean
 }
 
 /** One partner with its profile and stock location. Fee rules are added by the caller when the role may see money. */
-export async function getPartner(partnerId: number, opts: { showMoney: boolean; /** Just created: it has no fee rules, so none are read. */ isNew?: boolean }) {
+export async function getPartner(partnerId: number, opts: { showMoney: boolean }) {
   const user = await loadPartner(partnerId);
   const profile = user.partnerProfile;
-  const feeRules = !opts.showMoney ? null : opts.isNew ? [] : await prisma.feeRule.findMany({ where: { partnerUserId: partnerId } });
+  const feeRules = !opts.showMoney ? null : await prisma.feeRule.findMany({ where: { partnerUserId: partnerId } });
   const feeRule = feeRules ? feeRuleView(feeRules, resolveTenantId()) : undefined;
   return {
     id: user.id,

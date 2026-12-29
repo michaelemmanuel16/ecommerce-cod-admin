@@ -116,6 +116,13 @@ describe('Finance Overview (M5-T34)', () => {
     expect(within(table).getAllByText('Agent')).toHaveLength(2);
   });
 
+  it('shows the fee differences a payout brought, so an accepted charge is not hidden', async () => {
+    const { feeText } = await import('../../pages/financial/overview/model');
+    expect(feeText({ lines: 5, total: 25, net: 25 }, 'GHS')).toBe('Fees GH₵25 above the rule on 5 orders');
+    expect(feeText({ lines: 1, total: 5, net: -5 }, 'GHS')).toBe('Fees GH₵5 below the rule on 1 order');
+    expect(feeText({ lines: 2, total: 10, net: 0 }, 'GHS')).toBe('Fees GH₵10 above and below the rule on 2 orders');
+  });
+
   it('a manual part payment says Part payment and what is still owed, not Matched (M5 QA)', async () => {
     const part = { ...OVERVIEW.reconciliation.rows[1], paidIn: 300, expectedAfterFees: 856, orders: 4, stillOwed: 556 };
     get.mockResolvedValue({ ...OVERVIEW, reconciliation: { rows: [part] } });

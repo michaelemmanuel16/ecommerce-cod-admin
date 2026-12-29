@@ -32,7 +32,7 @@ const plan = (over = {}) => ({
 });
 const refused = (error: string) => Object.assign(new AxiosError('x'), { response: { status: 409, data: { error } } });
 const show = (f = finding()) => {
-  svc.list.mockResolvedValue({ findings: [f], pagination: { page: 1, limit: 25, total: 1, pages: 1 } });
+  svc.list.mockResolvedValue({ items: [{ key: `finding:${f.id}`, payout: null, findings: [f] }], pagination: { page: 1, limit: 25, total: 1, pages: 1 } });
   render(<MemoryRouter><ToastProvider><Findings /></ToastProvider></MemoryRouter>);
 };
 const openModal = async () => userEvent.click(await screen.findByRole('button', { name: 'Link to order' }));

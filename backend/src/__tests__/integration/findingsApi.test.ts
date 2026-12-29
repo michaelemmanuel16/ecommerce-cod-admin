@@ -50,6 +50,71 @@ afterAll(async () => {
   await prismaBase.$disconnect();
 });
 
+describe('payout items: GET /api/findings/items and accept all', () => {
+  let payoutTenant: string;
+  let boss: { id: number; token: string };
+  let seller: { id: number; token: string };
+  let payoutId: number;
+  let secondId: number;
+  const inPayout: number[] = [];
+  const items = (token: string, query = '') => request(app).get(`/api/findings/items${query}`).set(bearer(token));
+  const accept = (token: string, id: number, body: Record<string, unknown>) => request(app).post(`/api/findings/payouts/${id}/accept`).set(bearer(token)).send(body);
+
+  beforeAll(async () => {
+    payoutTenant = (await createTenant('Finding Items')).id;
+    await seedTenantDefaults(payoutTenant);
+    boss = await mkUser(payoutTenant, 'iowner', 'super_admin');
+    seller = await mkUser(payoutTenant, 'irep', 'sales_rep');
+    const partner = await mkUser(payoutTenant, 'Logi', 'delivery_agent');
+    const mkPayout = async (reference: string) => (await prismaBase.partnerSettlement.create({
+      data: { tenantId: payoutTenant, partnerId: partner.id, payoutDate: new Date('2026-12-26'), payoutAmount: 900, unappliedAmount: 460, reference, status: 'unmatched' },
+    })).id;
+    payoutId = await mkPayout('P-1');
+    secondId = await mkPayout('P-2');
+    for (const type of ['unmatched_line', 'unmatched_line', 'excess_deposit']) inPayout.push((await mkFinding(type, { settlementId: payoutId }, payoutTenant)).id);
+    await mkFinding('short_pay', { settlementId: secondId }, payoutTenant);
+    // Opened before payouts were grouped: each keeps its own row
+    await mkFinding('unmatched_line', {}, payoutTenant);
+    await mkFinding('charge_variance', {}, payoutTenant);
+  });
+  afterAll(() => deleteTenantRows([payoutTenant]));
+
+  it('gives one item for each payout and one for each other Finding, and never splits a payout over pages', async () => {
+    const all = await items(boss.token, '?status=open');
+    expect(all.status).toBe(200);
+    expect(all.body.pagination.total).toBe(4);
+    expect(all.body.items.map((i: any) => [i.payout?.id ?? null, i.findings.length])).toEqual([[null, 1], [null, 1], [secondId, 1], [payoutId, 3]]);
+    expect(all.body.items[3].payout).toEqual({ id: payoutId, reference: 'P-1', partnerName: 'Logi T', payoutDate: '2026-12-26', heldAmount: '460.00' });
+    const last = await items(boss.token, '?status=open&limit=1&page=4');
+    expect(last.body.items[0].findings.map((f: any) => f.id)).toEqual(inPayout);
+    const counts = await request(app).get('/api/nav/counts').set(bearer(boss.token));
+    expect(counts.body.financeOpen).toBe(4);
+  });
+
+  it('refuses a role with no finance access, a missing note, another tenant, and a Finding of another payout', async () => {
+    expect((await items(seller.token)).status).toBe(403);
+    expect((await accept(seller.token, payoutId, { findingIds: inPayout, explanation: 'ok' })).status).toBe(403);
+    expect((await accept(boss.token, payoutId, { findingIds: inPayout, explanation: ' ' })).status).toBe(400);
+    expect((await accept(otherOwner.token, payoutId, { findingIds: inPayout, explanation: 'ok' })).status).toBe(409);
+    expect((await accept(boss.token, secondId, { findingIds: inPayout, explanation: 'ok' })).status).toBe(409);
+    expect((await items(otherOwner.token)).body.items.every((i: any) => i.payout === null)).toBe(true);
+    expect(await prismaBase.finding.count({ where: { id: { in: inPayout }, status: 'open' } })).toBe(3);
+  });
+
+  it('accepts all as explained, writes off nothing and posts nothing; a second accept is refused', async () => {
+    const entries = () => prismaBase.journalEntry.count({ where: { tenantId: payoutTenant } });
+    const before = await entries();
+    const res = await accept(boss.token, payoutId, { findingIds: inPayout, explanation: 'Fine', status: 'written_off' });
+    expect([res.status, res.body]).toEqual([200, { accepted: 3 }]);
+    const rows = await prismaBase.finding.findMany({ where: { id: { in: inPayout } } });
+    expect(rows.every((f) => f.status === 'explained' && f.explanation === 'Fine' && f.resolvedById === boss.id)).toBe(true);
+    expect(await entries()).toBe(before);
+    expect(Number((await prismaBase.partnerSettlement.findUniqueOrThrow({ where: { id: payoutId } })).unappliedAmount)).toBe(460);
+    expect(await prismaBase.auditLog.count({ where: { tenantId: payoutTenant, resource: 'partner_settlement', resourceId: String(payoutId) } })).toBe(1);
+    expect((await accept(boss.token, payoutId, { findingIds: inPayout, explanation: 'Again' })).status).toBe(409);
+  });
+});
+
 describe('GET /api/findings', () => {
   beforeAll(async () => {
     ids.short = (await mkFinding('short_pay', { assigneeId: clerk.id })).id;

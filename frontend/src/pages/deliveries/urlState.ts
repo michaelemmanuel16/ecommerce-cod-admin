@@ -11,9 +11,11 @@ export interface DeliveriesView {
   to: string | null;
   /** The open partner drawer. */
   partner: number | null;
+  /** The drawer opens on its Fees tab (a "Delivery fee rule missing" Finding links here). */
+  fees: boolean;
 }
 
-export const DEFAULT_VIEW: DeliveriesView = { tab: 'all', from: null, to: null, partner: null };
+export const DEFAULT_VIEW: DeliveriesView = { tab: 'all', from: null, to: null, partner: null, fees: false };
 
 export function parseView(search: URLSearchParams): DeliveriesView {
   const tab = search.get('tab');
@@ -24,6 +26,7 @@ export function parseView(search: URLSearchParams): DeliveriesView {
     from: dated?.from ?? null,
     to: dated?.to ?? null,
     partner: positive(search.get('partner')),
+    fees: search.get('open') === 'fees',
   };
 }
 
@@ -36,6 +39,7 @@ export function writeView(view: DeliveriesView): URLSearchParams {
     out.set('to', view.to);
   }
   if (view.partner !== null) out.set('partner', String(view.partner));
+  if (view.partner !== null && view.fees) out.set('open', 'fees');
   return out;
 }
 

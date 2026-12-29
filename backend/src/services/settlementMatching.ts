@@ -9,9 +9,6 @@ import { looksLikePhone, phoneLookupVariants } from '../utils/phone';
 import { parseOrderNumber } from '../utils/orderNumber';
 import { moreThanOneOrder, OTHER_PARTNER_NOTE } from '../utils/orderLookup';
 
-/** A charge more than this share away from the fee booked at delivery opens a charge_variance Finding (decided at task time: 5 percent). */
-export const CHARGE_VARIANCE_LIMIT = 0.05;
-
 export type MatchedBy = 'order_id' | 'order_number' | 'external_ref' | 'phone_amount';
 
 /** An order of the partner as the matcher sees it. `gross` is the cash the customer owed: cod amount, else total. */
@@ -101,11 +98,27 @@ export function matchLine(line: LineToMatch, partnerId: number, index: MatchInde
   return unmatched(number !== null ? `Order ${number} was not found` : 'No order matches this line');
 }
 
-/** True when `charge` is more than `limit` away from the fee booked on the order. A booked fee of 0 treats any charge as a variance. */
-export function isChargeVariance(booked: Money.MoneyInput, charge: Money.MoneyInput, limit: number = CHARGE_VARIANCE_LIMIT): boolean {
-  const gap = Money.sub(charge, booked).abs();
-  if (gap.isZero()) return false;
-  return gap.gt(Money.mul(Money.parse(booked).abs(), limit));
+/** A payout line as the fee rule reads it. `bookedFee` is null while the line has no order. */
+export interface FeeLine { charge: Money.MoneyInput; bookedFee: Money.MoneyInput | null }
+
+/** What the partner charged against the fees booked at delivery, over the lines of a payout that have an order. */
+export interface FeeDifference {
+  /** Lines whose charge is not the booked fee. */
+  lines: number;
+  /** Their gaps added up with no sign, so a charge too high never hides behind one too low. */
+  total: Money.Money;
+  /** Charged less booked: above 0 the partner kept more than the rule says. */
+  net: Money.Money;
+}
+
+export function feeDifferenceOf(lines: FeeLine[]): FeeDifference {
+  const gaps = lines.flatMap((l) => (l.bookedFee === null ? [] : [Money.sub(l.charge, l.bookedFee)])).filter((gap) => !gap.isZero());
+  return { lines: gaps.length, total: Money.sum(gaps.map((g) => g.abs())), net: Money.sum(gaps) };
+}
+
+/** The app takes the partner's real charge. True when the differences are above `percent` of all charges of the payout, so a person looks once. */
+export function isAboveFeeLimit(difference: FeeDifference, lines: FeeLine[], percent: number): boolean {
+  return difference.total.gt(Money.div(Money.mul(Money.sum(lines.map((l) => Money.parse(l.charge))), percent), 100));
 }
 
 /**

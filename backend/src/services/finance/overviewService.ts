@@ -24,6 +24,7 @@ import { ratePercent } from '../kpi/rates';
 import { topProductByDelivered } from './profitService';
 import { TARGET_NET_MARGIN, incomeStatementOver } from './statementsService';
 import { cashBalances, cashBuckets } from './cashFlowService';
+import { feeDifferenceView } from '../partnerSettlementService';
 import agingService from '../agingService';
 import type { UnpaidOrder } from '../agingService';
 
@@ -250,7 +251,7 @@ async function reconciliationOf(from: Date, to: Date) {
     select: {
       id: true, partnerId: true, payoutDate: true, payoutAmount: true, expectedNet: true, shortAmount: true, status: true, isManual: true, payload: true,
       partner: { select: { firstName: true, lastName: true, kind: true } },
-      lines: { select: { matched: true } },
+      lines: { select: { matched: true, charge: true, bookedFee: true } },
     },
   });
 
@@ -290,6 +291,7 @@ async function reconciliationOf(from: Date, to: Date) {
       expectedAfterFees: Money.toApi(s.expectedNet),
       orders: owedOrders ?? s.lines.filter((l) => l.matched).length,
       stillOwed,
+      feeDifference: feeDifferenceView(s.lines),
       status: s.status,
       shortAmount: Money.toApi(s.shortAmount),
       overAmount: Money.toApi(gap.gt(0) ? gap : Money.ZERO),
