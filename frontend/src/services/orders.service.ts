@@ -337,9 +337,10 @@ export const ordersService = {
     return response.data.timeline;
   },
 
-  /** Save from the drawer's edit mode (F-318). A stale save is refused with HTTP 409 STALE_ORDER. */
-  async editOrder(id: number, body: OrderEditBody): Promise<void> {
-    await apiClient.put(`/api/orders/${id}`, body);
+  /** Save from the drawer's edit mode (F-318). A stale save is refused with HTTP 409 STALE_ORDER. Low stock only warns. */
+  async editOrder(id: number, body: OrderEditBody): Promise<StockWarning[]> {
+    const response = await apiClient.put(`/api/orders/${id}`, body);
+    return response.data.stockWarnings ?? [];
   },
 
   async createOrder(order: Partial<Order>): Promise<Order> {
@@ -489,11 +490,11 @@ export const ordersService = {
   },
 };
 
-/** A product with fewer free units than the new order asks for. A warning only: the order is created. */
+/** A product with fewer free units than the new order or the edit asks for. A warning only: the order is saved. */
 export interface StockWarning {
   productId: number;
   name: string;
-  /** On hand less reserved, before the order. May be below 0. */
+  /** On hand less reserved, before the save. May be below 0. */
   free: number;
   requested: number;
 }

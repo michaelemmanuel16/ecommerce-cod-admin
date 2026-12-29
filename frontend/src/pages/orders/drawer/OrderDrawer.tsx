@@ -5,6 +5,7 @@ import { Pencil } from 'lucide-react';
 import { Button, Drawer, EmptyState, Modal, Select, Skeleton, useToast } from '../../../components/ui-v2';
 import { ordersService, type OrderDetail, type OrderListRow, type TimelineEntry } from '../../../services/orders.service';
 import { callsService } from '../../../services/calls.service';
+import { productsService } from '../../../services/products.service';
 import { apiErrorMessage } from '../../../utils/apiError';
 import { usePermissions } from '../../../hooks/usePermissions';
 import { useAuthStore } from '../../../stores/authStore';
@@ -22,7 +23,8 @@ import { useOrderActions } from '../useOrderActions';
 import { CallsBlock } from './CallsBlock';
 import { CustomerEdit, ItemsEdit, PaymentEdit } from './EditBlocks';
 import { personName } from '../../../utils/people';
-import { buildEdit, storeTime, draftOf, type EditDraft } from './model';
+import { freeStock, shortToast } from '../newOrder';
+import { buildEdit, editWarnings, storeTime, draftOf, type EditDraft } from './model';
 import { Timeline } from './Timeline';
 import { CustomerView, ItemsView, PaymentView, ProofView } from './ViewBlocks';
 
@@ -51,6 +53,8 @@ export function OrderDrawer({ id, onClose }: OrderDrawerProps) {
   const [timeline, setTimeline] = useState<TimelineEntry[] | 'error' | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [edit, setEdit] = useState<EditDraft | null>(null);
+  /** Free units per product, read when the edit opens. */
+  const [free, setFree] = useState<ReadonlyMap<number, number>>(new Map());
   const [saving, setSaving] = useState(false);
   const [tick, setTick] = useState(false);
   const [stale, setStale] = useState(false);
@@ -110,6 +114,10 @@ export function OrderDrawer({ id, onClose }: OrderDrawerProps) {
     setEdit(draftOf(order));
     setTick(false);
     setStale(false);
+    // Without the figures the edit still works: the toast after the save has the server's warning
+    productsService.getProducts()
+      .then((ps) => setFree(new Map(ps.flatMap((p) => { const units = freeStock(p); return units === null ? [] : [[p.id, units] as const]; }))))
+      .catch(() => undefined);
   };
   const stopEdit = () => {
     setEdit(null);
@@ -121,13 +129,13 @@ export function OrderDrawer({ id, onClose }: OrderDrawerProps) {
     if (needsTick && !tick) return;
     setSaving(true);
     try {
-      await ordersService.editOrder(order.id, {
+      const short = await ordersService.editOrder(order.id, {
         ...built.body,
         updatedAt: order.updatedAt,
         ...(needsTick && { confirmTotalChange: true }),
         ...(confirmPhoneChange && { confirmPhoneChange: true }),
       });
-      say(`${orderNumber(order.id)} saved`);
+      say(`${orderNumber(order.id)} saved${shortToast(short)}`);
       stopEdit();
       await load();
     } catch (e) {
@@ -250,7 +258,7 @@ export function OrderDrawer({ id, onClose }: OrderDrawerProps) {
 
             {edit ? (
               <>
-                <ItemsEdit status={order.status} draft={edit} set={set} products={options.products} />
+                <ItemsEdit status={order.status} draft={edit} set={set} products={options.products} warnings={editWarnings(order, edit, free)} />
                 <CustomerEdit status={order.status} draft={edit} set={set} />
                 <PaymentEdit status={order.status} draft={edit} set={set} />
                 {needsTick && built?.total && (

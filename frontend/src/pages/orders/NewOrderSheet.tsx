@@ -16,7 +16,7 @@ import { formatCurrency, formatPhoneLocal } from '../../utils/format';
 import { formatOrderNumber } from '../../utils/orderNumber';
 import type { Option } from './useFilterOptions';
 import { phoneOk } from '../../utils/phone';
-import { asNumber, computedTotal, freeStock, freeText, linesSum, totalGap, unitsByProduct, type DraftLine } from './newOrder';
+import { asNumber, computedTotal, freeStock, linesSum, shortText, shortToast, totalGap, unitsByProduct, type DraftLine } from './newOrder';
 
 interface NewOrderSheetProps {
   open: boolean;
@@ -142,12 +142,9 @@ export function NewOrderSheet({ open, onClose, onCreated, customerId, canAssign,
     setLine(key, { productId: p ? p.id : null, price: p ? String(p.price) : '' });
   };
 
-  /** Low stock warns and never blocks: the stock figure can be behind the real count (PRODUCT.md). */
   const stockWarning = (l: DraftLine): string => {
     const p = productOf(l.productId);
-    const free = freeStock(p);
-    const units = p ? asked.get(p.id) ?? 0 : 0;
-    return free !== null && units > free ? `${freeText(free)} in stock, this order needs ${units}. You can still create it. Check the stock count.` : '';
+    return shortText(freeStock(p), p ? asked.get(p.id) ?? 0 : 0, 'create');
   };
   const lineProblem = (l: DraftLine): string => {
     if (!l.productId) return tried ? 'Choose a product.' : '';
@@ -191,8 +188,7 @@ export function NewOrderSheet({ open, onClose, onCreated, customerId, canAssign,
         ...(canAssign && form.repId && { customerRepId: Number(form.repId) }),
         ...(canAssign && form.agentId && { deliveryAgentId: Number(form.agentId) }),
       });
-      const short = order.stockWarnings.map((w) => `${freeText(w.free)} of ${w.name}`).join(', ');
-      say(`Order ${order.orderNumber || formatOrderNumber(order.id)} created${short ? `. Stock was short: ${short}` : ''}`);
+      say(`Order ${order.orderNumber || formatOrderNumber(order.id)} created${shortToast(order.stockWarnings)}`);
       onCreated();
       onClose();
     } catch (e) {

@@ -41,10 +41,12 @@ export function CustomerEdit({ status, draft, set }: EditProps) {
 
 interface ItemsEditProps extends EditProps {
   products: Option[];
+  /** Low-stock warning per product (`editWarnings`). It never blocks the save. */
+  warnings: ReadonlyMap<number, string>;
 }
 
 /** Items block in edit mode: add, remove, quantity and price per line, only before dispatch. */
-export function ItemsEdit({ status, draft, set, products }: ItemsEditProps) {
+export function ItemsEdit({ status, draft, set, products, warnings }: ItemsEditProps) {
   if (editGroup(status) !== 'full') return null;
   const change = (key: string, patch: Partial<EditDraft['items'][number]>) =>
     set({ items: draft.items.map((i) => (i.key === key ? { ...i, ...patch } : i)) });
@@ -63,29 +65,33 @@ export function ItemsEdit({ status, draft, set, products }: ItemsEditProps) {
       </h4>
       {draft.items.map((i, n) => {
         const known = products.some((p) => p.id === i.productId);
+        const warning = warnings.get(i.productId);
         return (
-          <div className="nl" key={i.key}>
-            <Select
-              label="Product"
-              value={i.productId}
-              onChange={(e) => change(i.key, { productId: Number(e.target.value), name: products.find((p) => p.id === Number(e.target.value))?.name ?? i.name })}
-            >
-              {!known && <option value={i.productId}>{i.name}</option>}
-              {products.map((p) => (
-                <option key={p.id} value={p.id}>{p.name}</option>
-              ))}
-            </Select>
-            <Input label="Qty" type="number" min={1} value={i.quantity} onChange={(e) => change(i.key, { quantity: e.target.value })} />
-            <Input label="Price" type="number" min={0} value={i.unitPrice} onChange={(e) => change(i.key, { unitPrice: e.target.value })} />
-            <Button
-              size="icon-sm"
-              aria-label={`Remove line ${n + 1}`}
-              style={{ marginBottom: 4 }}
-              disabled={draft.items.length === 1}
-              onClick={() => set({ items: draft.items.filter((x) => x.key !== i.key) })}
-            >
-              <X />
-            </Button>
+          <div className="no-line" key={i.key}>
+            <div className="nl">
+              <Select
+                label="Product"
+                value={i.productId}
+                onChange={(e) => change(i.key, { productId: Number(e.target.value), name: products.find((p) => p.id === Number(e.target.value))?.name ?? i.name })}
+              >
+                {!known && <option value={i.productId}>{i.name}</option>}
+                {products.map((p) => (
+                  <option key={p.id} value={p.id}>{p.name}</option>
+                ))}
+              </Select>
+              <Input label="Qty" type="number" min={1} value={i.quantity} onChange={(e) => change(i.key, { quantity: e.target.value })} />
+              <Input label="Price" type="number" min={0} value={i.unitPrice} onChange={(e) => change(i.key, { unitPrice: e.target.value })} />
+              <Button
+                size="icon-sm"
+                aria-label={`Remove line ${n + 1}`}
+                style={{ marginBottom: 4 }}
+                disabled={draft.items.length === 1}
+                onClick={() => set({ items: draft.items.filter((x) => x.key !== i.key) })}
+              >
+                <X />
+              </Button>
+            </div>
+            {warning && <p className="hint no-gap" role="status">{warning}</p>}
           </div>
         );
       })}
