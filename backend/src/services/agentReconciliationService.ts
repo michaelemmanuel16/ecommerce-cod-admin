@@ -424,7 +424,8 @@ export class AgentReconciliationService {
 
     /** Undoes what verifying a deposit did: the GL posting (voided by reversal), the balance and the matched collections. */
     private async undoVerifiedDeposit(extTx: any, deposit: any, allocations: DepositAllocation[], userId: number): Promise<void> {
-        // The deposit entry, and one more for each held payout line that was linked to an order later
+        // The deposit entry, and one more for each held payout line that was linked to an order later.
+        // The loop ends: each call voids one active entry, and voidJournalEntry returns null when none is left.
         while (await GLAutomationService.voidJournalEntry(extTx, 'agent_deposit', deposit.id, userId));
 
         const balance = await this.getOrCreateBalance(deposit.agentId, extTx);

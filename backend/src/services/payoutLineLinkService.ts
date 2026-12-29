@@ -65,7 +65,7 @@ const excessFindingOf = (db: Db, depositId: number) => (db as TransactionClient)
 /** Why no order can be linked to this line now, or null. The order's own reasons come from `refusalFor`. */
 async function lineRefusal(db: Db, line: LoadedLine): Promise<{ message: string; code: string } | null> {
   if (line.matched) {
-    return { message: `This line is already matched to order ${line.orderId === null ? '' : formatOrderNumber(line.orderId)}`.trim(), code: 'LINE_ALREADY_MATCHED' };
+    return { message: line.orderId === null ? 'This line is already matched' : `This line is already matched to order ${formatOrderNumber(line.orderId)}`, code: 'LINE_ALREADY_MATCHED' };
   }
   const { deposit } = line.settlement;
   if (deposit?.status !== 'verified') return { message: 'The deposit of this payout is not verified, so it holds no money for an order', code: 'DEPOSIT_NOT_VERIFIED' };
@@ -261,6 +261,7 @@ async function applyLink(tx: TransactionClient, actor: LinkActor, lineId: number
   const balance = await agentReconciliationService.getOrCreateBalance(first.settlement.partnerId, tx) as { id: number };
   await tx.$queryRaw`SELECT id FROM agent_balances WHERE id = ${balance.id} FOR UPDATE`;
 
+  // Read again after the locks: another link may have changed the line since the first read
   const p = await planLink(tx, await loadLine(tx, lineId), orderId);
   const { settlement: s, line, order, cover } = p;
   const deposit = s.deposit!;
