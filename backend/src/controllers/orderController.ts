@@ -224,12 +224,12 @@ export const updateOrder = async (req: AuthRequest, res: Response): Promise<void
   try {
     const { id } = req.params;
     const updateData = req.body;
-    const order = await orderService.updateOrder(Number(id), updateData, req.user);
+    const { order, stockWarnings } = await orderService.updateOrder(Number(id), updateData, req.user);
 
     // Invalidate analytics cache
     clearCache('/api/analytics');
 
-    res.json({ order });
+    res.json({ order, stockWarnings });
   } catch (error) {
     throw error;
   }

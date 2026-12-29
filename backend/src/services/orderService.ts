@@ -18,7 +18,7 @@ import { checkResourceOwnership, isManagerUp, orderScope, Requester } from '../u
 import { fullName } from '../utils/nameUtils';
 import { customerPhoneSearch, normalizePhone, normalizePhoneForStorage, phoneLookupVariants } from '../utils/phone';
 import { ORDER_EVENT_INCLUDE } from './orderSideEffects';
-import { getAvailableMany, RESERVING } from './stockService';
+import { getShortages, RESERVING, StockShortage } from './stockService';
 import assignmentService from './assignmentService';
 import { planCollectedAmount, collectedChange, CollectedPlan } from './collectedAmount';
 import { transitionOrder, checkTransition, allowedTransitions, actorOf, ownsOrder, TransitionActor, TransitionOptions } from './orderStateMachine';
@@ -1100,6 +1100,7 @@ export class OrderService {
    * Edit an order (F-318). Which fields may change depends on the status (`editableFields`); a locked field
    * that really changes is refused, one sent back unchanged is ignored. A status in the body is a move through
    * the machine. `statusVersion` / `updatedAt` in the body is the version check (STALE_ORDER, 409).
+   * `stockWarnings` lists the products with fewer free units than the edit needs. Low stock never blocks the edit.
    */
   async updateOrder(orderId: number, updateData: any, requester?: Requester) {
     const order = await prisma.order.findUnique({
@@ -1159,9 +1160,12 @@ export class OrderService {
     }
 
     if (plan.changed.length === 0) {
-      return prisma.order.findUniqueOrThrow({ where: { id: orderId }, include: { customer: true, orderItems: { include: { product: true } } } });
+      const unchanged = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, include: { customer: true, orderItems: { include: { product: true } } } });
+      return { order: unchanged, stockWarnings: [] };
     }
 
+    // Read first: after the save the order's own new units can count as reserved
+    const stockWarnings = plan.items ? await this.editShortages(order, plan.items) : [];
     const updated = await prisma.$transaction(async (tx) => {
       // The lock: nobody saved since we read the row (after a move the row changed on purpose, so the move is the check)
       const locked = await tx.order.updateMany({
@@ -1207,7 +1211,7 @@ export class OrderService {
     });
 
     logger.info(`Order updated: ${orderId} `, { orderId: orderId });
-    return updated;
+    return { order: updated, stockWarnings };
   }
 
   /**
@@ -1317,7 +1321,7 @@ export class OrderService {
     // Lines, discount and total (F-318): lines first, then the total the user typed or the one the lines give
     let newItems: ItemInput[] | undefined;
     if (items && changed.includes('orderItems')) {
-      newItems = await this.checkEditedItems(items, order.orderItems, requester, RESERVING.includes(order.status) && order.deliveryAgentId != null);
+      newItems = await this.checkEditedItems(items, order.orderItems, requester);
       orderData.subtotal = Money.sum(newItems.map((i) => Money.mul(i.quantity, i.unitPrice)));
       note('orderItems', order.orderItems.map(itemSnapshot), newItems.map(itemSnapshot));
     }
@@ -1346,32 +1350,35 @@ export class OrderService {
     return { changed, orderData, customerData, items: newItems, before, after };
   }
 
-  /** Lines of an edit: at least one, known products, whole quantities, and stock for any line that is new or bigger. */
-  private async checkEditedItems(items: ItemInput[], current: Array<{ productId: number; quantity: number; unitPrice: Money.MoneyInput }>, requester?: Requester, reservesStock = false): Promise<ItemInput[]> {
+  /**
+   * The stock warnings of an edit: only products the edit adds or raises. An order that reserves its units already has them taken
+   * out of the free stock, so it needs only the extra units; any other order needs the full quantity.
+   */
+  private editShortages(order: { status: OrderStatus; deliveryAgentId: number | null; orderItems: Array<{ productId: number; quantity: number }> }, items: ItemInput[]): Promise<StockShortage[]> {
+    const unitsOf = (lines: Array<{ productId: number; quantity: number }>, productId: number) =>
+      lines.reduce((sum, l) => (l.productId === productId ? sum + l.quantity : sum), 0);
+    const reserves = RESERVING.includes(order.status) && order.deliveryAgentId != null;
+    const needed = [...new Set(items.map((i) => i.productId))].flatMap((productId) => {
+      const was = unitsOf(order.orderItems, productId);
+      const now = unitsOf(items, productId);
+      return now > was ? [{ productId, quantity: reserves ? now - was : now }] : [];
+    });
+    return getShortages(needed);
+  }
+
+  /** Lines of an edit: at least one, known products, whole quantities and a price. Low stock does not block (`editShortages` warns). */
+  private async checkEditedItems(items: ItemInput[], current: Array<{ productId: number; quantity: number; unitPrice: Money.MoneyInput }>, requester?: Requester): Promise<ItemInput[]> {
     if (items.length === 0) throw new AppError('An order needs at least one item', 400, 'ITEMS_REQUIRED');
     const products = await prisma.product.findMany({ where: { id: { in: [...new Set(items.map((i) => i.productId))] } } });
     const productMap = new Map(products.map((p) => [p.id, p]));
     const canGiveAway = !requester || requester.role === 'super_admin' || requester.role === 'admin';
-    // Available to sell (on hand less reserved, M4-T16) for the lines that are new or grew; one read for all of them
-    const grew = (item: ItemInput) => {
-      const was = current.find((c) => c.productId === item.productId);
-      return !was || item.quantity > was.quantity;
-    };
-    const availableById = await getAvailableMany(items.filter((i) => productMap.has(i.productId) && grew(i)).map((i) => i.productId));
     for (const item of items) {
-      const product = productMap.get(item.productId);
-      if (!product) throw new AppError(`Product ID ${item.productId} not found`, 404);
+      if (!productMap.has(item.productId)) throw new AppError(`Product ID ${item.productId} not found`, 404);
       if (!Number.isInteger(item.quantity) || item.quantity < 1) throw new AppError('Quantity must be a whole number above 0.', 400, 'INVALID_QUANTITY');
       if (Money.tryParse(item.unitPrice)?.isNegative() ?? true) throw new AppError('Enter a price for each item.', 400, 'INVALID_PRICE');
       const was = current.find((c) => c.productId === item.productId);
       if (Money.parse(item.unitPrice).isZero() && !canGiveAway && !(was && Money.parse(was.unitPrice).isZero())) {
         throw new AppError('Only the owner and admins can set a price to 0.', 403, 'PRICE_ZERO_ADMIN_ONLY');
-      }
-      // A line that did not grow is not checked again. A digital product has no stock (absent from the map).
-      // An order that reserves its units already has them taken out of available, so only the growth is needed.
-      const available = grew(item) ? availableById.get(item.productId) : undefined;
-      if (available !== undefined && available < item.quantity - (reservesStock ? was?.quantity ?? 0 : 0)) {
-        throw new AppError(`Insufficient stock for product ${product.name}. Current stock: ${available} `, 400);
       }
     }
     return items.map((item) => ({ ...item, itemType: item.itemType || 'package', metadata: item.metadata || null }));

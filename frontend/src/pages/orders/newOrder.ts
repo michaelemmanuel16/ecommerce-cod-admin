@@ -1,4 +1,6 @@
-/** Pure helpers of the New order sheet (F-317). */
+import type { StockWarning } from '../../services/orders.service';
+
+/** Pure helpers of the New order sheet (F-317). The order drawer's edit mode uses the stock ones too. */
 
 export interface DraftLine {
   key: number;
@@ -27,10 +29,10 @@ export const totalGap = (total: number, computed: number): number => {
 
 export const asNumber = num;
 
-/** Units asked for per product, over all lines (the same product on two lines counts once). */
-export const unitsByProduct = (lines: DraftLine[]): Map<number, number> => {
+/** Units per product, over all lines (the same product on two lines counts once). */
+export const unitsByProduct = (lines: Array<{ productId: number | null; qty: string | number }>): Map<number, number> => {
   const out = new Map<number, number>();
-  for (const l of lines) if (l.productId) out.set(l.productId, (out.get(l.productId) ?? 0) + num(l.qty));
+  for (const l of lines) if (l.productId) out.set(l.productId, (out.get(l.productId) ?? 0) + (Number(l.qty) || 0));
   return out;
 };
 
@@ -40,3 +42,11 @@ export const freeStock = (p: { onHandTotal?: number | null; reservedTotal?: numb
 
 /** "−12 free", with a real minus sign. */
 export const freeText = (free: number): string => `${free < 0 ? '−' : ''}${Math.abs(free)} free`;
+
+/** Low stock warns and never blocks: the stock figure can be behind the real count (PRODUCT.md). Empty when there is enough. */
+export const shortText = (free: number | null, units: number, verb: 'create' | 'save', extra = false): string =>
+  free !== null && units > free ? `${freeText(free)} in stock, this order needs ${units}${extra ? ' more' : ''}. You can still ${verb} it. Check the stock count.` : '';
+
+/** The end of the toast after a save with short stock: ". Stock was short: −12 free of Copybook set". */
+export const shortToast = (warnings: StockWarning[]): string =>
+  warnings.length > 0 ? `. Stock was short: ${warnings.map((w) => `${freeText(w.free)} of ${w.name}`).join(', ')}` : '';

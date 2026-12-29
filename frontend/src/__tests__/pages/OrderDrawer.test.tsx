@@ -3,6 +3,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { OrderDrawer } from '../../pages/orders/drawer/OrderDrawer';
+import { draftOf, editWarnings } from '../../pages/orders/drawer/model';
 import { ToastProvider } from '../../components/ui-v2';
 import { useAuthStore } from '../../stores/authStore';
 import { useConfigStore } from '../../stores/configStore';
@@ -23,7 +24,7 @@ vi.mock('../../services/orders.service', () => ({
 const workflowsSvc = vi.hoisted(() => ({ getWorkflows: vi.fn(), runOnOrders: vi.fn() }));
 vi.mock('../../services/workflows.service', () => ({ workflowsService: workflowsSvc }));
 vi.mock('../../services/calls.service', () => ({ callsService: { createCall: (...a: unknown[]) => createCall(...a) } }));
-vi.mock('../../services/products.service', () => ({ productsService: { getProducts: () => Promise.resolve([{ id: 1, name: 'Copybook set', isActive: true }, { id: 2, name: 'Refill pens', isActive: true }]) } }));
+vi.mock('../../services/products.service', () => ({ productsService: { getProducts: () => Promise.resolve([{ id: 1, name: 'Copybook set', isActive: true, onHandTotal: 3, reservedTotal: 15 }, { id: 2, name: 'Refill pens', isActive: true, onHandTotal: 0, reservedTotal: 0 }]) } }));
 vi.mock('../../services/delivery-agents.service', () => ({ deliveryAgentsService: { getDeliveryAgents: () => Promise.resolve([{ id: '5', name: 'Kofi Appiah', isActive: true, isAvailable: true }]) } }));
 vi.mock('../../services/customer-reps.service', () => ({ customerRepsService: { getCustomerReps: () => Promise.resolve([{ id: '2', name: 'Adwoa Darko', isActive: true, isAvailable: true }]) } }));
 
@@ -50,7 +51,7 @@ function renderDrawer(onClose = vi.fn(), id: number | null = 24118) {
 beforeEach(() => {
   getOrderDetail.mockReset().mockResolvedValue(DETAIL);
   getTimeline.mockReset().mockResolvedValue(TIMELINE);
-  editOrder.mockReset().mockResolvedValue(undefined);
+  editOrder.mockReset().mockResolvedValue([]);
   createCall.mockReset().mockResolvedValue({});
   messagesSvc.forSubject.mockReset().mockResolvedValue({ items: [] });
   inboxSvc.listReminders.mockReset().mockResolvedValue([]);
@@ -196,6 +197,30 @@ describe('Order drawer: edit mode (M3-T47, F-318)', () => {
     await user.click(screen.getByRole('checkbox'));
     await user.click(save);
     await waitFor(() => expect(editOrder).toHaveBeenCalledWith(24118, expect.objectContaining({ confirmTotalChange: true, orderItems: [{ productId: 1, quantity: 2, unitPrice: 249 }] })));
+  });
+
+  it('low stock warns with the free figure and still saves; a line that did not grow has no warning', async () => {
+    getOrderDetail.mockResolvedValue({ ...DETAIL, status: 'pending_confirmation', transitions: { status: 'pending_confirmation', normal: [], forced: [] } });
+    editOrder.mockResolvedValue([{ productId: 1, name: 'Copybook set', free: -12, requested: 3 }]);
+    renderDrawer();
+    const user = await openEdit();
+    expect(screen.queryByText(/free in stock/)).toBeNull();
+    const qty = screen.getByLabelText('Qty');
+    await user.clear(qty);
+    await user.type(qty, '3');
+    expect(await screen.findByText('−12 free in stock, this order needs 3. You can still save it. Check the stock count.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByText(/saved\. Stock was short: −12 free of Copybook set/)).toBeInTheDocument();
+  });
+
+  it('an order that already holds its units needs only the extra ones; a new line needs its full quantity', async () => {
+    const o = { ...DETAIL, status: 'confirmed' as const, assignees: { ...DETAIL.assignees, deliveryAgent: { id: 5, name: 'Kofi Appiah' } } } as typeof DETAIL;
+    const d = draftOf(o);
+    const line = d.items[0];
+    const free = new Map([[1, 0], [2, 0]]);
+    const text = (items: typeof d.items) => editWarnings(o, { ...d, items }, free);
+    expect(text([{ ...line, quantity: '3' }]).get(1)).toMatch(/needs 2 more\./);
+    expect(text([line, { ...line, key: 'n', productId: 2, quantity: '1' }])).toEqual(new Map([[2, '0 free in stock, this order needs 1. You can still save it. Check the stock count.']]));
   });
 
   it('a phone that belongs to another customer is blocked with that name and a link', async () => {
