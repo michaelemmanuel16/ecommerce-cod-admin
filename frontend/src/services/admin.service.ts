@@ -175,6 +175,7 @@ export interface OperatingHoursConfig {
   firstCallTargetMinutes?: number;
   defaultDaysToPay?: number;
   lowStockCoverDays?: number;
+  feeDifferencePercent?: number;
 }
 
 export interface OperationsSettings {
@@ -184,6 +185,7 @@ export interface OperationsSettings {
   firstCallTargetMinutes: number;
   defaultDaysToPay: number;
   lowStockCoverDays: number;
+  feeDifferencePercent: number;
 }
 
 export interface UpdateOperationsSettingsData {
@@ -193,4 +195,5 @@ export interface UpdateOperationsSettingsData {
   firstCallTargetMinutes?: number;
   defaultDaysToPay?: number;
   lowStockCoverDays?: number;
+  feeDifferencePercent?: number;
 }

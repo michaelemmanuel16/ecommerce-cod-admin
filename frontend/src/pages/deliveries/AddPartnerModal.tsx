@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { Button, Input, Modal, Select, useToast } from '../../components/ui-v2';
 import { deliveryPartnersService, type NewPartner, type PartnerKind } from '../../services/delivery-partners.service';
 import { apiErrorMessage } from '../../utils/apiError';
+import { FirstFees } from './FirstFees';
+import { blankFirstFees, checkFirstFees, firstFeeRules, type FirstFeesErrors, type FirstFeesForm } from './firstFeesModel';
 import { VEHICLE_TYPES } from './model';
 
 interface AddPartnerModalProps {
@@ -28,17 +30,21 @@ type Errors = Partial<Record<keyof Fields, string>>;
 
 /**
  * Add delivery partner (M4-T33, F-708). A person or a company. The API creates the user, its stock location and the
- * partner profile in one step. Regions are not set here: Workflows assign by region (decision O4).
+ * partner profile in one step, with its three delivery fees. Regions are not set here: Workflows assign by region (decision O4).
  */
 export function AddPartnerModal({ open, onClose, onAdded }: AddPartnerModalProps) {
   const say = useToast();
   const [fields, setFields] = useState<Fields>(BLANK);
   const [errors, setErrors] = useState<Errors>({});
+  const [fees, setFees] = useState<FirstFeesForm>(blankFirstFees);
+  const [feeErrors, setFeeErrors] = useState<FirstFeesErrors>({});
   const [saving, setSaving] = useState(false);
   useEffect(() => {
     if (!open) return;
     setFields(BLANK);
     setErrors({});
+    setFees(blankFirstFees());
+    setFeeErrors({});
     setSaving(false);
   }, [open]);
 
@@ -61,7 +67,9 @@ export function AddPartnerModal({ open, onClose, onAdded }: AddPartnerModalProps
   const save = async () => {
     const found = check();
     setErrors(found);
-    if (Object.keys(found).length) return;
+    const foundFees = checkFirstFees(fees);
+    setFeeErrors(foundFees);
+    if (Object.keys(found).length || Object.keys(foundFees).length) return;
     setSaving(true);
     const body: NewPartner = {
       kind: fields.kind,
@@ -73,6 +81,7 @@ export function AddPartnerModal({ open, onClose, onAdded }: AddPartnerModalProps
       ...(!company && fields.vehicleType && { vehicleType: fields.vehicleType }),
       daysToPay: Number(fields.daysToPay),
       ...(!company && fields.password && { password: fields.password }),
+      feeRules: firstFeeRules(fees),
     };
     try {
       const partner = await deliveryPartnersService.create(body);
@@ -116,6 +125,7 @@ export function AddPartnerModal({ open, onClose, onAdded }: AddPartnerModalProps
             <Input label="Password" optional type="password" hint="Lets the agent sign in to the agent app." value={fields.password} error={errors.password} autoComplete="new-password" onChange={(e) => set('password', e.target.value)} />
           </>
         )}
+        <FirstFees value={fees} errors={feeErrors} onChange={(next) => { setFees(next); setFeeErrors({}); }} />
         <button type="submit" hidden />
       </form>
     </Modal>

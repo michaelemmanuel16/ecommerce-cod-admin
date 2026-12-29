@@ -19,7 +19,7 @@ registerToolDef(defineTool({
   description:
     'Record a payout from a delivery partner (any 3PL company or agent) with its paid-order list. Matches each line to an order, ' +
     'reconciles the matched collections, posts one deposit for the payout, trues up each order\'s delivery fee from the line charge ' +
-    'and opens a Finding for every gap. Idempotent: the same partnerId and reference again returns the first result. ' +
+    'and opens a Finding for money with no home (a line with no order, a short or extra payment) or for fee differences above the store limit. Idempotent: the same partnerId and reference again returns the first result. ' +
     'Input: partnerId, payoutDate (YYYY-MM-DD), payoutAmount (the lump sum received: cash collected minus charges), reference ' +
     '(the partner\'s payment reference), optional currency (must be the store currency) and notes, and lines (1 to 500): ' +
     '{ externalOrderRef, orderId?, expAmount (cash collected on the order), charge? (the fee the partner kept, 0 or more) }. ' +

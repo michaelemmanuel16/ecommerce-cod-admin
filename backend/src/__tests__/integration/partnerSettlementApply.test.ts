@@ -122,13 +122,37 @@ describe('a paid list with known charges (expected net = collected minus fees, F
     expect(Number(bal.totalDeposited)).toBe(515);
   });
 
-  it('opens a charge_variance Finding for the line over the 5 percent limit and marks the settlement for review', async () => {
+  it('opens one charge_variance Finding for the payout when the differences are above 5 percent of its charges, and marks it for review', async () => {
     const found = await findings('charge_variance');
     expect(found).toHaveLength(1);
-    expect(found[0]).toMatchObject({ subjectType: 'settlement_line', subjectId: String(result.lines[2].id), status: 'open' });
+    expect(found[0]).toMatchObject({ subjectType: 'partner_settlement', subjectId: String(result.id), settlementId: result.id, status: 'open' });
     expect(Number(found[0].amount)).toBe(10);
     expect(result.needsReview).toBe(true);
     expect(result.findings.map((f) => f.type)).toContain('charge_variance');
+    expect(result.feeDifference).toEqual({ lines: 1, total: '10.00', net: '10.00' });
+    expect(result.lines.map((l) => l.bookedFee)).toEqual(['25.00', '25.00', '25.00']);
+  });
+
+  it('small differences open no Finding: the orders take the real charge and the payout still shows the difference', async () => {
+    const orders: number[] = [];
+    for (let i = 0; i < 6; i++) orders.push(await deliver(kofiId));
+    const small = await payout(kofiId, ref('SMALL'), 6 * 175 - 1, orders.map((o, i) => line(o, i === 0 ? 26 : 25)));
+    expect(small).toMatchObject({ status: 'matched', needsReview: false, findings: [], feeDifference: { lines: 1, total: '1.00', net: '1.00' } });
+    expect(await prismaBase.finding.count({ where: { settlementId: small.id } })).toBe(0);
+    expect(Number((await orderOf(orders[0])).deliveryFee)).toBe(26);
+  });
+
+  it("the tenant's own limit decides", async () => {
+    const setLimit = (feeDifferencePercent: number) => prismaBase.systemConfig.upsert({
+      where: { tenantId }, update: { operatingHours: { days: {}, feeDifferencePercent } }, create: { tenantId, timeZone: 'UTC', operatingHours: { days: {}, feeDifferencePercent } },
+    });
+    await setLimit(50);
+    const high = await payout(kofiId, ref('LIMIT'), 165, [line(await deliver(kofiId), 35)]);
+    await setLimit(0);
+    const zero = await payout(kofiId, ref('LIMIT'), 174, [line(await deliver(kofiId), 26)]);
+    await setLimit(5);
+    expect(high.findings).toEqual([]);
+    expect(zero.findings.map((f) => f.type)).toEqual(['charge_variance']);
   });
 
   it('sending the payload again changes nothing', async () => {

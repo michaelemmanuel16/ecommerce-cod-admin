@@ -6,10 +6,12 @@ import { GLAutomationService } from './glAutomationService';
 import agentReconciliationService from './agentReconciliationService';
 import agingService from './agingService';
 import { netOpenCollectionByFee, pickFee, ruleDayOf } from './feeRuleService';
-import { CHARGE_VARIANCE_LIMIT } from './settlementMatching';
 import { getSystemUserId } from './systemUserService';
 import { getStoreTimeZone, localDate, utcDateOfYmd } from './kpi/dates';
 import * as Money from '../utils/money';
+
+/** A partner's cash held may be this share of the cash collected away from the books before the report flags it. */
+const BALANCE_GAP_LIMIT = 0.05;
 
 /**
  * Backfill for old draft collections, October delivery fees and aging (M5-T30, F-906, F-931, F-936).
@@ -267,7 +269,7 @@ export async function cashHeldCheck(tenantId: string): Promise<CashHeldRow[]> {
       const diff = Money.sub(held, expected);
       return {
         agentId, collected: c, fees: Money.orZero(fees.find((x) => x.deliveryAgentId === agentId)?._sum.deliveryFee), deposits,
-        expected, held, diff, withinLimit: diff.abs().lte(Money.mul(c.abs(), CHARGE_VARIANCE_LIMIT)),
+        expected, held, diff, withinLimit: diff.abs().lte(Money.mul(c.abs(), BALANCE_GAP_LIMIT)),
       };
     });
   });

@@ -1,7 +1,7 @@
 import { format } from 'date-fns';
 import { formatCurrency } from '../../../utils/format';
-import { NOT_AVAILABLE, type Amount, type TileKey } from '../../../services/finance-overview.service';
-import { shortDay } from '../../dashboard/format';
+import { NOT_AVAILABLE, type Amount, type ReconRow, type TileKey } from '../../../services/finance-overview.service';
+import { plural, shortDay } from '../../dashboard/format';
 
 export const TILE_ORDER: TileKey[] = ['deliveredRevenue', 'cashReceived', 'cashOutstanding', 'netMargin', 'profitPerOrder', 'cashRunway'];
 
@@ -24,4 +24,11 @@ export function isMonthRange(range: { from: string; to: string }, today: string)
   if (!range.from.endsWith('-01') || range.from.slice(0, 7) !== range.to.slice(0, 7)) return false;
   const [y, m] = range.from.split('-').map(Number);
   return range.to === today || range.to === format(new Date(y, m, 0), 'yyyy-MM-dd');
+}
+
+/** "Fees GH₵25 above the rule on 5 orders": the fee differences the payout brought, so an accepted charge is never hidden. */
+export function feeText(d: ReconRow['feeDifference'], currency: string): string {
+  const [total, net] = [Number(d.total), Number(d.net)];
+  const side = net === total ? 'above' : net === -total ? 'below' : 'above and below';
+  return `Fees ${money(d.total, currency)} ${side} the rule on ${plural(d.lines, 'order')}`;
 }

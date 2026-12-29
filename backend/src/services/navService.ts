@@ -1,4 +1,5 @@
 import { UserRole } from '@prisma/client';
+import { countOpenFindingItems } from './findingService';
 import prisma from '../utils/prisma';
 import { getTenantMatrix, getUserPermissions } from './permissionService';
 import { ROLE_NAME_BY_USER_ROLE, isPositionRole } from '../config/defaultRoles';
@@ -143,7 +144,7 @@ class NavService {
   /**
    * Pill counts for the signed-in user. A count the user may not see is 0.
    * inbox: the Inbox's own "All" count (open, unread, from the database), the same figure the bell and the live counts show. ordersPending: orders in pending_confirmation
-   * (a rep or an agent counts only their own). financeOpen: open Findings.
+   * (a rep or an agent counts only their own). financeOpen: open items on the Findings screen (a payout is one).
    */
   async getCounts(user: Requester) {
     const permissions = await getUserPermissions(user);
@@ -154,7 +155,7 @@ class NavService {
       has('orders', 'view')
         ? prisma.order.count({ where: { status: 'pending_confirmation', deletedAt: null, ...orderScope(user) } })
         : 0,
-      has('financial', 'view') ? prisma.finding.count({ where: { status: 'open' } }) : 0,
+      has('financial', 'view') ? countOpenFindingItems() : 0,
     ]);
     return { inbox, ordersPending, financeOpen };
   }

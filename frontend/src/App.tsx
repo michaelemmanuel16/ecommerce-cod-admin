@@ -82,6 +82,9 @@ const MobileDeliveries = lazy(() => import('./pages/mobile/MobileDeliveries'));
 const MobileDeliveryDetail = lazy(() => import('./pages/mobile/MobileDeliveryDetail'));
 const MobileCollections = lazy(() => import('./pages/mobile/MobileCollections'));
 
+// The Deliveries page under its plain word. The query stays, because links open one partner (?partner=, &open=fees).
+const DeliveriesRedirect: React.FC = () => <Navigate to={{ pathname: '/delivery-agents', search: useLocation().search }} replace />;
+
 // The agent's own stock screen. Everyone else who opens the old path lands on Inventory & stock (M4-T25).
 const AgentInventoryRoute: React.FC = () => {
   const { user } = useAuthStore();
@@ -339,7 +342,7 @@ function App() {
             {/* PRD ST-16: the Customer reps page is dropped; Staff & roles replaced it. Outside the guard so the redirect always runs; the guard then checks Staff. */}
             <Route path="customer-reps" element={<Navigate to="/staff" replace />} />
             {/* The Deliveries page lives at /delivery-agents; the plain word is the first thing people type. */}
-            <Route path="deliveries" element={<Navigate to="/delivery-agents" replace />} />
+            <Route path="deliveries" element={<DeliveriesRedirect />} />
             {/* The old Analytics page is gone (M3-T60): old links and bookmarks land on Reports. */}
             <Route path="analytics" element={<Navigate to="/reports" replace />} />
             {/* The old Webhooks page is the Webhooks tab of Connections (M9-T45). Outside the guard so the redirect always runs. */}

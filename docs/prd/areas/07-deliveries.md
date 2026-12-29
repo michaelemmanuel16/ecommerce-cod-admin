@@ -190,6 +190,7 @@ Regions come from the store's country (country-state-city data, decision O3). Ev
 - Acceptance criteria:
   - [ ] The button opens the Staff person modal in "Delivery" mode with type choice Person or Company.
   - [ ] On save, a `StockLocation` is created (F-650) and a `DeliveryPartnerProfile` with defaults (days to pay from settings, data source App for a person, CSV for a company, or Connector when an outside agent posts for it with an API or MCP key, O7).
+  - [ ] The form asks for the three delivery fees (delivered, failed, returned; 0 is allowed) and the date they start. The Staff invite asks for them too when the role is Delivery. The partner and its fee rules are saved together.
   - [ ] The new partner shows in the list with the tag "Setup incomplete" until it has a fee rule. (Coverage is not a setup step; regions are handled by Workflows, decision O4.)
   - [ ] Workflows with an "Assign to" action can pick the new partner as soon as it is available (F-511).
 - Data: as F-700.

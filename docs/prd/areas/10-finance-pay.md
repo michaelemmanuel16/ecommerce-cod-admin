@@ -209,7 +209,7 @@ All money columns that Finance reads are `Decimal(19,4)` (decision D4, F-932). T
   - [ ] The app shows no sync button, no sync status and no "last run" text (design rule).
 - Data: `PartnerSettlement` (id, tenantId, partnerId, payoutDate, payoutAmount Decimal, reference, expectedNet Decimal, shortAmount Decimal, status, depositId, createdAt). `PartnerSettlementLine` (id, settlementId, orderId nullable, externalOrderRef, expAmount, charge, outcome, matched Boolean). `AgentCollection.settlementLineId`, `AgentDeposit.settlementId`. All have `tenantId` and are in the scoped list. API: `POST /api/partner-settlements`, `GET /api/partner-settlements?partnerId&from&to`, `GET /api/partner-settlements/:id`.
 - Permissions: record by an API or MCP key with the payout permission. View by `financial:view`.
-- Edge cases and errors: Same reference sent twice returns the first result. A line with a negative charge is rejected. A payout with a currency other than the tenant currency is rejected. If the sum of line charges differs from the fee rules by more than 5 percent, the settlement is marked for review (GUESS: the 5 percent limit is a placeholder; owner sets it).
+- Edge cases and errors: Same reference sent twice returns the first result. A line with a negative charge is rejected. A payout with a currency other than the tenant currency is rejected. The partner's real charge is accepted with no Finding. The payout shows the difference, and it opens ONE `charge_variance` Finding only when the differences (added with no sign) are above the tenant's limit: `feeDifferencePercent` of all line charges, 5 by default, set in Settings, Operations.
 - Tests: Unit: matching order (id, number, phone+amount). Unit: status rules (matched, short, over, unmatched). Integration: 41-line settlement with 3 missing lines; collections and ledger are right. Idempotency test. Backfill test on a copy of production data.
 
 ### F-907: Payout reconciliation table (Overview)
@@ -258,6 +258,8 @@ All money columns that Finance reads are `Decimal(19,4)` (decision D4, F-932). T
   - [ ] A Finding can be assigned to a user and creates an inbox item for that user (F-550 range, Builder B1).
   - [ ] "Cash gap" for a partner = unreconciled collections older than the days to pay. The days to pay come from the partner (F-1229 default, partner value in Deliveries).
   - [ ] The job that creates Findings does not create a duplicate for the same (type, subject, period).
+  - [ ] All Findings of one partner payout show as one item ("Logiswift 26 Dec: 2 lines to check") with the lines inside. The Finance pill counts items. Findings made before `Finding.settlementId` existed show one by one.
+  - [ ] "Accept all" on a payout marks its open Findings explained. It never writes off money. A write-off stays one action for each Finding, Owner only.
 - Data: `Finding` (id, tenantId, type, subjectType, subjectId, amount Decimal, status, assigneeId, note, createdAt, resolvedAt). API: `GET /api/findings`, `PATCH /api/findings/:id`.
 - Permissions: view `financial:view`; change status `financial:update`; write off Owner only.
 - Edge cases and errors: A Finding whose cause is later fixed (a late payout) closes itself with status `explained` and note "Cleared by settlement <ref>".
@@ -712,7 +714,7 @@ All money columns that Finance reads are `Decimal(19,4)` (decision D4, F-932). T
   - [ ] One-time backfill for October: orders already delivered get `deliveryFee` from the rule valid then, and one adjusting entry moves the agent commission booked in 5040 to 5070. Aug and Sep stay as booked (D5).
 - Data: `Order.deliveryFee Decimal(19,4)`; fee rule per partner (Builder B2 `FeeRule`, Deliveries area). API: none new.
 - Permissions: system action.
-- Edge cases and errors: No fee rule for a partner: fee 0 and a Finding `fee_rule_missing` once a day. A partner with no cash to net a failed fee from keeps it as a negative balance on 1015 until its next collection; a 3PL deducts it from the next payout.
+- Edge cases and errors: No fee rule for a partner: fee 0 and one Finding `fee_rule_missing` for each partner and outcome. It names the partner and the outcome, and links to the Fees tab of that partner. A partner with no cash to net a failed fee from keeps it as a negative balance on 1015 until its next collection; a 3PL deducts it from the next payout.
 - Tests: Unit: rule lookup by date. Integration: deliver, fail, return, settle and compare; expected cash equals collected minus fees.
 
 ### F-937: Tenant scoping for Finance models and the system user
@@ -793,7 +795,6 @@ I rely on these items from other files (exact IDs where known, otherwise the are
 | Q-F7 | Settlement mockup: Logiswift paid GH₵9,880 against an order list of GH₵10,720, "short 840". The mockup ignores charges. | RESOLVED (decisions F4, R1): expected payout = cash collected minus fees. Fix the sample data. |
 | GUESS | How an outside agent keys its rows (order id or reference) for payout matching (F-906). | Ask the owner who runs the agent |
 | GUESS | Seven-day average for cash runway (F-927). | Owner |
-| GUESS | Five percent charge variance limit (F-906). | Owner |
 | GUESS | Old COGS expense rows (F-918). | Query production: count by category |
 | GUESS | No manual entry clears 1030 today (F-934). | Query production ledger for 1030 |
 | GUESS | Production chart has no manual account with codes 2040, 2050, 3010, 5070, 5080 (F-903). | Query production `accounts` |

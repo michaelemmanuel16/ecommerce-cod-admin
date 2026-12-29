@@ -80,6 +80,8 @@ export const inviteStaffSchema = z.object({
   vehicleId: text(50).optional(),
   /** Orders in this city can be assigned to the person. */
   city: text(100).optional(),
+  /** A delivery partner's fee per outcome. The fee rule service checks each one. */
+  feeRules: z.array(z.object({ outcome: z.unknown(), basis: z.unknown(), amount: z.unknown(), validFrom: z.unknown() }).partial().strict()).max(3).optional(),
 }).strict().refine((v) => (v.roleId === undefined) !== (v.role === undefined), 'Give either roleId or role');
 
 export const resendInviteSchema = z.object({ channel: z.enum(INVITE_CHANNELS).default('email') }).strict();

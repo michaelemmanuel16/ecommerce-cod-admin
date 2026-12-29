@@ -8,7 +8,7 @@ import type { Failed, ReconRow, Reconciliation, SettlementStatus } from '../../.
 import { shortDay } from '../../dashboard/format';
 import { initials } from '../../../utils/people';
 import { plural } from '../../dashboard/format';
-import { dayRange, money } from './model';
+import { dayRange, feeText, money } from './model';
 
 const COLS = 5;
 
@@ -128,7 +128,7 @@ export function ReconciliationCard({ data, range, currency, onRetry }: { data: R
                         </div>
                       </td>
                       <td className="r num"><b>{money(r.paidIn, currency)}</b></td>
-                      <td className="r num">{plural(r.orders, 'order')}<small>{money(r.expectedAfterFees, currency)}</small></td>
+                      <td className="r num">{plural(r.orders, 'order')}<small>{money(r.expectedAfterFees, currency)}</small>{r.feeDifference.lines > 0 && <small className="feediff">{feeText(r.feeDifference, currency)}</small>}</td>
                       <td>
                         <Result row={r} currency={currency} />
                         {expandable && (

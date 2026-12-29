@@ -223,6 +223,14 @@ describe('who may invite what', () => {
     // A delivery partner's city is the base town of its partner profile, not user.location
     expect((await prismaBase.deliveryPartnerProfile.findUniqueOrThrow({ where: { userId: ok.body.staff.id } })).baseTown).toBe('Tema');
     expect(ok.body.staff.feeRule.editable).toBe(false);
+    const feeRules = ['delivered', 'failed', 'returned'].map((outcome) => ({ outcome, basis: 'flat', amount: '20', validFrom: '2026-01-01' }));
+    const withFees = await invite({ role: 'delivery_agent', feeRules });
+    expect(withFees.status).toBe(201);
+    expect(await prismaBase.feeRule.count({ where: { partnerUserId: withFees.body.staff.id, tenantId: pair.a.id, amount: 20 } })).toBe(3);
+    expect((await invite({ role: 'sales_rep', feeRules })).status).toBe(400);
+    const badFee = mail('badfee');
+    expect((await invite({ email: badFee, role: 'delivery_agent', feeRules: [{ ...feeRules[0], amount: '-1' }] })).status).toBe(400);
+    expect(await prismaBase.user.count({ where: { email: badFee } })).toBe(0);
     const perOrder = await invite({ role: 'delivery_agent', payMethod: 'per_order', amount: 8 });
     expect(perOrder.status).toBe(400);
     expect(perOrder.body.code).toBe('PAY_METHOD_NOT_ALLOWED');

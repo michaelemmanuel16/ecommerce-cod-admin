@@ -1,4 +1,4 @@
-import type { Finding, FindingStatus, FindingType } from '../../services/findings.service';
+import type { Finding, FindingItem, FindingStatus, FindingType } from '../../services/findings.service';
 import type { TagTone } from '../../components/ui-v2';
 import { formatCurrency } from '../../utils/format';
 
@@ -14,7 +14,7 @@ export const TYPE_LABEL: Record<FindingType, string> = {
   paystack_unsettled: 'Paystack not settled',
   fee_rule_missing: 'Delivery fee rule missing',
   unmatched_line: 'Payout line not matched',
-  charge_variance: 'Charge differs from fee rule',
+  charge_variance: 'Charges differ from fee rules',
   over_pay: 'Paid more than expected',
   excess_deposit: 'Extra deposit',
   negative_cash_held: 'Cash held below zero',
@@ -42,4 +42,22 @@ export function ledgerGapExplanation(amount: number | null): string | null {
   if (amount === null || amount === 0) return null;
   const money = formatCurrency(Math.abs(amount));
   return amount > 0 ? `${money} delivered but missing from the books` : `${money} in the books but no delivered order matches`;
+}
+
+/** "Logiswift 26 Dec: 2 lines to check". The extra deposit of a payout with lines to check is the same money, so the lines say it. */
+export function payoutTitle(item: { payout: NonNullable<FindingItem['payout']>; findings: Finding[] }): string {
+  const lines = item.findings.filter((f) => f.type === 'unmatched_line');
+  const toCheck = lines.some((f) => f.status === 'open');
+  const others = [...new Set(item.findings.map((f) => f.type))].filter((t) => t !== 'unmatched_line' && !(t === 'excess_deposit' && lines.length > 0));
+  const parts = [
+    ...(lines.length > 0 ? [`${lines.length} ${lines.length === 1 ? 'line' : 'lines'} ${toCheck ? 'to check' : 'not matched'}`] : []),
+    ...others.map((t) => TYPE_LABEL[t].charAt(0).toLowerCase() + TYPE_LABEL[t].slice(1)),
+  ];
+  return `${item.payout.partnerName} ${dayLabel(item.payout.payoutDate)}: ${parts.join(', ')}`;
+}
+
+/** The fee screen of the partner a "Delivery fee rule missing" Finding is about. Its subject is "<partner id>:<outcome or day>". */
+export function feeScreenOf(f: Pick<Finding, 'type' | 'subjectType' | 'subjectId'>): string | null {
+  const partnerId = Number.parseInt(f.subjectId, 10);
+  return f.type === 'fee_rule_missing' && f.subjectType === 'delivery_partner' && partnerId > 0 ? `/deliveries?partner=${partnerId}&open=fees` : null;
 }

@@ -226,14 +226,31 @@ describe('fee stamp in the order state machine', () => {
     expect(Number((await orderOf(id)).deliveryFee)).toBe(25);
   });
 
-  it('a partner with no rule stamps 0 and raises fee_rule_missing once a day', async () => {
+  it('a partner with no rule stamps 0 and raises fee_rule_missing once for each outcome, with the partner and the outcome in the note', async () => {
     const a = await mk(noRuleId, 'out_for_delivery');
     const b = await mk(noRuleId, 'out_for_delivery');
     await move(a, 'delivered');
     await move(b, 'failed_delivery', { failureReason: 'not_reachable' });
     expect(Number((await orderOf(a)).deliveryFee)).toBe(0);
     expect(Number((await orderOf(b)).deliveryFee)).toBe(0);
-    expect(await missingFindings(noRuleId)).toHaveLength(1);
+    const c = await mk(noRuleId, 'out_for_delivery');
+    await move(c, 'delivered');
+    const partner = await prismaBase.user.findUniqueOrThrow({ where: { id: noRuleId } });
+    const found = (await missingFindings(noRuleId)).sort((x, y) => x.id - y.id);
+    expect(found.map((f) => f.subjectId)).toEqual([`${noRuleId}:delivered`, `${noRuleId}:failed`]);
+    expect(found[0].note).toContain(`${partner.firstName} ${partner.lastName} has no fee rule for delivered orders`);
+    expect(found[1].note).toContain('for failed orders');
+  });
+
+  it('old orders closed on one day, delivered on five dates before the first rule, raise one Finding and not five', async () => {
+    const late = (await mkUser('late', 'delivery_agent', { kind: 'company' })).id;
+    await rule(late, 'delivered', 70, '2026-10-01');
+    for (const day of [21, 22, 23, 24, 25]) {
+      await move(await mk(late, 'out_for_delivery'), 'delivered', { deliveryDate: new Date(`2026-09-${day}T12:00:00.000Z`) });
+    }
+    const found = await missingFindings(late);
+    expect(found).toHaveLength(1);
+    expect(found[0].note).toContain('21 Sep 2026');
   });
 
   it('a partner with a delivered rule but no return rule stamps 0 on return and raises nothing', async () => {

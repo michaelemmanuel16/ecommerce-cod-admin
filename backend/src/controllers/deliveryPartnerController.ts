@@ -91,7 +91,7 @@ export const orderProofs = async (req: AuthRequest, res: Response): Promise<void
 /** POST /api/delivery-partners */
 export const create = async (req: AuthRequest, res: Response): Promise<void> => {
   const created = await createPartner(req.user!, req.body);
-  res.status(201).json({ partner: await getPartner(created.user.id, { showMoney: await canSeeMoney(req), isNew: true }) });
+  res.status(201).json({ partner: await getPartner(created.user.id, { showMoney: await canSeeMoney(req) }) });
 };
 
 /** PATCH /api/delivery-partners/:id */

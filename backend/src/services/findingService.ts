@@ -11,12 +11,14 @@ import { GLAutomationService } from './glAutomationService';
 import { notify } from './inbox/inboxService';
 import logger from '../utils/logger';
 import { ResolveStatus } from '../validators/findingSchema';
-import { getStoreTimeZone, localDate } from './kpi/dates';
+import { getStoreTimeZone, localDate, ymdOfUtc } from './kpi/dates';
 
-/** The "d Mon" label of an instant in the tenant's store zone ("8 Nov"). */
-function closedOnLabel(tenantId: string, instant: Date): string {
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** The "d Mon" label of an instant in the tenant's store zone ("8 Nov"), as the notes of Findings write a day. */
+export function storeDayLabel(tenantId: string | null | undefined, instant: Date): string {
   const [, month, day] = localDate(instant, getStoreTimeZone(tenantId)).split('-').map(Number);
-  return `${day} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][month - 1]}`;
+  return `${day} ${MONTHS[month - 1]}`;
 }
 
 type LatestFinding = { id: number; status: FindingStatus; amount: Prisma.Decimal | null; resolvedAt: Date | null; createdAt: Date };
@@ -43,7 +45,7 @@ function reopenDecision(
   if (latest.status === 'open') return { action: 'update', data };
   if (systemClosedIsNew && latest.status === 'closed') return { action: 'create', data };
   if (sameAmount(latest.amount, data.amount as Prisma.Decimal | null | undefined)) return { action: 'keep', data };
-  const was = ` Was ${Money.toApi(latest.amount ?? 0)} when closed on ${closedOnLabel(data.tenantId, latest.resolvedAt ?? latest.createdAt)}.`;
+  const was = ` Was ${Money.toApi(latest.amount ?? 0)} when closed on ${storeDayLabel(data.tenantId, latest.resolvedAt ?? latest.createdAt)}.`;
   return { action: 'create', data: { ...data, note: ((data.note ?? '') + was).trim() } };
 }
 
@@ -169,7 +171,7 @@ export interface FindingFilters {
 
 const findingSelect = {
   id: true, type: true, status: true, subjectType: true, subjectId: true, amount: true, note: true,
-  explanation: true, assigneeId: true, resolvedById: true, resolvedAt: true, createdAt: true,
+  explanation: true, assigneeId: true, resolvedById: true, resolvedAt: true, createdAt: true, settlementId: true,
   assignee: { select: { id: true, firstName: true, lastName: true } },
 } satisfies Prisma.FindingSelect;
 
@@ -181,19 +183,95 @@ function findingView(f: FindingRow) {
   return { ...rest, assignee: assignee ? { id: assignee.id, name: fullName(assignee) } : null };
 }
 
+const whereOf = (filters: FindingFilters): Prisma.FindingWhereInput => ({
+  ...(filters.type ? { type: filters.type } : {}),
+  ...(filters.status ? { status: filters.status } : {}),
+  ...(filters.assigneeId === 'none' ? { assigneeId: null } : filters.assigneeId !== undefined ? { assigneeId: filters.assigneeId } : {}),
+});
+const newestFirst = [{ createdAt: 'desc' }, { id: 'desc' }] satisfies Prisma.FindingOrderByWithRelationInput[];
+
 /** Findings of the current tenant, newest first, with the type, status and assignee filters. */
 export async function listFindings(filters: FindingFilters) {
   const { page, limit } = filters;
-  const where: Prisma.FindingWhereInput = {
-    ...(filters.type ? { type: filters.type } : {}),
-    ...(filters.status ? { status: filters.status } : {}),
-    ...(filters.assigneeId === 'none' ? { assigneeId: null } : filters.assigneeId !== undefined ? { assigneeId: filters.assigneeId } : {}),
-  };
+  const where = whereOf(filters);
   const [rows, total] = await Promise.all([
-    prisma.finding.findMany({ where, select: findingSelect, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (page - 1) * limit, take: limit }),
+    prisma.finding.findMany({ where, select: findingSelect, orderBy: newestFirst, skip: (page - 1) * limit, take: limit }),
     prisma.finding.count({ where }),
   ]);
   return { findings: rows.map(findingView), pagination: { page, limit, total, pages: Math.ceil(total / limit) } };
+}
+
+/**
+ * The work list: one item for each payout with its Findings inside, and one item for every Finding that has no payout.
+ * Newest first. The filters pick the Findings, and an item holds only those. The page is cut from the items, so a payout
+ * is never split over two pages.
+ */
+export async function listFindingItems(filters: FindingFilters) {
+  const { page, limit } = filters;
+  const keys = await prisma.finding.findMany({ where: whereOf(filters), select: { id: true, settlementId: true }, orderBy: newestFirst });
+  const items = new Map<string, { settlementId: number | null; ids: number[] }>();
+  for (const { id, settlementId } of keys) {
+    const key = settlementId === null ? `finding:${id}` : `payout:${settlementId}`;
+    const item = items.get(key);
+    if (item) item.ids.push(id); else items.set(key, { settlementId, ids: [id] });
+  }
+  const shown = [...items].slice((page - 1) * limit, page * limit);
+  const [rows, payouts] = await Promise.all([
+    prisma.finding.findMany({ where: { id: { in: shown.flatMap(([, i]) => i.ids) } }, select: findingSelect }),
+    prisma.partnerSettlement.findMany({
+      where: { id: { in: shown.flatMap(([, i]) => (i.settlementId === null ? [] : [i.settlementId])) } },
+      select: { id: true, reference: true, payoutDate: true, unappliedAmount: true, partner: { select: { firstName: true, lastName: true } } },
+    }),
+  ]);
+  const rowOf = new Map(rows.map((r) => [r.id, r]));
+  const payoutOf = new Map(payouts.map((p) => [p.id, p]));
+  return {
+    items: shown.map(([key, { settlementId, ids }]) => {
+      const payout = settlementId === null ? undefined : payoutOf.get(settlementId);
+      return {
+        key,
+        payout: payout
+          ? { id: payout.id, reference: payout.reference, partnerName: fullName(payout.partner), payoutDate: ymdOfUtc(payout.payoutDate), heldAmount: Money.toApi(payout.unappliedAmount) }
+          : null,
+        // Oldest first inside a payout: the order of its list
+        findings: [...ids].sort((a, b) => a - b).flatMap((id) => (rowOf.has(id) ? [findingView(rowOf.get(id)!)] : [])),
+      };
+    }),
+    pagination: { page, limit, total: items.size, pages: Math.ceil(items.size / limit) },
+  };
+}
+
+/** Open work items, counted as `listFindingItems` shows them: a payout is one. */
+export async function countOpenFindingItems(): Promise<number> {
+  const [single, payouts] = await Promise.all([
+    prisma.finding.count({ where: { status: 'open', settlementId: null } }),
+    prisma.finding.findMany({ where: { status: 'open', settlementId: { not: null } }, distinct: ['settlementId'], select: { settlementId: true } }),
+  ]);
+  return single + payouts.length;
+}
+
+/**
+ * "Accept all" of one payout: the open Findings the person saw become explained, together or not at all. It never writes
+ * off and never posts: money that is held stays held, and an accepted line can still be linked to its order.
+ */
+export async function acceptPayoutFindings(requester: Requester, settlementId: number, input: { findingIds: number[]; explanation: string }) {
+  const tenantId = resolveTenantId();
+  const ids = [...new Set(input.findingIds)];
+  await prisma.$transaction(async (tx) => {
+    const { count } = await tx.finding.updateMany({
+      where: { id: { in: ids }, settlementId, status: 'open' },
+      data: resolveData('explained', input.explanation, requester.id),
+    });
+    if (count !== ids.length) throw new AppError('The Findings of this payout were changed by someone else. Reload and try again.', 409, 'FINDING_CHANGED');
+    await auditService.record({
+      tenantId, actorId: requester.id, actorKind: 'person', channel: 'app',
+      action: 'update', resource: 'partner_settlement', resourceId: String(settlementId),
+      before: { findings: 'open' },
+      after: { findings: 'explained', findingIds: ids, explanation: input.explanation },
+      tx,
+    });
+  });
+  return { accepted: ids.length };
 }
 
 export interface FindingChange {

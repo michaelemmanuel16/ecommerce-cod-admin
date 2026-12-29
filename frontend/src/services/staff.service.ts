@@ -1,4 +1,5 @@
 import apiClient from './api';
+import type { NewFeeRule } from './delivery-partners.service';
 
 /**
  * The Staff page API (M6-T20): GET /api/staff with its tab counts (T05), the invite, resend and revoke of T06, the row actions,
@@ -64,6 +65,8 @@ interface InviteBody {
   vehicleType?: string;
   vehicleId?: string;
   city?: string;
+  /** A delivery partner's first fee per outcome. */
+  feeRules?: NewFeeRule[];
 }
 
 /** What an invite or a resend answers: the link is in this answer only. */

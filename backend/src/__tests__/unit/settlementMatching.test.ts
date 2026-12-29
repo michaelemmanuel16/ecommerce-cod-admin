@@ -4,7 +4,7 @@
 import { describe, it, expect } from '@jest/globals';
 import { Prisma } from '@prisma/client';
 import {
-  isChargeVariance, matchLine, MatchIndex, OrderCandidate, settlementOutcome,
+  feeDifferenceOf, isAboveFeeLimit, matchLine, MatchIndex, OrderCandidate, settlementOutcome,
 } from '../../services/settlementMatching';
 import { parseOrderNumber } from '../../utils/orderNumber';
 
@@ -117,17 +117,28 @@ describe('settlementOutcome', () => {
   });
 });
 
-describe('isChargeVariance', () => {
-  it('flags a charge more than 5 percent from the fee booked', () => {
-    expect(isChargeVariance(25, 25)).toBe(false);
-    expect(isChargeVariance(100, 105)).toBe(false);
-    expect(isChargeVariance(100, 105.01)).toBe(true);
-    expect(isChargeVariance(100, 94)).toBe(true);
-    expect(isChargeVariance(25, 35)).toBe(true);
+describe('fee differences of a payout', () => {
+  const lines = (n: number, charge: number, bookedFee: number | null) => Array.from({ length: n }, () => ({ charge, bookedFee }));
+
+  it('adds up the gaps with no sign, and leaves out lines that have no order', () => {
+    const d = feeDifferenceOf([...lines(2, 75, 70), ...lines(1, 60, 70), ...lines(4, 70, 70), ...lines(3, 70, null)]);
+    expect([d.lines, Number(d.total), Number(d.net)]).toEqual([3, 20, 0]);
   });
 
-  it('with a booked fee of 0 any charge is a variance, and 0 against 0 is not', () => {
-    expect(isChargeVariance(0, 0)).toBe(false);
-    expect(isChargeVariance(0, 0.5)).toBe(true);
+  it('small differences in a large payout are under the limit', () => {
+    const payout = [...lines(100, 70, 70), ...lines(5, 75, 70), ...lines(2, 70, null)];
+    expect(isAboveFeeLimit(feeDifferenceOf(payout), payout, 5)).toBe(false);
+    expect(isAboveFeeLimit(feeDifferenceOf(payout), payout, 0.1)).toBe(true);
+  });
+
+  it('is above the limit only when it is more than the percent of all charges', () => {
+    const at = [...lines(1, 105, 100), ...lines(1, 95, 100)]; // 10 of 200
+    expect(isAboveFeeLimit(feeDifferenceOf(at), at, 5)).toBe(false);
+    expect(isAboveFeeLimit(feeDifferenceOf(at), at, 4.99)).toBe(true);
+  });
+
+  it('old orders with a booked fee of 0 are above it, no charge against a booked fee is too, and no difference never is', () => {
+    for (const payout of [lines(15, 70, 0), lines(2, 0, 70)]) expect(isAboveFeeLimit(feeDifferenceOf(payout), payout, 5)).toBe(true);
+    for (const payout of [lines(3, 0, 0), lines(3, 70, 70), []]) expect(isAboveFeeLimit(feeDifferenceOf(payout), payout, 0)).toBe(false);
   });
 });

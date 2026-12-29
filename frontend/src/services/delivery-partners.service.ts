@@ -174,6 +174,8 @@ export interface NewPartner extends PartnerPatch {
   email: string;
   phoneNumber?: string;
   password?: string;
+  /** The first delivery fee per outcome, saved with the partner. */
+  feeRules?: NewFeeRule[];
 }
 
 export interface AttemptView {

@@ -7,12 +7,12 @@ import { ToastProvider } from '../../components/ui-v2';
 import { clearBlockCache } from '../../pages/financial/profit/useBlock';
 import { useConfigStore } from '../../stores/configStore';
 import { useShellStore } from '../../stores/shellStore';
-import type { Finding } from '../../services/findings.service';
+import type { Finding, FindingItem } from '../../services/findings.service';
 
-const svc = vi.hoisted(() => ({ list: vi.fn(), update: vi.fn(), assignees: vi.fn() }));
+const svc = vi.hoisted(() => ({ list: vi.fn(), acceptPayout: vi.fn(), update: vi.fn(), assignees: vi.fn() }));
 vi.mock('../../services/findings.service', async (orig) => ({
   ...(await orig<typeof import('../../services/findings.service')>()),
-  findingsService: { list: svc.list, update: svc.update },
+  findingsService: { list: svc.list, update: svc.update, acceptPayout: svc.acceptPayout },
   findingAssignees: svc.assignees,
 }));
 let role = 'super_admin';
@@ -22,7 +22,8 @@ const finding = (over: Partial<Finding> = {}): Finding => ({
   id: 1, type: 'short_pay', status: 'open', subjectType: 'partner_settlement', subjectId: '9', amount: 840, note: 'Logiswift paid GH₵840 less than its list.',
   explanation: null, assigneeId: null, assignee: null, resolvedById: null, resolvedAt: null, createdAt: '2026-10-11T10:00:00Z', ...over,
 });
-const page = (findings: Finding[]) => ({ findings, pagination: { page: 1, limit: 25, total: findings.length, pages: 1 } });
+const itemsPage = (items: FindingItem[]) => ({ items, pagination: { page: 1, limit: 25, total: items.length, pages: 1 } });
+const page = (findings: Finding[]) => itemsPage(findings.map((f) => ({ key: `finding:${f.id}`, payout: null, findings: [f] })));
 const open = (url = '/finance/findings') => render(<MemoryRouter initialEntries={[url]}><ToastProvider><Findings /></ToastProvider></MemoryRouter>);
 
 const realFetchCounts = useShellStore.getState().fetchCounts;
@@ -117,5 +118,46 @@ describe('Findings page (M5-T35, F-909)', () => {
     open();
     await userEvent.click(await screen.findByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('table', { name: 'Findings' })).toBeInTheDocument();
+  });
+});
+
+describe('one item for each payout', () => {
+  const PAYOUT = { id: 9, reference: 'LOGI-26DEC', partnerName: 'Logiswift', payoutDate: '2026-12-26', heldAmount: 460 };
+  const lines = [
+    finding({ id: 11, type: 'unmatched_line', subjectType: 'settlement_line', subjectId: '501', amount: 230, note: 'line "LGX-9001"' }),
+    finding({ id: 12, type: 'unmatched_line', subjectType: 'settlement_line', subjectId: '502', amount: 230, note: 'line "LGX-9002"' }),
+    finding({ id: 13, type: 'excess_deposit', subjectType: 'agent_deposit', subjectId: '7', amount: 460, note: 'Held in 2040' }),
+  ];
+  beforeEach(() => {
+    svc.list.mockResolvedValue(itemsPage([{ key: 'payout:9', payout: PAYOUT, findings: lines }]));
+    svc.acceptPayout.mockResolvedValue(undefined);
+  });
+
+  it('shows the payout as one row, and its lines with their own actions when it opens', async () => {
+    open();
+    const row = await screen.findByRole('button', { name: 'Logiswift 26 Dec: 2 lines to check' });
+    expect(screen.getAllByRole('row')).toHaveLength(2);
+    expect(screen.queryByRole('button', { name: 'Link to order' })).toBeNull();
+    await userEvent.click(row);
+    expect(screen.getAllByRole('row')).toHaveLength(5);
+    expect(screen.getAllByRole('button', { name: 'Link to order' })).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: /^Resolve / })).toHaveLength(3);
+  });
+
+  it('accept all sends the Findings on screen with a note, and says no money is written off', async () => {
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: /^Accept all/ }));
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveTextContent('No money is written off.');
+    expect(dialog).toHaveTextContent('GH₵460 stays held for Logiswift');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Accept all' }));
+    await waitFor(() => expect(svc.acceptPayout).toHaveBeenCalledWith(9, [11, 12, 13], 'Checked. Accepted as the partner reported it.'));
+    expect(svc.update).not.toHaveBeenCalled();
+  });
+
+  it('a missing fee rule links to the fee screen of the partner', async () => {
+    svc.list.mockResolvedValue(page([finding({ type: 'fee_rule_missing', subjectType: 'delivery_partner', subjectId: '42:delivered', amount: null })]));
+    open();
+    expect(await screen.findByRole('link', { name: 'Set the fees' })).toHaveAttribute('href', '/deliveries?partner=42&open=fees');
   });
 });

@@ -28,8 +28,15 @@ export interface Finding {
   createdAt: string;
 }
 
-export interface FindingList {
+/** One row of work: a payout with its Findings inside, or one Finding that came from no payout. */
+export interface FindingItem {
+  key: string;
+  payout: { id: number; reference: string; partnerName: string; payoutDate: string; heldAmount: number } | null;
   findings: Finding[];
+}
+
+export interface FindingItems {
+  items: FindingItem[];
   pagination: { page: number; limit: number; total: number; pages: number };
 }
 
@@ -76,9 +83,17 @@ export interface LedgerGapDetail {
 const row = (f: Finding): Finding => ({ ...f, amount: f.amount === null || f.amount === undefined ? null : parseMoney(f.amount) });
 
 export const findingsService = {
-  async list(filters: FindingFilters): Promise<FindingList> {
-    const { data } = await apiClient.get<FindingList>('/api/findings', { params: filters, quiet: true });
-    return { findings: data.findings.map(row), pagination: data.pagination };
+  async list(filters: FindingFilters): Promise<FindingItems> {
+    const { data } = await apiClient.get<FindingItems>('/api/findings/items', { params: filters, quiet: true, skipCache: true });
+    return {
+      items: data.items.map((i) => ({ ...i, payout: i.payout && { ...i.payout, heldAmount: parseMoney(i.payout.heldAmount) }, findings: i.findings.map(row) })),
+      pagination: data.pagination,
+    };
+  },
+
+  /** "Accept all" of one payout: explains exactly these Findings. It never writes off money. */
+  async acceptPayout(payoutId: number, findingIds: number[], explanation: string): Promise<void> {
+    await apiClient.post(`/api/findings/payouts/${payoutId}/accept`, { findingIds, explanation }, { quiet: true });
   },
 
   /** GET /api/findings/:id/detail: the orders behind a ledger_gap Finding. */

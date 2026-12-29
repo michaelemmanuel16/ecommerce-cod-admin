@@ -16,6 +16,12 @@ export const findingListQuerySchema = z.object({
   limit: positiveInt.max(100).default(25),
 });
 
+/** POST /api/findings/payouts/:settlementId/accept body: the Findings on screen, and why they are fine. */
+export const acceptPayoutSchema = z.object({
+  findingIds: z.array(z.number().int().positive()).min(1).max(1000),
+  explanation: z.string().trim().min(1, 'A note is required').max(1000),
+});
+
 /** PATCH /api/findings/:id body. */
 export const findingPatchSchema = z.object({
   assigneeId: z.number().int().positive().nullable().optional(),

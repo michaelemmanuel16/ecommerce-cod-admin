@@ -15,8 +15,10 @@ import * as Money from '../utils/money';
 import { OPEN_COLLECTION_STATUSES } from '../utils/collectionCash';
 import { getStoreTimeZone, localDate, parseYmd, utcDateOfYmd, ymdOfUtc } from './kpi/dates';
 import { auditService } from './auditService';
-import { openFindingOnce } from './findingService';
+import { openFindingOnce, storeDayLabel } from './findingService';
 import { loadPartner } from './deliveryPartnerAdminService';
+import { fullName } from '../utils/nameUtils';
+import { formatOrderNumber } from '../utils/orderNumber';
 
 const FEE_OUTCOMES: readonly FeeOutcome[] = ['delivered', 'failed', 'returned'];
 
@@ -28,7 +30,7 @@ function feeOutcomeOf(status: OrderStatus): FeeOutcome | null {
   return null;
 }
 
-interface FeeRuleInput {
+export interface FeeRuleInput {
   outcome?: unknown;
   basis?: unknown;
   amount?: unknown;
@@ -138,16 +140,8 @@ export async function createFeeRule(requester: Requester, partnerId: number, inp
   }
 }
 
-/**
- * Stores the changed outcomes of one partner together, all or none, and returns the list as GET gives it (rules, rule in
- * force per outcome, weighted fee). Problems come back per outcome in `errors` (a bad value, a second rule with the same
- * valid-from, the same outcome twice); when there is any, nothing is stored.
- */
-export async function createFeeRules(requester: Requester, partnerId: number, inputs: FeeRuleInput[]) {
-  await loadPartner(partnerId);
-  const tenantId = resolveTenantId();
-  if (inputs.length === 0) throw new AppError('Send at least one fee rule', 400, 'NO_RULES');
-
+/** The rules of several outcomes, checked. Problems come back per outcome. */
+function parseRules(inputs: FeeRuleInput[], tenantId: string) {
   const errors: Partial<Record<FeeOutcome, string>> = {};
   const rules: Array<ReturnType<typeof parseRule>> = [];
   for (const input of inputs) {
@@ -161,6 +155,38 @@ export async function createFeeRules(requester: Requester, partnerId: number, in
       errors[outcome] = e.message;
     }
   }
+  return { rules, errors };
+}
+
+const ruleErrors = (errors: Partial<Record<FeeOutcome, string>>, conflict: boolean) => {
+  const error = new AppError(Object.values(errors)[0]!, conflict ? 409 : 400, conflict ? 'FEE_RULE_EXISTS' : 'INVALID_FEE_RULE');
+  error.details = { errors };
+  return error;
+};
+
+/** The first fee rules of a partner that is being created, checked before anything is written. `store` runs in the create's transaction. */
+export function firstFeeRules(requester: Requester, inputs: FeeRuleInput[]) {
+  const tenantId = resolveTenantId();
+  const { rules, errors } = parseRules(inputs, tenantId);
+  if (Object.keys(errors).length > 0) throw ruleErrors(errors, false);
+  return {
+    store: async (tx: TransactionClient, partnerId: number) => {
+      for (const rule of rules) await insertRule(tx, requester, tenantId, partnerId, rule);
+    },
+  };
+}
+
+/**
+ * Stores the changed outcomes of one partner together, all or none, and returns the list as GET gives it (rules, rule in
+ * force per outcome, weighted fee). Problems come back per outcome in `errors` (a bad value, a second rule with the same
+ * valid-from, the same outcome twice); when there is any, nothing is stored.
+ */
+export async function createFeeRules(requester: Requester, partnerId: number, inputs: FeeRuleInput[]) {
+  await loadPartner(partnerId);
+  const tenantId = resolveTenantId();
+  if (inputs.length === 0) throw new AppError('Send at least one fee rule', 400, 'NO_RULES');
+
+  const { rules, errors } = parseRules(inputs, tenantId);
   if (rules.length > 0) {
     const taken = await prisma.feeRule.findMany({
       where: { partnerUserId: partnerId, OR: rules.map((r) => ({ outcome: r.outcome, validFrom: utcDateOfYmd(r.ymd) })) },
@@ -168,12 +194,7 @@ export async function createFeeRules(requester: Requester, partnerId: number, in
     });
     for (const t of taken) errors[t.outcome] = sameDateMessage(t.outcome, rules.find((r) => r.outcome === t.outcome)!.ymd);
   }
-  const fail = (conflict: boolean) => {
-    const error = new AppError(Object.values(errors)[0]!, conflict ? 409 : 400, conflict ? 'FEE_RULE_EXISTS' : 'INVALID_FEE_RULE');
-    error.details = { errors };
-    return error;
-  };
-  if (Object.keys(errors).length > 0) throw fail(Object.values(errors).every((m) => m!.startsWith('This partner already has')));
+  if (Object.keys(errors).length > 0) throw ruleErrors(errors, Object.values(errors).every((m) => m!.startsWith('This partner already has')));
 
   try {
     await prisma.$transaction(async (tx) => {
@@ -183,7 +204,7 @@ export async function createFeeRules(requester: Requester, partnerId: number, in
     // Two saves at the same moment: the unique key answers the second
     if (isUniqueViolation(error)) {
       for (const r of rules) errors[r.outcome] = sameDateMessage(r.outcome, r.ymd);
-      throw fail(true);
+      throw ruleErrors(errors, true);
     }
     throw error;
   }
@@ -254,7 +275,8 @@ type StampOrder = { id: number; tenantId?: string | null; deliveryAgentId?: numb
  * The delivery fee for the outcome an order just reached: `{ outcome, fee, on }`, or null when the status carries no
  * delivery fee. The state machine writes `fee` to `Order.deliveryFee` (source `rule`) in the same update as the status,
  * and posts it. Moving to the same status again is not a move, so a repeat never gets here and never changes the fee.
- * A partner with no rule gives 0 and raises `fee_rule_missing`, once per partner per day.
+ * A partner with no rule gives 0 and raises `fee_rule_missing`, once per partner and outcome:
+ * the key has no date, so old orders closed together with many delivery dates raise one Finding, not one for each date.
  */
 export async function stampDeliveryFee(
   tx: TransactionClient,
@@ -270,12 +292,14 @@ export async function stampDeliveryFee(
     const resolved = await resolveFee(tx, order.deliveryAgentId, outcome, on, order.totalAmount, order.tenantId);
     fee = resolved.fee;
     if (!resolved.hasRule) {
+      const partner = await tx.user.findFirst({ where: { id: order.deliveryAgentId }, select: { firstName: true, lastName: true } });
+      const day = `${storeDayLabel(order.tenantId, on)} ${ruleDayOf(on, order.tenantId).getUTCFullYear()}`;
       await openFindingOnce({
         tenantId: resolveTenantId(order.tenantId),
         type: 'fee_rule_missing',
         subjectType: 'delivery_partner',
-        subjectId: `${order.deliveryAgentId}:${localDate(on, getStoreTimeZone(order.tenantId))}`,
-        note: 'This delivery partner has no fee rule. Orders closed today were stamped with a delivery fee of 0.',
+        subjectId: `${order.deliveryAgentId}:${outcome}`,
+        note: `${fullName(partner) || `Partner #${order.deliveryAgentId}`} has no fee rule for ${outcome} orders on ${day} (order ${formatOrderNumber(order.id)}). Orders with no rule on their date get a delivery fee of 0.`,
       }, { includeClosed: true }, tx);
     }
   }

@@ -1,9 +1,9 @@
 import { Response } from 'express';
 import { AuthRequest } from '../types';
 import { AppError } from '../middleware/errorHandler';
-import { listFindings, updateFinding } from '../services/findingService';
+import { acceptPayoutFindings, listFindingItems, listFindings, updateFinding } from '../services/findingService';
 import { getLedgerGapDetail } from '../services/ledgerGapDetailService';
-import { findingListQuerySchema, findingPatchSchema } from '../validators/findingSchema';
+import { acceptPayoutSchema, findingListQuerySchema, findingPatchSchema } from '../validators/findingSchema';
 import { formatIssues } from '../tools/shared';
 
 const idOf = (value: string): number => {
@@ -17,6 +17,20 @@ export const list = async (req: AuthRequest, res: Response): Promise<void> => {
   const parsed = findingListQuerySchema.safeParse(req.query);
   if (!parsed.success) throw new AppError(formatIssues(parsed.error), 400);
   res.json(await listFindings(parsed.data));
+};
+
+/** GET /api/findings/items: the same filters, with the Findings of one payout as one item. */
+export const items = async (req: AuthRequest, res: Response): Promise<void> => {
+  const parsed = findingListQuerySchema.safeParse(req.query);
+  if (!parsed.success) throw new AppError(formatIssues(parsed.error), 400);
+  res.json(await listFindingItems(parsed.data));
+};
+
+/** POST /api/findings/payouts/:id/accept { findingIds, explanation }: explain every open Finding of a payout at once. Never a write-off. */
+export const acceptPayout = async (req: AuthRequest, res: Response): Promise<void> => {
+  const parsed = acceptPayoutSchema.safeParse(req.body ?? {});
+  if (!parsed.success) throw new AppError(formatIssues(parsed.error), 400);
+  res.json(await acceptPayoutFindings(req.user!, idOf(req.params.id), parsed.data));
 };
 
 /** PATCH /api/findings/:id { assigneeId?, status?, explanation? }: assign, explain or write off. */

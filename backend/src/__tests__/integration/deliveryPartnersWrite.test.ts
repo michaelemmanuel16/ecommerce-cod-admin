@@ -170,6 +170,27 @@ describe('POST /api/delivery-partners (F-708)', () => {
   });
 });
 
+describe('fee rules in the create', () => {
+  const feeRules = [
+    { outcome: 'delivered', basis: 'flat', amount: '70', validFrom: '2026-01-01' },
+    { outcome: 'failed', basis: 'percent', amount: '10', validFrom: '2026-01-01' },
+    { outcome: 'returned', basis: 'flat', amount: '0', validFrom: '2026-01-01' },
+  ];
+
+  it('saves the three rules with the partner', async () => {
+    const res = await post('admin', person('fees', { feeRules }));
+    expect(res.status).toBe(201);
+    const rules = await prismaBase.feeRule.findMany({ where: { partnerUserId: res.body.partner.id }, orderBy: { id: 'asc' } });
+    expect(rules.map((r) => [r.tenantId, r.outcome, r.basis, Number(r.amount)])).toEqual([[tenantId, 'delivered', 'flat', 70], [tenantId, 'failed', 'percent', 10], [tenantId, 'returned', 'flat', 0]]);
+  });
+
+  it('a bad rule saves nothing, not even the partner', async () => {
+    const res = await post('admin', person('badfee', { feeRules: [feeRules[0], { ...feeRules[1], amount: '101' }] }));
+    expect(res.status).toBe(400);
+    expect(await prismaBase.user.count({ where: { email: `kojobadfee-${SUFFIX}@codadmin.test` } })).toBe(0);
+  });
+});
+
 describe('GET and PATCH /api/delivery-partners/:id (F-707)', () => {
   let id: number;
   beforeAll(async () => {
