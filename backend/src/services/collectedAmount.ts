@@ -78,6 +78,7 @@ export const collectedNote = (plan: CollectedPlan): string => `Partner collected
 
 /** What the plan changes on the order, in words, for a preview. */
 export function collectedChange(plan: CollectedPlan): string {
+  if (plan.kind === 'none') return 'no change';
   if (plan.kind === 'discount') return `discount +${Money.toApi(plan.discount!)}`;
   if (plan.kind === 'quantity') return `quantity +${plan.extraUnits}`;
   return `total ${Money.toApi(plan.total!)}, quantity stays the same`;

@@ -489,7 +489,6 @@ export const ordersService = {
   },
 };
 
-/** The body of `POST /api/orders` for a manual order (F-317). A status is never sent: the order starts at pending_confirmation. */
 /** A product with fewer free units than the new order asks for. A warning only: the order is created. */
 export interface StockWarning {
   productId: number;
@@ -499,6 +498,7 @@ export interface StockWarning {
   requested: number;
 }
 
+/** The body of `POST /api/orders` for a manual order (F-317). A status is never sent: the order starts at pending_confirmation. */
 export interface ManualOrderBody {
   customerName: string;
   customerPhone: string;
