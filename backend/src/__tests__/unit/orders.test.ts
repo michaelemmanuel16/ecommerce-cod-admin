@@ -18,6 +18,11 @@ jest.mock('../../queues/workflowQueue', () => ({
 }));
 
 // Mock orderService
+jest.mock('../../services/stockService', () => ({
+  ...(jest.requireActual('../../services/stockService') as object),
+  getShortages: jest.fn(),
+}));
+
 jest.mock('../../services/orderDetailService', () => ({
   __esModule: true,
   default: { getDetail: jest.fn() },
@@ -38,6 +43,7 @@ import {
   getOrder,
   updateOrderStatus,
 } from '../../controllers/orderController';
+import { getShortages } from '../../services/stockService';
 import orderService from '../../services/orderService';
 import orderDetailService from '../../services/orderDetailService';
 
@@ -160,10 +166,13 @@ describe('Orders Controller', () => {
 
       (orderService.createOrder as jest.Mock).mockResolvedValue(mockOrder);
 
+      const stockWarnings = [{ productId: 1, name: 'Copybook', free: -12, requested: 2 }];
+      (getShortages as jest.Mock<any>).mockResolvedValue(stockWarnings);
+
       await createOrder(mockReq, mockRes);
 
       expect(mockRes.status).toHaveBeenCalledWith(201);
-      expect(mockRes.json).toHaveBeenCalledWith({ order: mockOrder });
+      expect(mockRes.json).toHaveBeenCalledWith({ order: mockOrder, stockWarnings });
     });
   });
 

@@ -2,6 +2,8 @@
 
 This directory contains **5 specialized Claude Code sub-agents** focused on your E-Commerce COD Admin app's core tech stack.
 
+`.claude/` is in `.gitignore`. Use `git add -f <path>` to stage changes here.
+
 ---
 
 ## 🎯 Minimalist Philosophy
@@ -20,6 +22,8 @@ This directory contains **5 specialized Claude Code sub-agents** focused on your
 ## ⚠️ WORKFLOW ENFORCEMENT
 
 **ALL AGENTS ARE RESEARCH-ONLY**
+
+**Exception (25 Dec 2026):** `builder` and `scout` are copies of the owner's own agents, kept here so cloud sessions load them. `builder` writes code from a spec and checks it with the `verify` skill. `scout` only searches and reports. The rules below cover the other agents.
 
 ### Critical Rules
 

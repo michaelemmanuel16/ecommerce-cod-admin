@@ -6,13 +6,14 @@ import { billingService, Subscription } from '../services/billing.service';
 import { adminService } from '../services/admin.service';
 import { onboardingService, OnboardingStatus } from '../services/onboarding.service';
 import { useAuthStore } from '../stores/authStore';
+import { useConfigStore } from '../stores/configStore';
 import { Button, Input, Select } from '../components/ui-v2';
 import { getSupportedCountries, getCurrencyForCountry, getCurrencySymbol, getCountryCode } from '../utils/countries';
 import { phonePlaceholder } from '../utils/phone';
 import { StepNorthStar } from './northStar/StepNorthStar';
 import { StepDrivers } from './northStar/StepDrivers';
 import { startStep } from './northStar/model';
-import { getStoreCurrency, todayYmd } from '../utils/format';
+import { formatDate, getStoreCurrency, todayYmd } from '../utils/format';
 
 const COUNTRIES = getSupportedCountries();
 
@@ -165,6 +166,8 @@ export const Onboarding: React.FC = () => {
         taxId: store.taxId.trim() || undefined,
       });
       markDone(1, { done: true });
+      // The config was loaded before the country was picked: load it again, so the next steps show the store's own currency
+      await useConfigStore.getState().fetchConfig();
       if (partnerHandled) await moveTo(3); else goto(2);
     } catch (err) {
       setError(errorText(err, 'Could not save your store. Try again.'));
@@ -251,6 +254,9 @@ export const Onboarding: React.FC = () => {
       <div className="wdone">
         <h2>You're all set</h2>
         <p>Your store and your North Star are set. Quarters, months and driver targets are on the Targets page.</p>
+        {subscription.subscriptionStatus === 'trialing' && subscription.trialEndsAt && (
+          <p>Your free trial of {subscription.plan?.displayName} runs until {formatDate(subscription.trialEndsAt)}. No card is needed.</p>
+        )}
         <Button variant="primary" onClick={() => navigate('/')}>Go to Dashboard</Button>
       </div>
     );

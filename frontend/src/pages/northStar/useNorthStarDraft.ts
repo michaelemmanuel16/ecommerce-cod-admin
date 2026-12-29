@@ -42,6 +42,8 @@ export interface NorthStarDraft {
   calcError: string | null;
   /** Why a save is blocked, in words; empty when it can go. */
   problems: string[];
+  /** The one of `problems` that is about the planned average order; the page shows it at that field. */
+  aovProblem: string | null;
   save: () => Promise<void>;
   reload: () => void;
 }
@@ -128,8 +130,10 @@ export function useNorthStarDraft(year: number): NorthStarDraft {
   const aovNumber = parseNumber(aov);
   const confNumber = parseNumber(confirmation);
   const successNumber = parseNumber(success);
+  // Nothing typed and no default: the API can only refuse, so do not ask. The hint at the field says what to do.
+  const aovMissing = last30Days === null && (aovNumber === null || aovNumber <= 0);
   useDebounced(() => {
-    if (!loaded || monthValue === null) { setCalc(null); setCalcError(null); return; }
+    if (!loaded || monthValue === null || aovMissing) { setCalc(null); setCalcError(null); return; }
     let alive = true;
     targetsService.calculators({
       month: `${year}-${String(monthNo).padStart(2, '0')}`, revenueTarget: monthValue,
@@ -139,7 +143,10 @@ export function useNorthStarDraft(year: number): NorthStarDraft {
       .then((c) => { if (alive) { setCalc(c); setCalcError(null); } })
       .catch(async (err) => { if (alive) { setCalc(null); setCalcError(await apiMessage(err, 'The tiles could not be worked out.')); } });
     return () => { alive = false; };
-  }, [loaded, year, monthValue, aovNumber, confNumber, successNumber]);
+  }, [loaded, year, monthValue, aovNumber, aovMissing, confNumber, successNumber]);
+
+  const aovProblem = aovNumber !== null && aovNumber > 0 ? null
+    : last30Days === null ? 'Enter the planned average order: no orders were delivered in the last 30 days, so there is no default.' : 'Enter the planned average order.';
 
   const problems = useMemo(() => {
     const out: string[] = [];
@@ -148,9 +155,9 @@ export function useNorthStarDraft(year: number): NorthStarDraft {
     for (const [label, v] of [['Confirmation rate', confNumber], ['Delivery success rate', successNumber], ['Net margin', parseNumber(margin)]] as const) {
       if (v === null || v <= 0 || v > 100) out.push(`${label} must be more than 0 and not more than 100.`);
     }
-    if (aovNumber === null || aovNumber <= 0) out.push(last30Days === null ? 'Enter the planned average order: no orders were delivered in the last 30 days, so there is no default.' : 'Enter the planned average order.');
+    if (aovProblem) out.push(aovProblem);
     return out;
-  }, [annualNumber, mode, typedQuarters, gap, confNumber, successNumber, margin, aovNumber, last30Days]);
+  }, [annualNumber, mode, typedQuarters, gap, confNumber, successNumber, margin, aovProblem]);
 
   const save = useCallback(async () => {
     const value = annualNumber as number;
@@ -178,6 +185,6 @@ export function useNorthStarDraft(year: number): NorthStarDraft {
     aov, setAov: (v) => { setAovText(v); setAovSource('manual'); }, aovSource, last30Days,
     resetAov: () => { setAovText(last30Days === null ? '' : String(last30Days)); setAovSource('auto'); },
     saved, setOn: saved?.northStar?.updatedAt.slice(0, 10) ?? null, pastMonths: hasPastMonths(saved?.months ?? [], today.slice(0, 7)),
-    preview, gap, calc, calcError, problems, save, reload: () => { setLoaded(false); setVersion((v) => v + 1); },
+    preview, gap, calc, calcError, problems, aovProblem, save, reload: () => { setLoaded(false); setVersion((v) => v + 1); },
   };
 }

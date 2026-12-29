@@ -1,3 +1,5 @@
+docs/SECURITY.md wins where the two files differ.
+
 # Security Guide
 
 Comprehensive security best practices for the E-Commerce COD Admin Dashboard.

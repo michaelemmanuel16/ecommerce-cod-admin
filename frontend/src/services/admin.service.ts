@@ -98,7 +98,8 @@ export const adminService = {
   // caller's tenant from the JWT and returns THEIR currency/business name.
   // Signed-in surfaces use this; the token-less public form page uses /config?form=<slug>.
   async getTenantConfig(): Promise<Pick<SystemConfig, 'businessName' | 'currency' | 'timeZone' | 'country' | 'countryCode'>> {
-    const response = await apiClient.get('/api/admin/config/me');
+    // Read again right after a save (store set-up, Settings): never the answer kept from before it
+    const response = await apiClient.get('/api/admin/config/me', { skipCache: true });
     return response.data;
   },
 

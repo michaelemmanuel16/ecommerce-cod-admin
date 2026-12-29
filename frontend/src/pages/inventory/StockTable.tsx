@@ -33,12 +33,13 @@ export function StockTable({ rows, canMove, onAction }: StockTableProps) {
     { key: 'location', header: 'Location', render: (r) => <>{r.locationName}<small className="sub">{TYPE_LABEL[r.locationType]}</small></> },
     { key: 'onHand', header: 'On hand', right: true, render: (r) => <b className="num"><OnHandCount value={r.onHand} /></b> },
     { key: 'reserved', header: 'Reserved', right: true, render: (r) => <span className="num">{count(r.reserved)}</span> },
+    { key: 'outForDelivery', header: 'Out for delivery', right: true, render: (r) => (r.outForDelivery > 0 ? <span className="num">{count(r.outForDelivery)}</span> : <span className="mut">0</span>) },
     {
       key: 'inTransit',
-      header: 'In transit',
+      header: 'Incoming transfers',
       right: true,
       render: (r) => (r.inTransit > 0
-        ? <><span className="num">{count(r.inTransit)}</span><Tag tone="warn" className="after">{r.locationType === 'agent' ? 'Awaiting agent' : 'On the way'}</Tag></>
+        ? <><span className="num">{count(r.inTransit)}</span><Tag tone="warn" className="after">{r.locationType === 'agent' ? 'Awaiting agent' : 'Not received yet'}</Tag></>
         : <span className="mut">0</span>),
     },
     {

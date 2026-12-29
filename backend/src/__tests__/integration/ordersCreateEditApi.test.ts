@@ -170,14 +170,26 @@ describe('POST /api/orders', () => {
     expect((await prismaBase.customer.findUniqueOrThrow({ where: { id: other.id } })).tenantId).toBe(otherTenantId);
   });
 
-  it('checks the current stock number and creates nothing when it is too low', async () => {
-    const before = await prismaBase.order.count({ where: { tenantId } });
-    const res = await create('admin', { orderItems: [{ productId: productB, quantity: 6, unitPrice: 20 }], totalAmount: 120 });
-    expect(res.status).toBe(400);
-    expect(res.body.message).toContain('Insufficient stock');
-    expect(res.body.message).toContain('Current stock: 5');
-    expect(await prismaBase.order.count({ where: { tenantId } })).toBe(before);
-    expect((await create('admin', { orderItems: [{ productId: productB, quantity: 5, unitPrice: 20 }], totalAmount: 100 })).status).toBe(201);
+  it('low stock never blocks: the order is created and the answer names the free stock', async () => {
+    const res = await create('admin', { orderItems: [{ productId: productB, quantity: 4, unitPrice: 20 }, { productId: productB, quantity: 2, unitPrice: 20 }], totalAmount: 120 });
+    expect(res.status).toBe(201);
+    expect(res.body.stockWarnings).toEqual([{ productId: productB, name: expect.any(String), free: 5, requested: 6 }]);
+    const enough = await create('admin', { orderItems: [{ productId: productB, quantity: 5, unitPrice: 20 }], totalAmount: 100 });
+    expect(enough.status).toBe(201);
+    expect(enough.body.stockWarnings).toEqual([]);
+  });
+
+  it('a free stock of -12 is a warning, read before the new order reserves its own units', async () => {
+    const product = (await prismaBase.product.create({ data: { sku: `NEG-${SUFFIX}`, name: 'Magic Copybook', category: 'x', price: 30, stockQuantity: 0, tenantId } })).id;
+    const holder = await prismaBase.user.create({ data: { email: `oce-neg-${SUFFIX}@codadmin.test`, password: 'x', firstName: 'Neg', lastName: 'T', role: 'delivery_agent', kind: 'company', tenantId } });
+    await stockUp(tenantId, product, 129, { name: 'Neg 3PL', type: 'partner_3pl', userId: holder.id });
+    await prismaBase.order.create({ data: {
+      customerId: (await prismaBase.customer.create({ data: { firstName: 'Neg', lastName: 'Buyer', phoneNumber: phone(), address: '1 Rd', state: 'Ashanti', area: 'Adum', tenantId } })).id, status: 'out_for_delivery', subtotal: 4230, totalAmount: 4230, codAmount: 4230, tenantId, deliveryAgentId: holder.id,
+      orderItems: { create: [{ productId: product, quantity: 141, unitPrice: 30, totalPrice: 4230 }] },
+    } as any });
+    const res = await create('admin', { orderItems: [{ productId: product, quantity: 1, unitPrice: 30 }], totalAmount: 30, deliveryAgentId: holder.id, customerConfirmed: true });
+    expect(res.status).toBe(201);
+    expect(res.body.stockWarnings).toEqual([{ productId: product, name: 'Magic Copybook', free: -12, requested: 1 }]);
   });
 
   it('refuses a phone with fewer than 9 digits and a missing total', async () => {
@@ -406,12 +418,12 @@ describe('available to sell (M4-T16)', () => {
     });
   });
 
-  it('create compares with on hand less reserved: 4 can be sold, 5 cannot', async () => {
+  it('create compares with on hand less reserved: 4 are free, 5 gives a warning', async () => {
     const line = (quantity: number) => ({ orderItems: [{ productId: productC, quantity, unitPrice: 30 }], totalAmount: quantity * 30 });
-    const refused = await create('admin', line(5));
-    expect(refused.status).toBe(400);
-    expect(refused.body.message).toContain('Current stock: 4');
-    expect((await create('admin', line(4))).status).toBe(201);
+    const short = await create('admin', line(5));
+    expect(short.status).toBe(201);
+    expect(short.body.stockWarnings).toMatchObject([{ free: 4, requested: 5 }]);
+    expect((await create('admin', line(4))).body.stockWarnings).toEqual([]);
   });
 
   it('edit compares a bigger line the same way', async () => {

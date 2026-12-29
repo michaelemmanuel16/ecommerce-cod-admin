@@ -168,7 +168,7 @@ export function Inventory() {
           />
 
           <div className="card stwrap">
-            <div className="ct"><h3>Stock by location</h3><span>Reserved means stock held for open orders</span></div>
+            <div className="ct"><h3>Stock by location</h3><span>Reserved means stock held for open orders, out for delivery included</span></div>
             <div className="filters">
               <Select compact label="Filter by product" value={view.product ?? ''} onChange={(e) => go({ ...view, product: e.target.value ? Number(e.target.value) : null })}>
                 <option value="">All products</option>

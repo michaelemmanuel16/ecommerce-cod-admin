@@ -44,18 +44,23 @@ describe('registerTenant — pricing-first plan selection (MAN-61)', () => {
 
   const baseBody = { companyName: 'Acme', adminEmail: 'a@b.c', adminPassword: 'pw', adminName: 'A B' };
 
-  it('registering with planName=growth lands the tenant on growth + pending', async () => {
-    (prismaMock.plan.findFirst as any).mockResolvedValue({ id: 'plan-growth', name: 'growth', isActive: true });
+  it.each(['starter', 'growth', 'scale'])('registering with planName=%s starts a 7-day trial on that plan', async (name) => {
+    (prismaMock.plan.findFirst as any).mockResolvedValue({ id: `plan-${name}`, name, isActive: true });
 
-    const req: any = { body: { ...baseBody, planName: 'growth' } };
+    const req: any = { body: { ...baseBody, planName: name } };
     const res = mockRes();
+    const before = Date.now();
     await registerTenant(req, res, next);
+    const after = Date.now();
 
     expect(next).not.toHaveBeenCalled();
     expect(seedTenantDefaults).toHaveBeenCalledWith('T1', 1);
     const createArg = (prismaMock.tenant.create as any).mock.calls[0][0];
-    expect(createArg.data.currentPlanId).toBe('plan-growth');
-    expect(createArg.data.subscriptionStatus).toBe('pending');
+    expect(createArg.data.currentPlanId).toBe(`plan-${name}`);
+    expect(createArg.data.subscriptionStatus).toBe('trialing');
+    const sevenDays = 7 * 24 * 60 * 60 * 1000;
+    expect(createArg.data.trialEndsAt.getTime()).toBeGreaterThanOrEqual(before + sevenDays);
+    expect(createArg.data.trialEndsAt.getTime()).toBeLessThanOrEqual(after + sevenDays);
     expect(res.status).toHaveBeenCalledWith(201);
   });
 
@@ -65,7 +70,7 @@ describe('registerTenant — pricing-first plan selection (MAN-61)', () => {
     await registerTenant(req, mockRes(), next);
     const createArg = (prismaMock.tenant.create as any).mock.calls[0][0];
     expect(createArg.data.currentPlanId).toBe('plan-scale');
-    expect(createArg.data.subscriptionStatus).toBe('pending');
+    expect(createArg.data.subscriptionStatus).toBe('trialing');
   });
 
   it('rejects a non-self-serve plan (e.g. enterprise) with 400', async () => {
@@ -88,6 +93,7 @@ describe('registerTenant — pricing-first plan selection (MAN-61)', () => {
     expect(prismaMock.plan.findFirst).not.toHaveBeenCalled();
     const createArg = (prismaMock.tenant.create as any).mock.calls[0][0];
     expect(createArg.data.currentPlanId).toBeUndefined();
+    expect(createArg.data.trialEndsAt).toBeUndefined();
     expect(createArg.data.subscriptionStatus).toBe('pending');
     expect(createArg.data.subscriptionStatus).not.toBe('active');
     expect(res.status).toHaveBeenCalledWith(201);

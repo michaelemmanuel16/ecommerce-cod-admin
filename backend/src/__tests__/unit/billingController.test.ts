@@ -52,7 +52,7 @@ describe('BillingController', () => {
       expect(res.json).toHaveBeenCalledWith({ plans: [mockPlan] });
       expect(prismaMock.plan.findMany).toHaveBeenCalledWith({
         where: { isActive: true },
-        orderBy: { priceGHS: 'asc' },
+        orderBy: { priceNGN: { sort: 'asc', nulls: 'last' } },
       });
     });
 

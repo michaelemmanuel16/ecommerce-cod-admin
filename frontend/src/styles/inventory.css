@@ -33,6 +33,9 @@
 /* tables */
 .v2 .tbtns{display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap}
 .v2 .st td,.v2 .st th{padding-left:14px;padding-right:14px;white-space:nowrap}
+/* Eight columns: a long header wraps, so the action buttons keep one line */
+.v2 .st th{white-space:normal;vertical-align:bottom}
+.v2 .st .tbtns{flex-wrap:nowrap}
 .v2 .st td:first-child,.v2 .st th:first-child{padding-left:20px}
 .v2 .st td:last-child,.v2 .st th:last-child{padding-right:20px}
 .v2 .st tr.diff{background:var(--coral-soft)}
@@ -40,7 +43,7 @@
 .v2 .st .mut,.v2 .tt .mut{color:var(--ink-3)}
 .v2 .st small.sub,.v2 .tt small.sub{display:block;padding:0;color:var(--ink-3);font-size:12px;font-weight:400}
 .v2 .st .tag.after,.v2 .tt .tag.after{margin-left:6px}
-/* In transit: the number, then the status on its own line under it */
+/* Incoming transfers: the number, then the status on its own line under it */
 .v2 .st td .tag.after{display:flex;width:fit-content;margin:4px 0 0 auto}
 .v2 .move{display:inline-flex;align-items:center;gap:8px}
 .v2 .move svg.lucide{width:15px;height:15px;color:var(--ink-3)}

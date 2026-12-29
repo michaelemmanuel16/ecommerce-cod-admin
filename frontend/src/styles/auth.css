@@ -6,6 +6,8 @@
 .v2 .authcard{padding:28px}
 .v2 .authcard h1{font-size:28px;font-weight:600}
 .v2 .authcard .authsub{color:var(--ink-3);margin-top:4px}
+.v2 .authcard .authplan{display:flex;gap:6px;margin-top:14px;font-size:14px;color:var(--ink-2)}
+.v2 .authcard .authplan a{margin-left:auto}
 .v2 .authcard form{display:flex;flex-direction:column;gap:14px;margin-top:20px}
 .v2 .authcard .btn{justify-content:center;width:100%}
 .v2 .authcard a{color:var(--pine);font-weight:500;text-decoration:none}

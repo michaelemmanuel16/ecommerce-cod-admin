@@ -29,7 +29,7 @@ Required = the app or the stack breaks without it.
 | BACKEND_URL | no | Public API base for OAuth and callbacks. Default https://codadminpro.com. |
 | METRICS_TOKEN | no | Header token for /metrics and /health/detailed. Unset = both answer 401. |
 | SENTRY_DSN | no | Backend error tracking. **GH secret** (BACKEND_SENTRY_DSN). Empty = off. |
-| SAAS_SIGNUP_ENABLED | no | `true` opens public tenant signup. Anything else = closed. |
+| SAAS_SIGNUP_ENABLED | no | `true` opens public tenant signup. Anything else = closed. Leave unset in production. Staging: always `true`, set in `docker-compose.staging.yml`. The frontend needs `VITE_SAAS_SIGNUP_ENABLED` to match (see "Not passed on purpose"). |
 
 ## Billing
 | Name | Required | Purpose |
@@ -99,7 +99,7 @@ Required = the app or the stack breaks without it.
 - LOG_LEVEL: in `.env.example` but no backend code reads it (logger level follows NODE_ENV). Not passed.
 - COD_ADMIN_API_KEY: only the stand-alone MCP server process reads it, not the API container.
 - ALLOW_DB_CLEANUP, LOAD_TEST_*, TEST_DB_PER_WORKER, JEST_WORKER_ID, BASE_URL, TOTAL_ORDERS, CONCURRENT_AGENTS, REQUEST_TIMEOUT_MS: seed, load-test and test scripts only.
-- VITE_*: baked into the frontend image at build time.
+- VITE_*: baked into the frontend image at build time. `frontend-ci.yml` sets `VITE_SAAS_SIGNUP_ENABLED=true` for the image from `develop` and leaves it empty for `main`. To open signup in production, both flags must change.
 
 ## Deploy script note
 `BACKUP_DIR` (optional, default `./backups`) is read by `scripts/backup-database.sh`

@@ -94,7 +94,7 @@ Live codes. Mockup code to live code: cash at bank and MoMo 1000 → 1010. Cash 
 
 ## Settings, Messages and billing samples (19 Oct)
 - Operating hours: Mon to Fri 08:00 to 20:00, Sat 09:00 to 18:00, Sun 10:00 to 16:00 off. Queue wait alert 30 min, time to first call target 15 min (median now 9 min), default days to pay 7, low stock alert 14 days of cover.
-- Billing: the owner's plan is Free, no limits. Plans shown: Growth ₦10,000 a month, 5,000 orders, 10 staff. Scale ₦20,000, unlimited. Enterprise, contact sales@codadmin.app. No stores, no "1,500 orders", no "3 AI agent keys".
+- Billing: the owner's plan is Free, no limits. Plans shown: Starter ₦15,000 a month, 1,500 orders, 5 staff; Growth ₦30,000, 5,000 orders, 15 staff; Scale ₦65,000, 20,000 orders, unlimited staff. Enterprise, contact support@codadminpro.com. No stores, no "3 AI agent keys".
 - Messages in October: 6,000 sent (2,850 WhatsApp, 3,150 SMS, GH₵312), 94% delivered, 312 replies (11% of WhatsApp). 26 conversations in the list: 14 unreplied, 9 failed today (6 no WhatsApp, 3 network), 3 answered.
 - Regions come from the store's country. The samples use Greater Accra, Ashanti, Western, Central, Eastern, Volta and Northern. Reports show cities (Accra, Tema, Kumasi, Takoradi, Cape Coast), labelled as cities.
 - "Assign by region" is a Workflow (O4): Region is Ashanti → Kofi Appiah (240 runs this week). Region is Greater Accra → Esi Badu and Logiswift evenly (372 runs). Orders with no matching workflow stay unassigned for the fulfilment lead.

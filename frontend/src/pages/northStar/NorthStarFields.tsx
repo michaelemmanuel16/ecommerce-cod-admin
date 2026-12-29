@@ -11,19 +11,27 @@ interface Props {
   editable: boolean;
   /** 'four' also shows the two rates as read-only tiles (Settings tab). */
   tiles?: 'two' | 'four';
+  /** The person pressed Save: a missing planned average order is now marked at its field. */
+  tried?: boolean;
 }
+
+const AOV_ID = 'ns-aov';
+/** Moves to the planned average order, which also scrolls it into view: on a phone it is far above the Save button. */
+export const focusAov = () => document.getElementById(AOV_ID)?.focus();
 
 /**
  * The inputs and the live tiles of the North Star (F-1111 to F-1113): annual figure, growth mode, the four quarter tiles (typed in
  * Custom, with the gap in red), the three drivers, the planned average order with its reset, and the calculator tiles. The wizard
  * (step 3) and the Settings tab both draw this.
  */
-export function NorthStarFields({ draft: d, editable, tiles = 'two' }: Props) {
+export function NorthStarFields({ draft: d, editable, tiles = 'two', tried = false }: Props) {
   const symbol = getCurrencySymbol(d.currency);
   const gapText = customGapText(d.gap, d.currency);
   const aovHint = d.aovSource === 'manual'
     ? 'Your own figure.'
     : d.last30Days === null ? 'No orders were delivered in the last 30 days: type your planned average order.' : 'Last 30 days of delivered orders (automatic).';
+
+  const aovError = editable && tried ? d.aovProblem : null;
 
   return (
     <div className="nsf">
@@ -60,10 +68,11 @@ export function NorthStarFields({ draft: d, editable, tiles = 'two' }: Props) {
 
       <div className="nsdrivers">
         <div className="fl">
-          <label htmlFor="ns-aov">Planned average order</label>
-          <div className="nsmoney"><span>{symbol}</span><input id="ns-aov" inputMode="numeric" value={d.aov} disabled={!editable} onChange={(e) => d.setAov(e.target.value)} /></div>
-          <div className="hint">
-            {aovHint}{' '}
+          <label htmlFor={AOV_ID}>Planned average order</label>
+          <div className="nsmoney"><span>{symbol}</span><input id={AOV_ID} inputMode="numeric" value={d.aov} disabled={!editable} aria-invalid={aovError ? true : undefined} aria-describedby="ns-aov-note" onChange={(e) => d.setAov(e.target.value)} /></div>
+          {aovError && <p id="ns-aov-note" className="err" role="alert">{aovError}</p>}
+          <div id={aovError ? undefined : 'ns-aov-note'} className="hint">
+            {!aovError && aovHint}{' '}
             {editable && d.aovSource === 'manual' && d.last30Days !== null && <Button size="mini" onClick={d.resetAov}>Reset to last 30 days</Button>}
           </div>
         </div>

@@ -15,13 +15,12 @@ const STATUS_OPTIONS = [
   { value: '', label: 'All Statuses' },
   { value: 'active', label: 'Active' },
   { value: 'suspended', label: 'Suspended' },
-  { value: 'trial', label: 'Trial' },
+  { value: 'trialing', label: 'Trial' },
 ];
 
 const statusBadgeVariant = (status: string): 'success' | 'danger' | 'default' | 'warning' => {
   if (status === 'active') return 'success';
   if (status === 'suspended') return 'danger';
-  if (status === 'trial') return 'default';
   return 'default';
 };
 
@@ -207,7 +206,7 @@ export const PlatformTenants: React.FC = () => {
                         </td>
                         <td className="px-4 py-3 text-sm">
                           <Badge variant={statusBadgeVariant(t.subscriptionStatus)}>
-                            {t.subscriptionStatus}
+                            {STATUS_OPTIONS.find((o) => o.value === t.subscriptionStatus)?.label ?? t.subscriptionStatus}
                           </Badge>
                         </td>
                         <td className="px-4 py-3 text-sm text-gray-700">{t._count.users}</td>

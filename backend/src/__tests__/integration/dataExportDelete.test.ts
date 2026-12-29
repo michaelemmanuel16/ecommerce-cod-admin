@@ -169,7 +169,7 @@ describe('DELETE /api/auth/delete-account', () => {
   });
 
   it('an active paid subscription blocks it', async () => {
-    const plan = await prismaBase.plan.create({ data: { name: `paid-${SUFFIX}`, displayName: 'Paid', priceGHS: '100' } });
+    const plan = await prismaBase.plan.create({ data: { name: `paid-${SUFFIX}`, displayName: 'Paid', priceGHS: '0', priceNGN: '30000' } });
     const t = await createTenant('DelPaid');
     extraTenantIds.push(t.id);
     await prismaBase.tenant.update({ where: { id: t.id }, data: { currentPlanId: plan.id, subscriptionStatus: 'active' } });
