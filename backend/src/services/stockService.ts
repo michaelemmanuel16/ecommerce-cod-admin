@@ -258,6 +258,29 @@ export async function getAvailableMany(productIds: number[], db: Db = prisma): P
   return out;
 }
 
+export interface StockShortage {
+  productId: number;
+  name: string;
+  /** On hand less reserved, before this order. May be below 0. */
+  free: number;
+  requested: number;
+}
+
+/**
+ * The products of a new order that have fewer free units than it asks for. It is a warning only: the stock figure can be behind the
+ * real count, so it never blocks an order (PRODUCT.md). Read it before the order is saved, or the order's own units count as reserved.
+ */
+export async function getShortages(lines: Array<{ productId: number; quantity: number }>, db: Db = prisma): Promise<StockShortage[]> {
+  const requested = new Map<number, number>();
+  for (const l of lines) requested.set(l.productId, (requested.get(l.productId) ?? 0) + l.quantity);
+  const free = await getAvailableMany([...requested.keys()], db);
+  const short = [...requested].filter(([id, units]) => free.has(id) && free.get(id)! < units);
+  if (short.length === 0) return [];
+  const products = await withSoftDeleted(() => db.product.findMany({ where: { id: { in: short.map(([id]) => id) } }, select: { id: true, name: true } }));
+  const names = new Map(products.map((p) => [p.id, p.name]));
+  return short.map(([productId, units]) => ({ productId, name: names.get(productId) ?? '', free: free.get(productId)!, requested: units }));
+}
+
 /**
  * Create a product row and, when `opening` is given, its opening stock: one `opening` movement that raises the level and
  * the cache (F-601, M4-T16). The cache starts at 0 here, so this file stays the only one that names `stockQuantity` on a write.

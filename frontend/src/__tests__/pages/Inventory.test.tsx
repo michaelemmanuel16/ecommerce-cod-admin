@@ -64,6 +64,17 @@ describe('Inventory page', () => {
     expect(row).toHaveTextContent('−12 units');
   });
 
+  it('shows the units out for delivery, and names the transfer column so it cannot read as orders', async () => {
+    renderPage();
+    await screen.findByRole('table', { name: 'Stock by location' });
+    const heads = within(table()).getAllByRole('columnheader').map((h) => h.textContent);
+    expect(heads).toEqual(expect.arrayContaining(['Reserved', 'Out for delivery', 'Incoming transfers']));
+    expect(screen.queryByRole('columnheader', { name: 'In transit' })).toBeNull();
+    const row = within(table()).getAllByRole('row').find((r) => r.textContent?.includes('MG-CB-SET') && r.textContent?.includes('Logiswift'))!;
+    expect(within(row).getAllByRole('cell')[heads.indexOf('Out for delivery')]).toHaveTextContent(/^9$/);
+    expect(within(screen.getByRole('article', { name: 'Kofi Appiah' })).getByText('Incoming transfers')).toBeInTheDocument();
+  });
+
   it('?product= pre-filters the table', async () => {
     renderPage('/inventory?product=3');
     await screen.findByRole('table', { name: 'Stock by location' });

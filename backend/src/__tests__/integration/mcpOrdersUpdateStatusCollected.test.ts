@@ -74,12 +74,14 @@ describe('orders_update_status collectedAmount', () => {
     expect(res.status).toBe('ok');
   });
 
-  it('the proposal is refused up front for an amount that cannot be applied, and for a status but delivered', async () => {
+  it('a higher amount that is not whole units is proposed, 0 is refused up front, and so is a status but delivered', async () => {
     const id = await newOrder();
     const ctx = await adminAgentContext(A());
     const odd = await runTool('orders_update_status', { orderId: id, status: 'delivered', collectedAmount: 450 }, ctx);
-    expect(odd.status).toBe('error');
-    expect((odd as any).error).toMatch(/whole number of units/);
+    expect(odd.status).toBe('proposed');
+    const zero = await runTool('orders_update_status', { orderId: id, status: 'delivered', collectedAmount: 0 }, ctx);
+    expect(zero.status).toBe('error');
+    expect((zero as any).error).toMatch(/above 0/);
     const wrong = await runTool('orders_update_status', { orderId: id, status: 'returned', collectedAmount: 200 }, ctx);
     expect(wrong.status).toBe('error');
     expect((wrong as any).error).toMatch(/only be sent with a move to delivered/);

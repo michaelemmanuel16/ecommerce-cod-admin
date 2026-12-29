@@ -21,7 +21,7 @@ interface LocationCardsProps {
   onSetUpStore: () => void;
 }
 
-/** One card per active location (F-652): on hand, reserved, products, in transit, and how our records compare with the latest count. */
+/** One card per active location (F-652): on hand, reserved, products, incoming transfers, and how our records compare with the latest count. */
 export function LocationCards({ cards, canMove, offerOwnStore, onAction, onSetUpStore }: LocationCardsProps) {
   return (
     <div className="locs">
@@ -29,7 +29,7 @@ export function LocationCards({ cards, canMove, offerOwnStore, onAction, onSetUp
         const { Icon, tone } = ICON[card.type];
         const latest = card.latestCount;
         const tag = latest ? countTag({ isOld: latest.isOld, difference: -latest.unitsOff, wording: 'off' }) : null;
-        const stats: Array<{ label: string; value: number; onHand?: true }> = [{ label: 'On hand', value: card.onHand, onHand: true }, { label: 'Reserved', value: card.reserved }, { label: 'Products', value: card.products }, { label: 'In transit', value: card.inTransit }];
+        const stats: Array<{ label: string; value: number; onHand?: true }> = [{ label: 'On hand', value: card.onHand, onHand: true }, { label: 'Reserved', value: card.reserved }, { label: 'Products', value: card.products }, { label: 'Incoming transfers', value: card.inTransit }];
         return (
           <article key={card.id} className={tag?.tone === 'bad' ? 'card loc gap' : 'card loc'} aria-label={card.name}>
             <div className="top2">

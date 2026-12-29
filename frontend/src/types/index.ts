@@ -148,6 +148,9 @@ export interface Product {
   cogs: number;
   stock: number;
   stockQuantity?: number; // Backend uses stockQuantity
+  /** From the products list; null for a digital product. */
+  onHandTotal?: number | null;
+  reservedTotal?: number | null;
   category: string;
   imageUrl?: string;
   sku: string;

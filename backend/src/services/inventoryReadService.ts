@@ -19,19 +19,23 @@ import { syncFindings } from './findingService';
 const key = (a: number, b: number) => `${a}:${b}`;
 const num = (v: bigint | number | null | undefined) => Number(v ?? 0);
 
+interface HeldUnits { reserved: number; outForDelivery: number }
+
 /**
- * Reserved units per (holder user, product): orders in a reserving status at the order's delivery partner (F-651).
+ * Reserved units per (holder user, product): orders in a reserving status at the order's delivery partner (F-651), and the part of
+ * them that is out for delivery now.
  * Raw SQL for the grouping by holder; its WHERE must follow `reservedWhere` in stockService (per-product totals use getReservedMany).
  */
-export async function reservedByHolder(productId?: number): Promise<Map<string, number>> {
-  const rows = await prisma.$queryRaw<Array<{ userId: number; productId: number; units: bigint }>>(Prisma.sql`
-    SELECT o.delivery_agent_id AS "userId", i.product_id AS "productId", SUM(i.quantity) AS units
+export async function reservedByHolder(productId?: number): Promise<Map<string, HeldUnits>> {
+  const rows = await prisma.$queryRaw<Array<{ userId: number; productId: number; units: bigint; out: bigint | null }>>(Prisma.sql`
+    SELECT o.delivery_agent_id AS "userId", i.product_id AS "productId", SUM(i.quantity) AS units,
+      SUM(i.quantity) FILTER (WHERE o.status = 'out_for_delivery') AS out
     FROM order_items i JOIN orders o ON o.id = i.order_id
     WHERE o.tenant_id = ${resolveTenantId()} AND o.deleted_at IS NULL AND o.delivery_agent_id IS NOT NULL
       AND o.status::text IN (${Prisma.join(RESERVING)})
       ${productId != null ? Prisma.sql`AND i.product_id = ${productId}` : Prisma.empty}
     GROUP BY 1, 2`);
-  return new Map(rows.map((r) => [key(r.userId, r.productId), num(r.units)]));
+  return new Map(rows.map((r) => [key(r.userId, r.productId), { reserved: num(r.units), outForDelivery: num(r.out) }]));
 }
 
 /** Units sent to a (location, product) that the receiver has not confirmed: open transfers, and the short part of a dispute. */
@@ -145,6 +149,8 @@ interface LevelRow {
   locationId: number; locationName: string; locationType: StockLocationType; locationActive: boolean;
   productId: number; productName: string; sku: string; archived: boolean;
   onHand: number; reserved: number; inTransit: number;
+  /** Units on orders that are out for delivery with this holder. A part of `reserved`; they leave on hand when the order is delivered. */
+  outForDelivery: number;
 }
 
 /** One row per (location, product) that has stock, reserved or incoming units, or (with `extra`) a count. */
@@ -169,17 +175,24 @@ async function levelRows(f: { locationId?: number; productId?: number; type?: St
     userOf.set(loc.id, loc.userId);
     rows.set(key(loc.id, prod.id), {
       locationId: loc.id, locationName: loc.name, locationType: loc.type, locationActive: loc.isActive,
-      productId: prod.id, productName: prod.name, sku: prod.sku, archived: !prod.isActive, onHand, reserved: 0, inTransit: 0,
+      productId: prod.id, productName: prod.name, sku: prod.sku, archived: !prod.isActive, onHand, reserved: 0, inTransit: 0, outForDelivery: 0,
     });
   };
   for (const l of levels) add(l.location, { id: l.productId, ...l.product }, l.quantity);
-  // Incoming units and counts at a pair that has no level row yet
-  const missing = [...incoming.keys(), ...extra.map((c) => key(c.locationId, c.productId))].filter((k) => !rows.has(k));
+  // Incoming units, reserved units and counts at a pair that has no level row yet
+  const holderIds = [...new Set([...reserved.keys()].map((k) => Number(k.split(':')[0])))];
+  const holderLocations = holderIds.length === 0 ? [] : await prisma.stockLocation.findMany({ where: { userId: { in: holderIds } }, select: { id: true, userId: true } });
+  const locationOf = new Map(holderLocations.map((l) => [l.userId!, l.id]));
+  const reservedPairs = [...reserved.keys()].flatMap((k) => {
+    const [user, prod] = k.split(':').map(Number);
+    return locationOf.has(user) ? [key(locationOf.get(user)!, prod)] : [];
+  });
+  const missing = [...incoming.keys(), ...reservedPairs, ...extra.map((c) => key(c.locationId, c.productId))].filter((k) => !rows.has(k));
   if (missing.length > 0) {
     const pairs = [...new Set(missing)].map((k) => k.split(':').map(Number) as [number, number]).filter(([loc, prod]) => (f.locationId == null || loc === f.locationId) && (f.productId == null || prod === f.productId));
     const [locs, prods] = await Promise.all([
       prisma.stockLocation.findMany({ where: { id: { in: [...new Set(pairs.map((p) => p[0]))] }, type: f.type ?? { not: 'in_transit' }, ...(f.activeOnly ? { isActive: true } : {}) } }),
-      withSoftDeleted(() => prisma.product.findMany({ where: { id: { in: [...new Set(pairs.map((p) => p[1]))] } }, select: { id: true, name: true, sku: true, isActive: true } })),
+      withSoftDeleted(() => prisma.product.findMany({ where: { id: { in: [...new Set(pairs.map((p) => p[1]))] }, productType: { not: 'digital' } }, select: { id: true, name: true, sku: true, isActive: true } })),
     ]);
     const locById = new Map(locs.map((l) => [l.id, l]));
     const prodById = new Map(prods.map((p) => [p.id, p]));
@@ -189,7 +202,9 @@ async function levelRows(f: { locationId?: number; productId?: number; type?: St
   }
   for (const [k, row] of rows) {
     const userId = userOf.get(row.locationId);
-    row.reserved = userId != null ? reserved.get(key(userId, row.productId)) ?? 0 : 0;
+    const held = userId != null ? reserved.get(key(userId, row.productId)) : undefined;
+    row.reserved = held?.reserved ?? 0;
+    row.outForDelivery = held?.outForDelivery ?? 0;
     row.inTransit = incoming.get(k) ?? 0;
   }
   return [...rows.values()].sort((a, b) => a.productName.localeCompare(b.productName) || a.locationName.localeCompare(b.locationName));

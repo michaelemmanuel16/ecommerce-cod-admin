@@ -348,10 +348,10 @@ export const ordersService = {
   },
 
   /** Creates a manual order (F-317) and returns the number to show in the toast. */
-  async createManualOrder(body: ManualOrderBody): Promise<{ id: number; orderNumber: string }> {
+  async createManualOrder(body: ManualOrderBody): Promise<{ id: number; orderNumber: string; stockWarnings: StockWarning[] }> {
     const response = await apiClient.post('/api/orders', body);
     const order = response.data.order || response.data;
-    return { id: order.id, orderNumber: order.orderNumber };
+    return { id: order.id, orderNumber: order.orderNumber, stockWarnings: response.data.stockWarnings ?? [] };
   },
 
   async updateOrder(id: number, order: Partial<Order>): Promise<Order> {
@@ -490,6 +490,15 @@ export const ordersService = {
 };
 
 /** The body of `POST /api/orders` for a manual order (F-317). A status is never sent: the order starts at pending_confirmation. */
+/** A product with fewer free units than the new order asks for. A warning only: the order is created. */
+export interface StockWarning {
+  productId: number;
+  name: string;
+  /** On hand less reserved, before the order. May be below 0. */
+  free: number;
+  requested: number;
+}
+
 export interface ManualOrderBody {
   customerName: string;
   customerPhone: string;

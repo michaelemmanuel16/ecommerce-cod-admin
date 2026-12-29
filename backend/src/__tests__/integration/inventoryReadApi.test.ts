@@ -78,10 +78,15 @@ beforeAll(async () => {
   await stockUp(tenantId, pens, 62, { locationId: swift });
   await stockUp(tenantId, copybook, 36, { locationId: kofi });
 
-  // Reserved: 10 copybooks out for delivery at Swift, 4 confirmed with no partner (reserves nothing)
+  // Reserved: 10 copybooks out for delivery at Swift, 3 confirmed at Swift, 4 confirmed with no partner (reserves nothing).
+  // Kasapa has 2 pens out for delivery and no stock record of them.
   const customer = await makeCustomer(tenantId);
   const out = await makeOrder({ tenantId, customerId: customer.id, status: 'out_for_delivery', deliveryAgentId: swiftUserId });
   await prismaBase.orderItem.create({ data: { orderId: out.id, productId: copybook, quantity: 10, unitPrice: 50, totalPrice: 500 } });
+  const waiting = await makeOrder({ tenantId, customerId: customer.id, status: 'confirmed', deliveryAgentId: swiftUserId });
+  await prismaBase.orderItem.create({ data: { orderId: waiting.id, productId: copybook, quantity: 3, unitPrice: 50, totalPrice: 150 } });
+  const unstocked = await makeOrder({ tenantId, customerId: customer.id, status: 'out_for_delivery', deliveryAgentId: kasapaUser.id });
+  for (const productId of [pens, ebook]) await prismaBase.orderItem.create({ data: { orderId: unstocked.id, productId, quantity: 2, unitPrice: 50, totalPrice: 100 } });
   const open = await makeOrder({ tenantId, customerId: customer.id, status: 'confirmed' });
   await prismaBase.orderItem.create({ data: { orderId: open.id, productId: copybook, quantity: 4, unitPrice: 50, totalPrice: 200 } });
 
@@ -100,13 +105,23 @@ afterAll(async () => {
 describe('GET /overview', () => {
   it('cards: on hand, reserved from the orders, products, in transit; a location with no stock still has a card; no own-store flag until set up', async () => {
     const { body } = await get('owner', '/overview');
-    expect(card(body, swift)).toMatchObject({ name: 'Swift', onHand: 262, reserved: 10, products: 2, inTransit: 0, latestCount: null });
+    expect(card(body, swift)).toMatchObject({ name: 'Swift', onHand: 262, reserved: 13, products: 2, inTransit: 0, latestCount: null });
     expect(card(body, kofi)).toMatchObject({ onHand: 36, reserved: 0, products: 1 });
-    expect(card(body, kasapa)).toMatchObject({ onHand: 0, reserved: 0, products: 0 });
+    expect(card(body, kasapa)).toMatchObject({ onHand: 0, reserved: 2, products: 0 });
     expect(card(body, store)).toMatchObject({ onHand: 0 });
     expect(body.hasOwnStore).toBe(true);
     expect(body.locations.map((l: any) => l.type)).not.toContain('in_transit');
-    expect(row(body, swift, copybook)).toMatchObject({ onHand: 200, reserved: 10, inTransit: 0, count: null });
+    expect(row(body, swift, copybook)).toMatchObject({ onHand: 200, reserved: 13, inTransit: 0, count: null });
+  });
+
+  it('units out for delivery per product and partner: a part of reserved, never a transfer, shown even with no stock record; digital has none', async () => {
+    const { body } = await get('owner', '/overview');
+    expect(row(body, swift, copybook)).toMatchObject({ reserved: 13, outForDelivery: 10, inTransit: 0 });
+    expect(row(body, swift, pens)).toMatchObject({ reserved: 0, outForDelivery: 0 });
+    expect(row(body, kasapa, pens)).toMatchObject({ onHand: 0, reserved: 2, outForDelivery: 2 });
+    expect(row(body, kasapa, ebook)).toBeUndefined();
+    const other = await request(app).get('/api/inventory/overview').set(bearer(otherOwner.token));
+    expect(other.body.stockByLocation.every((r: any) => r.reserved === 0 && r.outForDelivery === 0)).toBe(true);
   });
 
   it('an open transfer shows as in transit at the receiver', async () => {
@@ -186,10 +201,10 @@ describe('a shipment received with the 3PL dashboard count (M4-T12)', () => {
 describe('GET /levels', () => {
   it('lists the levels with reserved, filtered by location or product', async () => {
     const all = (await get('owner', '/levels')).body.levels;
-    expect(all.find((l: any) => l.locationId === swift && l.productId === copybook)).toMatchObject({ onHand: 180, reserved: 10, locationName: 'Swift' });
+    expect(all.find((l: any) => l.locationId === swift && l.productId === copybook)).toMatchObject({ onHand: 180, reserved: 13, locationName: 'Swift' });
     const atKofi = (await get('keeper', `/levels?locationId=${kofi}`)).body.levels;
     expect(atKofi.map((l: any) => [l.locationId, l.onHand])).toEqual([[kofi, 36]]);
-    expect((await get('owner', `/levels?productId=${pens}`)).body.levels.map((l: any) => l.onHand)).toEqual([62]);
+    expect((await get('owner', `/levels?productId=${pens}`)).body.levels.map((l: any) => [l.locationId, l.onHand, l.reserved])).toEqual([[kasapa, 0, 2], [swift, 62, 0]]);
     expect((await get('owner', '/levels?locationId=x')).status).toBe(400);
   });
 });
@@ -199,7 +214,7 @@ describe('GET /product/:productId/holders', () => {
     const { body, status } = await get('clerk', `/product/${copybook}/holders`);
     expect(status).toBe(200);
     const swiftRow = body.holders.find((h: any) => h.locationId === swift);
-    expect(swiftRow).toMatchObject({ onHand: 180, reserved: 10, value: '5400.00', delivered: 0, returned: 0, count: { status: 'old' } });
+    expect(swiftRow).toMatchObject({ onHand: 180, reserved: 13, value: '5400.00', delivered: 0, returned: 0, count: { status: 'old' } });
     expect(body.total.onHand).toBe(body.holders.reduce((s: number, h: any) => s + h.onHand, 0));
     expect(body.total).toMatchObject({ onHand: 216, value: '6480.00' });
     expect(body.productTotal).toBe(216);
