@@ -42,6 +42,7 @@ let stockStore: number;
 let stockAgentOne: number;
 let stockAgentTwo: number;
 let pendingShipmentId: number;
+let linkOrderId: number;
 
 /** Every shape a caller might use to name a tenant, aimed at tenant B. */
 const planted = (bId: string) => ({
@@ -73,6 +74,8 @@ const argsFor = (): Record<string, Record<string, unknown>> => ({
   financial_summary: { period: 'month' },
   // Not on the Legacy MCP role: only the registry path calls it (the admin role holds payouts:create by default)
   partner_payout_record: { partnerId: pair.a.users.deliveryAgent.id, payoutDate: '2026-10-20', payoutAmount: 10, reference: 'sec-planted', lines: [{ externalOrderRef: '1', expAmount: 10 }] },
+  // Links the unmatched line of the payout above to a delivered order of the same partner
+  partner_payout_line_link: { partnerId: pair.a.users.deliveryAgent.id, reference: 'sec-planted', externalOrderRef: '1', orderId: linkOrderId },
   // M12 write tools: also registry path only. An Admin agent proposes each, then the change is confirmed and runs for real in A (M12-T15: a write with no role is refused).
   comment_add: { subjectType: 'order', subjectId: pair.a.ids.order, body: 'planted tenant check' },
   reminder_create: { note: 'planted tenant check', dueAt: new Date(Date.now() + 2 * 24 * 3600 * 1000).toISOString(), assignedToId: pair.a.users.admin.id },
@@ -125,6 +128,14 @@ beforeAll(async () => {
   stockAgentOne = await mkAgent('secone');
   stockAgentTwo = await mkAgent('sectwo');
   await stockUp(pair.a.id, pair.a.ids.product, 5, { locationId: stockAgentOne });
+  // partner_payout_line_link needs a delivered order whose cash (10) the partner still holds
+  const partnerId = pair.a.users.deliveryAgent.id;
+  const { customerId } = await prismaBase.order.findUniqueOrThrow({ where: { id: pair.a.ids.order } });
+  linkOrderId = (await prismaBase.order.create({
+    data: { tenantId: pair.a.id, customerId, status: 'delivered', subtotal: 10, totalAmount: 10, codAmount: 10, deliveryAgentId: partnerId } as never,
+  })).id;
+  await prismaBase.agentCollection.create({ data: { tenantId: pair.a.id, orderId: linkOrderId, agentId: partnerId, amount: 10, collectionDate: new Date() } });
+  await prismaBase.agentBalance.update({ where: { agentId: partnerId }, data: { currentBalance: { increment: 10 }, totalCollected: { increment: 10 } } });
   // shipment_receive needs a pending shipment of tenant A's product
   pendingShipmentId = (await prismaBase.inventoryShipment.create({
     data: { productId: pair.a.ids.product, quantity: 10, unitCost: 2, totalCost: 20, createdById: pair.a.users.admin.id, tenantId: pair.a.id },

@@ -410,7 +410,11 @@ export class AgentReconciliationService {
             const claim = await extTx.agentDeposit.updateMany({ where: { id: depositId, status: deposit.status }, data: claimData });
             if (claim.count === 0) throw new AppError('This deposit was changed by someone else. Reload and try again.', 409);
 
-            if (deposit.status === 'verified') await this.undoVerifiedDeposit(extTx, deposit, allocations!, rejectedById);
+            if (deposit.status === 'verified') {
+                // Read again now that the row is claimed: a payout line linked to an order a moment ago has added its allocation
+                const now = await extTx.agentDeposit.findUnique({ where: { id: depositId }, select: { allocations: true } });
+                await this.undoVerifiedDeposit(extTx, deposit, Array.isArray(now?.allocations) ? now.allocations : allocations!, rejectedById);
+            }
             const updated = { ...deposit, ...claimData };
 
             logger.info(`Deposit ${depositId} rejected by user ${rejectedById} `);
@@ -420,7 +424,8 @@ export class AgentReconciliationService {
 
     /** Undoes what verifying a deposit did: the GL posting (voided by reversal), the balance and the matched collections. */
     private async undoVerifiedDeposit(extTx: any, deposit: any, allocations: DepositAllocation[], userId: number): Promise<void> {
-        await GLAutomationService.voidJournalEntry(extTx, 'agent_deposit', deposit.id, userId);
+        // The deposit entry, and one more for each held payout line that was linked to an order later
+        while (await GLAutomationService.voidJournalEntry(extTx, 'agent_deposit', deposit.id, userId));
 
         const balance = await this.getOrCreateBalance(deposit.agentId, extTx);
         await extTx.agentBalance.update({

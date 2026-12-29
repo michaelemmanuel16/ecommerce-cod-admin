@@ -63,6 +63,7 @@ All entries stay idempotent per (sourceType, sourceId), balanced, `Decimal(19,4)
 | Paystack pays out to the bank | payout date | 1010 | 1030 |
 | Partner deposit verified or settlement line matched | deposit or payout date | 1010 (cash received, which is cash collected minus fees); 5070 (fee variance, if the real charge differs from the fee booked) | 1015 (net amount cleared) |
 | Money from a partner that matches no order | payout date | 1010 | 2040 |
+| Held partner money linked to its order later | link date | 2040 | 1015 |
 | Failed delivery | close date | 5070 (failed fee from the fee rule, 0 if none) | 1015 (the partner nets the fee from cash it holds; see F-936) |
 | Return | return date | reversal of the delivery entry (as today); 5070 for the returned fee from the fee rule, 0 if none | 1015 for the returned fee |
 | Rep payout, or target reward payout to a delivery agent | payout date | 2020 | 1010 |
@@ -204,6 +205,7 @@ All money columns that Finance reads are `Decimal(19,4)` (decision D4, F-932). T
   - [ ] A `short`, `over` or `unmatched` settlement opens a Finding of type `short_pay` with the amount (F-909).
   - [ ] A line for an order that is not delivered (for example still `out_for_delivery`) is `unmatched` and not reconciled.
   - [ ] The backfill of the 1,321 draft collections uses app data only (collections, orders and deposits already recorded). It needs no portal export and no outside file. Then it recomputes the aging (F-911). After it, the aging shows true unpaid orders only.
+  - [x] An unmatched line can be linked to its order later (added 29 Dec 2026). The order must pass the same match rule. The held money pays the order: DR 2040 / CR 1015, plus the fee true-up. Owner and admins only. `POST /api/partner-settlements/lines/:lineId/link`, and the MCP tool `partner_payout_line_link` (always waits for a confirm).
   - [ ] The app shows no sync button, no sync status and no "last run" text (design rule).
 - Data: `PartnerSettlement` (id, tenantId, partnerId, payoutDate, payoutAmount Decimal, reference, expectedNet Decimal, shortAmount Decimal, status, depositId, createdAt). `PartnerSettlementLine` (id, settlementId, orderId nullable, externalOrderRef, expAmount, charge, outcome, matched Boolean). `AgentCollection.settlementLineId`, `AgentDeposit.settlementId`. All have `tenantId` and are in the scoped list. API: `POST /api/partner-settlements`, `GET /api/partner-settlements?partnerId&from&to`, `GET /api/partner-settlements/:id`.
 - Permissions: record by an API or MCP key with the payout permission. View by `financial:view`.
